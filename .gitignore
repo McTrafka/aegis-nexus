@@ -1,0 +1,52 @@
+# AEGIS NEXUS secrets
+.env
+.env.*
+!.env.example
+secrets/
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Runtime data
+/import/*
+/export/*
+/models/*
+/backups/
+*.dump
+*.backup
+*.tar
+*.zip
+
+# PostgreSQL and container data
+postgres-data/
+data/
+volumes/
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# IDE and operating system
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Logs and temporary files
+*.log
+*.tmp
+*.swp
+*~
+
+# Unpacked delivery package; canonical migrations are stored separately
+/migrations/aegis_nexus_db_r05_working/

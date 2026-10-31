@@ -1,0 +1,44 @@
+name: aegis-nexus
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: aegis-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_admin_password
+      POSTGRES_INITDB_ARGS: >-
+        --encoding=UTF8
+        --data-checksums
+    secrets:
+      - postgres_admin_password
+    volumes:
+      - /var/lib/aegis-nexus/postgres/data:/var/lib/postgresql/data:Z
+    networks:
+      - aegis-internal
+    shm_size: 256m
+    mem_limit: 1536m
+    cpus: 1.5
+    pids_limit: 200
+    stop_grace_period: 60s
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+networks:
+  aegis-internal:
+    name: aegis-internal
+    internal: true
+
+secrets:
+  postgres_admin_password:
+    file: ./secrets/postgres_admin_password
