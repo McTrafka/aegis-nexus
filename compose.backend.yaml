@@ -1,0 +1,55 @@
+services:
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: aegis-nexus-api:0.2.0-working
+    container_name: aegis-api
+    init: true
+    restart: unless-stopped
+    environment:
+      AEGIS_APP_NAME: AEGIS NEXUS API
+      AEGIS_APP_VERSION: 0.2.0-working
+      AEGIS_DOCUMENT_STATUS: IN REVIEW
+      AEGIS_ENVIRONMENT: demo
+      AEGIS_DB_HOST: postgres
+      AEGIS_DB_PORT: "5432"
+      AEGIS_DB_NAME: ${POSTGRES_DB}
+      AEGIS_DB_USER: aegis_app
+      AEGIS_DB_PASSWORD_FILE: /run/secrets/app_db_password
+      AEGIS_DB_POOL_SIZE: "5"
+      AEGIS_DB_POOL_MAX_OVERFLOW: "5"
+      AEGIS_DB_CONNECT_TIMEOUT_SECONDS: "5"
+    secrets:
+      - app_db_password
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - aegis-internal
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 150
+    stop_grace_period: 30s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/ready', timeout=3)"
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+secrets:
+  app_db_password:
+    file: ./secrets/app_db_password
+

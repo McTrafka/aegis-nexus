@@ -50,3 +50,6 @@ Thumbs.db
 
 # Unpacked delivery package; canonical migrations are stored separately
 /migrations/aegis_nexus_db_r05_working/
+
+# Local package extraction area
+/staging/
