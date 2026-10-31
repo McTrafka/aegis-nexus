@@ -4,4 +4,5 @@ SQLAlchemy==2.1.6
 psycopg[binary,pool]==3.3.6
 pydantic-settings==2.16.2
 argon2-cffi==25.1.0
+python-multipart==0.0.20
 

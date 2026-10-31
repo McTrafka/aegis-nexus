@@ -14,7 +14,7 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "AEGIS NEXUS API"
-    app_version: str = "0.4.0-working"
+    app_version: str = "0.5.0-working"
     document_status: str = "IN REVIEW"
     environment: str = "demo"
 
@@ -36,6 +36,9 @@ class Settings(BaseSettings):
     password_min_length: int = Field(default=12, ge=12, le=128)
     max_components: int = Field(default=2000, ge=1, le=2000)
     max_dependencies: int = Field(default=10000, ge=1, le=10000)
+    import_root: Path = Path("/var/lib/aegis-nexus/import")
+    import_max_bytes: int = Field(default=26214400, ge=1, le=26214400)
+    import_max_issues: int = Field(default=1000, ge=10, le=5000)
 
     def database_url(self) -> URL:
         try:

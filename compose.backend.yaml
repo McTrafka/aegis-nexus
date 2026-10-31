@@ -3,13 +3,13 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    image: aegis-nexus-api:0.4.0-working
+    image: aegis-nexus-api:0.5.0-working
     container_name: aegis-api
     init: true
     restart: unless-stopped
     environment:
       AEGIS_APP_NAME: AEGIS NEXUS API
-      AEGIS_APP_VERSION: 0.4.0-working
+      AEGIS_APP_VERSION: 0.5.0-working
       AEGIS_DOCUMENT_STATUS: IN REVIEW
       AEGIS_ENVIRONMENT: demo
       AEGIS_DB_HOST: postgres
@@ -27,6 +27,9 @@ services:
       AEGIS_PASSWORD_MIN_LENGTH: "12"
       AEGIS_MAX_COMPONENTS: "2000"
       AEGIS_MAX_DEPENDENCIES: "10000"
+      AEGIS_IMPORT_ROOT: /var/lib/aegis-nexus/import
+      AEGIS_IMPORT_MAX_BYTES: "26214400"
+      AEGIS_IMPORT_MAX_ISSUES: "1000"
     secrets:
       - app_db_password
     depends_on:
@@ -34,6 +37,8 @@ services:
         condition: service_healthy
     networks:
       - aegis-internal
+    volumes:
+      - /opt/aegis-nexus/import:/var/lib/aegis-nexus/import:Z
     read_only: true
     tmpfs:
       - /tmp:size=64m,mode=1777

@@ -1,0 +1,2 @@
+external_key,name,criticality,rto_target_minutes,rpo_target_minutes
+payments,Synthetic Payment Service,critical,60,15

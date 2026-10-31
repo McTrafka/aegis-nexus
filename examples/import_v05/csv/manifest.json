@@ -1,0 +1,7 @@
+{
+  "schema_version": "1.0",
+  "model": {
+    "name": "V05 CSV Synthetic Model",
+    "description": "Minimal valid CSV import example"
+  }
+}

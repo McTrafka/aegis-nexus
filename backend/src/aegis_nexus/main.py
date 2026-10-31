@@ -4,6 +4,7 @@ from aegis_nexus.middleware import request_context_middleware
 from aegis_nexus.problem import ProblemException, problem_response
 from aegis_nexus.routers.authentication import router as authentication_router
 from aegis_nexus.routers.infrastructure import router as infrastructure_router
+from aegis_nexus.routers.imports import router as imports_router
 from aegis_nexus.routers.operations import router as operations_router
 from aegis_nexus.settings import get_settings
 
@@ -21,6 +22,7 @@ def create_app() -> FastAPI:
     application.middleware("http")(request_context_middleware)
     application.include_router(authentication_router, prefix="/api/v1")
     application.include_router(infrastructure_router, prefix="/api/v1")
+    application.include_router(imports_router, prefix="/api/v1")
     application.include_router(operations_router, prefix="/api/v1")
 
     @application.exception_handler(ProblemException)

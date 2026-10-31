@@ -1,0 +1,3 @@
+external_key,name,component_type,criticality,capacity
+payment-db,Payment Database,database,critical,100
+payment-api,Payment API,application,high,100

@@ -1,0 +1,122 @@
+{
+  "schema_version": "1.0",
+  "model": {
+    "name": "V05 Imported Synthetic Bank",
+    "description": "Synthetic demonstration data; no real financial organization infrastructure"
+  },
+  "business_services": [
+    {
+      "external_key": "payments",
+      "name": "Synthetic Payment Service",
+      "criticality": "critical",
+      "rto_target_minutes": 60,
+      "rpo_target_minutes": 15
+    }
+  ],
+  "components": [
+    {
+      "external_key": "payment-db-primary",
+      "name": "Primary Payment Database",
+      "component_type": "database",
+      "criticality": "critical",
+      "capacity": 100
+    },
+    {
+      "external_key": "payment-db-reserve",
+      "name": "Reserve Payment Database",
+      "component_type": "database",
+      "criticality": "critical",
+      "capacity": 100
+    },
+    {
+      "external_key": "payment-api",
+      "name": "Payment API",
+      "component_type": "application",
+      "criticality": "high",
+      "capacity": 100
+    },
+    {
+      "external_key": "payment-gateway",
+      "name": "Payment Gateway",
+      "component_type": "gateway",
+      "criticality": "critical",
+      "capacity": 100
+    }
+  ],
+  "dependencies": [
+    {
+      "provider_id": "payment-db-primary",
+      "dependent_id": "payment-api",
+      "dependency_type": "data",
+      "weight": 0.8,
+      "propagation_probability": 0.4,
+      "delay_steps": 1
+    },
+    {
+      "provider_id": "payment-db-reserve",
+      "dependent_id": "payment-api",
+      "dependency_type": "data",
+      "weight": 0.6,
+      "propagation_probability": 0.2,
+      "delay_steps": 2
+    },
+    {
+      "provider_id": "payment-api",
+      "dependent_id": "payment-gateway",
+      "dependency_type": "hard",
+      "weight": 0.9,
+      "propagation_probability": 0.5,
+      "delay_steps": 1
+    }
+  ],
+  "service_components": [
+    {
+      "service_id": "payments",
+      "component_id": "payment-db-primary",
+      "mandatory": true,
+      "weight": 0.8,
+      "redundancy_group_id": "payment-db-ha"
+    },
+    {
+      "service_id": "payments",
+      "component_id": "payment-api",
+      "mandatory": true,
+      "weight": 0.9,
+      "redundancy_group_id": null
+    },
+    {
+      "service_id": "payments",
+      "component_id": "payment-gateway",
+      "mandatory": true,
+      "weight": 1.0,
+      "redundancy_group_id": null
+    }
+  ],
+  "redundancy_groups": [
+    {
+      "external_key": "payment-db-ha",
+      "mode": "active_passive",
+      "members": [
+        "payment-db-primary",
+        "payment-db-reserve"
+      ],
+      "min_required": null,
+      "failover_delay_steps": 2,
+      "common_cause_group_id": null
+    }
+  ],
+  "provenance": [
+    {
+      "entity_type": "component",
+      "entity_key": "payment-db-primary",
+      "field_name": null,
+      "source_type": "synthetic",
+      "source_ref": "AEGIS-V05-demo",
+      "observed_at": "2026-11-01T00:00:00Z",
+      "confidence": 0.8,
+      "verified_by_role": null,
+      "verification_status": "unverified",
+      "note": "Synthetic educational value; not a real bank measurement"
+    }
+  ]
+}

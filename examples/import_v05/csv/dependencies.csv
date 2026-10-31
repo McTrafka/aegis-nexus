@@ -1,0 +1,2 @@
+provider_id,dependent_id,dependency_type,weight,propagation_probability,delay_steps
+payment-db,payment-api,data,0.8,0.4,1

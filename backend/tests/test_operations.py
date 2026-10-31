@@ -20,7 +20,7 @@ def test_version() -> None:
     assert response.status_code == 200
     body = response.json()
     assert body["name"] == "AEGIS NEXUS API"
-    assert body["version"] == "0.4.0-working"
+    assert body["version"] == "0.5.0-working"
     assert body["document_status"] == "IN REVIEW"
 
 
@@ -39,4 +39,22 @@ def test_infrastructure_contract_is_registered() -> None:
     assert "/api/v1/models/{model_id}/publish" in paths
     assert "/api/v1/models/{model_id}/components" in paths
     assert "/api/v1/models/{model_id}/dependencies" in paths
+
+
+def test_import_contract_is_registered() -> None:
+    paths = app.openapi()["paths"]
+    assert set(paths["/api/v1/imports"]) >= {"post"}
+    assert set(paths["/api/v1/imports/{import_id}/validate"]) >= {"post"}
+    assert set(paths["/api/v1/imports/{import_id}/preview"]) >= {"get"}
+    assert set(paths["/api/v1/imports/{import_id}/commit"]) >= {"post"}
+
+
+def test_import_request_size_is_rejected_before_multipart_parsing() -> None:
+    response = client.post(
+        "/api/v1/imports",
+        content=b"",
+        headers={"Content-Length": str(28 * 1024 * 1024)},
+    )
+    assert response.status_code == 413
+    assert response.json()["code"] == "import.too_large"
 
