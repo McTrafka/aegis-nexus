@@ -14,7 +14,7 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "AEGIS NEXUS API"
-    app_version: str = "0.2.0-working"
+    app_version: str = "0.3.0-working"
     document_status: str = "IN REVIEW"
     environment: str = "demo"
 
@@ -26,6 +26,14 @@ class Settings(BaseSettings):
     db_pool_size: int = Field(default=5, ge=1, le=20)
     db_pool_max_overflow: int = Field(default=5, ge=0, le=20)
     db_connect_timeout_seconds: int = Field(default=5, ge=1, le=30)
+
+    session_cookie_name: str = "aegis_session"
+    csrf_cookie_name: str = "aegis_csrf"
+    session_ttl_minutes: int = Field(default=480, ge=15, le=1440)
+    cookie_secure: bool = True
+    login_max_attempts: int = Field(default=5, ge=1, le=20)
+    login_lock_minutes: int = Field(default=15, ge=1, le=1440)
+    password_min_length: int = Field(default=12, ge=12, le=128)
 
     def database_url(self) -> URL:
         try:

@@ -3,7 +3,7 @@ from fastapi.testclient import TestClient
 from aegis_nexus.main import app
 
 
-client = TestClient(app)
+client = TestClient(app, base_url="https://testserver")
 
 
 def test_live() -> None:
@@ -20,6 +20,13 @@ def test_version() -> None:
     assert response.status_code == 200
     body = response.json()
     assert body["name"] == "AEGIS NEXUS API"
-    assert body["version"] == "0.2.0-working"
+    assert body["version"] == "0.3.0-working"
     assert body["document_status"] == "IN REVIEW"
+
+
+def test_auth_me_requires_session() -> None:
+    response = client.get("/api/v1/auth/me")
+    assert response.status_code == 401
+    assert response.headers["content-type"].startswith("application/problem+json")
+    assert response.json()["code"] == "auth.required"
 

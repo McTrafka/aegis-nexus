@@ -3,6 +3,22 @@ from typing import Any
 from fastapi.responses import JSONResponse
 
 
+class ProblemException(Exception):
+    def __init__(
+        self,
+        *,
+        status: int,
+        code: str,
+        title: str,
+        detail: str,
+    ) -> None:
+        self.status = status
+        self.code = code
+        self.title = title
+        self.detail = detail
+        super().__init__(detail)
+
+
 def problem_response(
     *,
     status: int,
