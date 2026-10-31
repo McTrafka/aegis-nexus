@@ -11,11 +11,13 @@ class ProblemException(Exception):
         code: str,
         title: str,
         detail: str,
+        extra: dict[str, Any] | None = None,
     ) -> None:
         self.status = status
         self.code = code
         self.title = title
         self.detail = detail
+        self.extra = extra
         super().__init__(detail)
 
 

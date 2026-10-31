@@ -20,7 +20,7 @@ def test_version() -> None:
     assert response.status_code == 200
     body = response.json()
     assert body["name"] == "AEGIS NEXUS API"
-    assert body["version"] == "0.3.0-working"
+    assert body["version"] == "0.4.0-working"
     assert body["document_status"] == "IN REVIEW"
 
 
@@ -29,4 +29,14 @@ def test_auth_me_requires_session() -> None:
     assert response.status_code == 401
     assert response.headers["content-type"].startswith("application/problem+json")
     assert response.json()["code"] == "auth.required"
+
+
+def test_infrastructure_contract_is_registered() -> None:
+    document = app.openapi()
+    paths = document["paths"]
+    assert "/api/v1/models" in paths
+    assert set(paths["/api/v1/models"]) >= {"get", "post"}
+    assert "/api/v1/models/{model_id}/publish" in paths
+    assert "/api/v1/models/{model_id}/components" in paths
+    assert "/api/v1/models/{model_id}/dependencies" in paths
 

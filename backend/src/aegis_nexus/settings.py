@@ -14,7 +14,7 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "AEGIS NEXUS API"
-    app_version: str = "0.3.0-working"
+    app_version: str = "0.4.0-working"
     document_status: str = "IN REVIEW"
     environment: str = "demo"
 
@@ -34,6 +34,8 @@ class Settings(BaseSettings):
     login_max_attempts: int = Field(default=5, ge=1, le=20)
     login_lock_minutes: int = Field(default=15, ge=1, le=1440)
     password_min_length: int = Field(default=12, ge=12, le=128)
+    max_components: int = Field(default=2000, ge=1, le=2000)
+    max_dependencies: int = Field(default=10000, ge=1, le=10000)
 
     def database_url(self) -> URL:
         try:
