@@ -1,0 +1,372 @@
+from __future__ import annotations
+
+from hashlib import sha256
+import json
+from uuid import UUID
+
+from sqlalchemy import text
+
+from aegis_nexus.database import get_engine
+from aegis_nexus.simulation_engine import (
+    IMPACT_METHOD_VERSION,
+    SIMULATOR_NAME,
+    SIMULATOR_VERSION,
+    run_deterministic,
+)
+from aegis_nexus.simulation_foundation import build_synthetic_ml_features
+
+
+def canonical_hash(value: object) -> str:
+    encoded = json.dumps(
+        value,
+        default=str,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return sha256(encoded).hexdigest()
+
+
+def _load_inputs(connection, run_id: UUID) -> dict[str, object]:
+    run = connection.execute(
+        text(
+            """
+            SELECT sr.*, im.checksum AS model_checksum,
+                   sv.scenario_id, sv.version_no AS scenario_version,
+                   sv.checksum AS scenario_checksum,
+                   sps.name AS parameter_name,
+                   sps.version_no AS parameter_version,
+                   sps.mode AS parameter_mode,
+                   sps.max_steps, sps.step_duration_minutes,
+                   sps.parameters, sps.checksum AS parameter_checksum
+            FROM simulation_run sr
+            JOIN infrastructure_model im ON im.id = sr.model_id
+            JOIN scenario_version sv ON sv.id = sr.scenario_version_id
+            JOIN simulation_parameter_set sps ON sps.id = sr.parameter_set_version_id
+            WHERE sr.id = :run_id
+            """
+        ),
+        {"run_id": run_id},
+    ).mappings().one()
+    model_id = run["model_id"]
+    scenario_version_id = run["scenario_version_id"]
+
+    def rows(statement: str, parameters: dict[str, object]):
+        return [dict(item) for item in connection.execute(text(statement), parameters).mappings()]
+
+    return {
+        "run": dict(run),
+        "components": rows(
+            """
+            SELECT id, external_key, name, criticality
+            FROM technical_component WHERE model_id = :model_id ORDER BY id
+            """,
+            {"model_id": model_id},
+        ),
+        "dependencies": rows(
+            """
+            SELECT id, provider_id, dependent_id, dependency_type,
+                   weight, propagation_probability, delay_steps
+            FROM dependency WHERE model_id = :model_id ORDER BY id
+            """,
+            {"model_id": model_id},
+        ),
+        "seeds": rows(
+            """
+            SELECT component_id, initial_state::text AS initial_state,
+                   start_step, initial_failure_probability
+            FROM scenario_seed
+            WHERE scenario_version_id = :scenario_version_id
+            ORDER BY start_step, component_id
+            """,
+            {"scenario_version_id": scenario_version_id},
+        ),
+        "recoveries": rows(
+            """
+            SELECT component_id, recovery_start_delay_steps, recovery_time_steps
+            FROM scenario_recovery
+            WHERE scenario_version_id = :scenario_version_id
+            ORDER BY component_id
+            """,
+            {"scenario_version_id": scenario_version_id},
+        ),
+        "services": rows(
+            """
+            SELECT id, external_key, name, rto_target_minutes, rpo_target_minutes
+            FROM business_service WHERE model_id = :model_id ORDER BY id
+            """,
+            {"model_id": model_id},
+        ),
+        "service_components": rows(
+            """
+            SELECT service_id, component_id, mandatory, weight
+            FROM service_component WHERE model_id = :model_id
+            ORDER BY service_id, component_id
+            """,
+            {"model_id": model_id},
+        ),
+    }
+
+
+def execute_run(run_id: UUID) -> None:
+    try:
+        with get_engine().begin() as connection:
+            current = connection.execute(
+                text("SELECT status::text AS status FROM simulation_run WHERE id = :id FOR UPDATE"),
+                {"id": run_id},
+            ).mappings().one_or_none()
+            if current is None or current["status"] != "queued":
+                return
+            connection.execute(
+                text(
+                    """
+                    UPDATE simulation_run
+                    SET status = 'running', phase = 'cascade',
+                        progress_percent = 10, current_step = 0,
+                        started_at = clock_timestamp()
+                    WHERE id = :id
+                    """
+                ),
+                {"id": run_id},
+            )
+
+        with get_engine().connect() as connection:
+            inputs = _load_inputs(connection, run_id)
+        run = inputs["run"]
+        parameters = run["parameters"] or {}
+        result = run_deterministic(
+            components=inputs["components"],
+            dependencies=inputs["dependencies"],
+            seeds=inputs["seeds"],
+            recoveries=inputs["recoveries"],
+            services=inputs["services"],
+            service_components=inputs["service_components"],
+            max_steps=int(run["max_steps"]),
+            step_duration_minutes=run["step_duration_minutes"],
+            propagation_threshold=parameters.get("propagation_threshold", "0.5"),
+        )
+
+        trace_document = [
+            {
+                **item,
+                "component_id": str(item["component_id"]),
+                "provider_id": str(item["provider_id"]) if item["provider_id"] else None,
+            }
+            for item in result["trace"]
+        ]
+        trace_checksum = canonical_hash(trace_document) if trace_document else None
+        ml_features = build_synthetic_ml_features(
+            impact_score=result["impact_score"],
+            aggregates=result["aggregates"],
+            component_results=result["component_results"],
+            service_results=result["service_results"],
+        )
+        result_document = {
+            "schema_version": "1.1",
+            "run_id": str(run_id),
+            "status": "completed",
+            "infrastructure_model": {
+                "id": str(run["model_id"]),
+                "version": run["model_version"],
+                "checksum": run["model_checksum"],
+            },
+            "scenario": {
+                "id": str(run["scenario_id"]),
+                "version_id": str(run["scenario_version_id"]),
+                "version": run["scenario_version"],
+                "checksum": run["scenario_checksum"],
+            },
+            "simulator": {"name": SIMULATOR_NAME, "version": SIMULATOR_VERSION},
+            "impact_method_version": IMPACT_METHOD_VERSION,
+            "parameter_set": {
+                "id": str(run["parameter_set_version_id"]),
+                "name": run["parameter_name"],
+                "version": run["parameter_version"],
+                "checksum": run["parameter_checksum"],
+                "mode": run["parameter_mode"],
+            },
+            "control_set": None,
+            "seed": int(run["master_seed"]),
+            "cascade_trace": {
+                "event_count": len(trace_document),
+                "checksum": trace_checksum,
+            },
+            "component_results": [
+                {key: str(value) if key == "component_id" else value for key, value in item.items()}
+                for item in result["component_results"]
+            ],
+            "service_results": [
+                {key: str(value) if key == "service_id" else value for key, value in item.items()}
+                for item in result["service_results"]
+            ],
+            "impact_score": result["impact_score"],
+            "publication": {"status": "not_approved"},
+            "monte_carlo": None,
+            "ml_features": ml_features,
+            "warnings": result["warnings"],
+            "assumptions": result["assumptions"],
+            "validation_status": "synthetic_only",
+            "parameter_provenance": [],
+            "aggregates": result["aggregates"],
+        }
+        result_checksum = canonical_hash(result_document)
+
+        with get_engine().begin() as connection:
+            current_status = connection.execute(
+                text("SELECT status::text FROM simulation_run WHERE id = :id FOR UPDATE"),
+                {"id": run_id},
+            ).scalar_one()
+            if current_status == "cancel_requested":
+                connection.execute(
+                    text(
+                        """
+                        UPDATE simulation_run
+                        SET status = 'cancelled', phase = 'terminal',
+                            finished_at = clock_timestamp()
+                        WHERE id = :id
+                        """
+                    ),
+                    {"id": run_id},
+                )
+                return
+            if current_status != "running":
+                return
+
+            for event in result["trace"]:
+                connection.execute(
+                    text(
+                        """
+                        INSERT INTO cascade_trace_event (
+                            run_id, sequence_no, model_id, phase, step,
+                            component_id, from_state, to_state, cause,
+                            provider_id, details
+                        ) VALUES (
+                            :run_id, :sequence_no, :model_id, :phase, :step,
+                            :component_id, CAST(:from_state AS component_state),
+                            CAST(:to_state AS component_state), :cause,
+                            :provider_id, CAST(:details AS jsonb)
+                        )
+                        """
+                    ),
+                    {
+                        "run_id": run_id,
+                        "model_id": run["model_id"],
+                        **event,
+                        "details": json.dumps(event["details"], default=str, sort_keys=True),
+                    },
+                )
+
+            for item in result["component_results"]:
+                connection.execute(
+                    text(
+                        """
+                        INSERT INTO component_result (
+                            run_id, model_id, component_id, final_state,
+                            failure_frequency, first_impact_step,
+                            first_recovery_step, recovered_step, contribution
+                        ) VALUES (
+                            :run_id, :model_id, :component_id,
+                            CAST(:final_state AS component_state),
+                            :failure_frequency, :first_impact_step,
+                            :first_recovery_step, :recovered_step, :contribution
+                        )
+                        """
+                    ),
+                    {"run_id": run_id, "model_id": run["model_id"], **item},
+                )
+
+            for item in result["service_results"]:
+                connection.execute(
+                    text(
+                        """
+                        INSERT INTO service_result (
+                            run_id, model_id, service_id, availability,
+                            simulated_recovery_minutes, simulated_data_loss_minutes,
+                            first_recovery_step, rto_target_minutes,
+                            rpo_target_minutes, service_impact
+                        ) VALUES (
+                            :run_id, :model_id, :service_id, :availability,
+                            :simulated_recovery_minutes, :simulated_data_loss_minutes,
+                            :first_recovery_step, :rto_target_minutes,
+                            :rpo_target_minutes, :service_impact
+                        )
+                        """
+                    ),
+                    {"run_id": run_id, "model_id": run["model_id"], **item},
+                )
+
+            connection.execute(
+                text(
+                    """
+                    INSERT INTO simulation_result (
+                        run_id, schema_version, impact_method_version,
+                        validation_status, impact_score, aggregates,
+                        warnings, assumptions, parameter_provenance_snapshot,
+                        result_document, result_checksum, trace_checksum,
+                        trace_event_count
+                    ) VALUES (
+                        :run_id, '1.1', 'IMPACT-1.0', 'synthetic_only',
+                        :impact_score, CAST(:aggregates AS jsonb),
+                        CAST(:warnings AS jsonb), CAST(:assumptions AS jsonb),
+                        '[]'::jsonb, CAST(:result_document AS jsonb),
+                        :result_checksum, :trace_checksum, :trace_event_count
+                    )
+                    """
+                ),
+                {
+                    "run_id": run_id,
+                    "impact_score": result["impact_score"],
+                    "aggregates": json.dumps(result["aggregates"], default=str, sort_keys=True),
+                    "warnings": json.dumps(result["warnings"], sort_keys=True),
+                    "assumptions": json.dumps(result["assumptions"], sort_keys=True),
+                    "result_document": json.dumps(result_document, default=str, sort_keys=True),
+                    "result_checksum": result_checksum,
+                    "trace_checksum": trace_checksum,
+                    "trace_event_count": len(result["trace"]),
+                },
+            )
+            connection.execute(
+                text(
+                    "INSERT INTO result_publication (run_id) VALUES (:run_id)"
+                ),
+                {"run_id": run_id},
+            )
+            connection.execute(
+                text(
+                    """
+                    UPDATE simulation_run
+                    SET status = 'completed', phase = 'terminal',
+                        progress_percent = 100, current_step = :current_step,
+                        finished_at = clock_timestamp()
+                    WHERE id = :id
+                    """
+                ),
+                {"id": run_id, "current_step": run["max_steps"]},
+            )
+    except Exception as exc:
+        with get_engine().begin() as connection:
+            status = connection.execute(
+                text("SELECT status::text FROM simulation_run WHERE id = :id FOR UPDATE"),
+                {"id": run_id},
+            ).scalar_one_or_none()
+            if status in {"queued", "running", "cancel_requested"}:
+                connection.execute(
+                    text(
+                        """
+                        UPDATE simulation_run
+                        SET status = 'failed', phase = 'terminal',
+                            error = CAST(:error AS jsonb),
+                            finished_at = clock_timestamp()
+                        WHERE id = :id
+                        """
+                    ),
+                    {
+                        "id": run_id,
+                        "error": json.dumps(
+                            {
+                                "code": "simulation.failed",
+                                "detail": "Deterministic execution failed",
+                                "exception_type": type(exc).__name__,
+                            }
+                        ),
+                    },
+                )

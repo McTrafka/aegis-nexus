@@ -6,6 +6,7 @@ from aegis_nexus.routers.authentication import router as authentication_router
 from aegis_nexus.routers.infrastructure import router as infrastructure_router
 from aegis_nexus.routers.imports import router as imports_router
 from aegis_nexus.routers.operations import router as operations_router
+from aegis_nexus.routers.simulation import router as simulation_router
 from aegis_nexus.settings import get_settings
 
 
@@ -14,7 +15,7 @@ def create_app() -> FastAPI:
     application = FastAPI(
         title=settings.app_name,
         version=settings.app_version,
-        description="AEGIS NEXUS Demo MVP+ working backend baseline.",
+        description="AEGIS NEXUS backend with deterministic simulation and extensibility foundations.",
         docs_url="/api/docs",
         redoc_url=None,
         openapi_url="/api/openapi.json",
@@ -24,6 +25,7 @@ def create_app() -> FastAPI:
     application.include_router(infrastructure_router, prefix="/api/v1")
     application.include_router(imports_router, prefix="/api/v1")
     application.include_router(operations_router, prefix="/api/v1")
+    application.include_router(simulation_router, prefix="/api/v1")
 
     @application.exception_handler(ProblemException)
     async def problem_exception_handler(

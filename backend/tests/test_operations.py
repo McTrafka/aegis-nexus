@@ -20,7 +20,7 @@ def test_version() -> None:
     assert response.status_code == 200
     body = response.json()
     assert body["name"] == "AEGIS NEXUS API"
-    assert body["version"] == "0.6.0-working"
+    assert body["version"] == "0.7.0-working"
     assert body["document_status"] == "IN REVIEW"
 
 
@@ -57,6 +57,23 @@ def test_import_contract_is_registered() -> None:
     assert set(paths["/api/v1/imports/{import_id}/validate"]) >= {"post"}
     assert set(paths["/api/v1/imports/{import_id}/preview"]) >= {"get"}
     assert set(paths["/api/v1/imports/{import_id}/commit"]) >= {"post"}
+
+
+def test_simulation_contract_is_registered() -> None:
+    paths = app.openapi()["paths"]
+    assert "/api/v1/simulation-capabilities" in paths
+    assert set(paths["/api/v1/scenarios"]) >= {"post"}
+    assert set(paths["/api/v1/parameter-sets"]) >= {"post"}
+    assert set(paths["/api/v1/simulation-runs"]) >= {"post"}
+    assert set(paths["/api/v1/simulation-runs/{run_id}"]) >= {"get"}
+    assert set(paths["/api/v1/simulation-runs/{run_id}/result"]) >= {"get"}
+    assert set(paths["/api/v1/simulation-runs/{run_id}/cascade-trace"]) >= {"get"}
+
+    run_parameters = paths["/api/v1/simulation-runs"]["post"]["parameters"]
+    assert any(
+        item["name"] == "Idempotency-Key" and item["required"]
+        for item in run_parameters
+    )
 
 
 def test_import_request_size_is_rejected_before_multipart_parsing() -> None:
