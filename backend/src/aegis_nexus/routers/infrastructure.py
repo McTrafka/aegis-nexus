@@ -5,7 +5,7 @@ import json
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
@@ -20,6 +20,14 @@ from aegis_nexus.auth import (
 from aegis_nexus.authorization import require_permission
 from aegis_nexus.database import get_engine
 from aegis_nexus.graph_validation import GraphEdge, validate_dag
+from aegis_nexus.model_lifecycle import (
+    clone_model_version,
+    model_content_checksum,
+    model_etag,
+    require_if_match,
+    set_etag,
+    validate_model,
+)
 from aegis_nexus.permissions import Permission, has_permission
 from aegis_nexus.problem import ProblemException
 from aegis_nexus.settings import get_settings
@@ -32,6 +40,7 @@ DependencyType = Literal["hard", "soft", "capacity", "data", "control"]
 ModelStatus = Literal["draft", "validating", "published", "archived"]
 
 CurrentUser = Annotated[AuthenticatedUser, Depends(current_user_from_request)]
+IfMatch = Annotated[str | None, Header(alias="If-Match")]
 ModelCreator = Annotated[
     AuthenticatedUser,
     Depends(require_permission(Permission.DRAFT_MODEL_CREATE)),
@@ -92,6 +101,18 @@ class ModelPage(StrictModel):
     total: int
     limit: int
     offset: int
+
+
+class ModelVersionCreate(StrictModel):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=2000)
+
+
+class ModelValidationReport(StrictModel):
+    status: Literal["valid", "invalid"]
+    model_id: UUID
+    counts: dict[str, int]
+    issues: list[dict[str, object]]
 
 
 class ComponentCreate(StrictModel):
@@ -393,6 +414,7 @@ def list_models(
 def create_model(
     payload: ModelCreate,
     request: Request,
+    response: Response,
     user: ModelCreator,
 ) -> ModelRead:
     validate_csrf(request, user)
@@ -442,14 +464,23 @@ def create_model(
             after_hash=_hash(dict(row)),
             details={"version_no": version_no},
         )
+        etag = model_etag(connection, model_id)
+    set_etag(response, etag)
     return ModelRead(**row)
 
 
 @router.get("/{model_id}", response_model=ModelRead)
-def get_model(model_id: UUID, request: Request, user: CurrentUser) -> ModelRead:
+def get_model(
+    model_id: UUID,
+    request: Request,
+    response: Response,
+    user: CurrentUser,
+) -> ModelRead:
     with get_engine().connect() as connection:
         row = _require_model(connection, model_id, user)
-    _require_model_read(user, request, row["status"])
+        _require_model_read(user, request, row["status"])
+        etag = model_etag(connection, model_id)
+    set_etag(response, etag)
     return ModelRead(**row)
 
 
@@ -458,12 +489,15 @@ def update_model(
     model_id: UUID,
     payload: ModelUpdate,
     request: Request,
+    response: Response,
     user: ModelEditor,
+    if_match: IfMatch = None,
 ) -> ModelRead:
     validate_csrf(request, user)
     changes = payload.model_dump(exclude_unset=True)
     with get_engine().begin() as connection:
         before = _require_model(connection, model_id, user, lock=True)
+        require_if_match(if_match, model_etag(connection, model_id))
         _require_draft(before)
         assignments = ", ".join(f"{field} = :{field}" for field in changes)
         connection.execute(
@@ -483,6 +517,78 @@ def update_model(
             after_hash=_hash(dict(after)),
             details={"changed_fields": sorted(changes)},
         )
+        etag = model_etag(connection, model_id)
+    set_etag(response, etag)
+    return ModelRead(**after)
+
+
+@router.post("/{model_id}/validate", response_model=ModelValidationReport)
+def validate_model_for_publication(
+    model_id: UUID,
+    request: Request,
+    response: Response,
+    user: ModelEditor,
+) -> ModelValidationReport:
+    validate_csrf(request, user)
+    with get_engine().connect() as connection:
+        model = _require_model(connection, model_id, user)
+        if model["status"] not in {"draft", "validating"}:
+            raise ProblemException(
+                status=409,
+                code="model.validation_state_invalid",
+                title="Model cannot be validated",
+                detail="Only draft or submitted models can be validated",
+            )
+        report = validate_model(connection, model_id)
+        etag = model_etag(connection, model_id)
+    set_etag(response, etag)
+    return ModelValidationReport(**report)
+
+
+@router.post("/{model_id}/submit", response_model=ModelRead)
+def submit_model_for_publication(
+    model_id: UUID,
+    request: Request,
+    response: Response,
+    user: ModelEditor,
+    if_match: IfMatch = None,
+) -> ModelRead:
+    validate_csrf(request, user)
+    with get_engine().begin() as connection:
+        before = _require_model(connection, model_id, user, lock=True)
+        require_if_match(if_match, model_etag(connection, model_id))
+        _require_draft(before)
+        report = validate_model(connection, model_id)
+        if report["status"] != "valid":
+            raise ProblemException(
+                status=422,
+                code="model.validation_failed",
+                title="Model validation failed",
+                detail="Resolve blocking validation issues before submission",
+                extra={"validation_report": report},
+            )
+        connection.execute(
+            text(
+                "UPDATE infrastructure_model "
+                "SET status = 'validating' WHERE id = :id"
+            ),
+            {"id": model_id},
+        )
+        after = _require_model(connection, model_id, user)
+        append_audit(
+            connection,
+            user=user,
+            action="models.submit",
+            object_type="infrastructure_model",
+            object_id=model_id,
+            result="success",
+            correlation_id=request.state.correlation_id,
+            before_hash=_hash(dict(before)),
+            after_hash=_hash(dict(after)),
+            details={"validation_report": report},
+        )
+        etag = model_etag(connection, model_id)
+    set_etag(response, etag)
     return ModelRead(**after)
 
 
@@ -490,47 +596,31 @@ def update_model(
 def publish_model(
     model_id: UUID,
     request: Request,
+    response: Response,
     user: ModelPublisher,
+    if_match: IfMatch = None,
 ) -> ModelRead:
     validate_csrf(request, user)
     with get_engine().begin() as connection:
         before = _require_model(connection, model_id, user, lock=True)
-        _require_draft(before)
-        report = validate_dag(_graph_edges(connection, model_id))
+        require_if_match(if_match, model_etag(connection, model_id))
+        if before["status"] != "validating":
+            raise ProblemException(
+                status=409,
+                code="model.not_submitted",
+                title="Model is not submitted",
+                detail="Validate and submit the draft before publication",
+            )
+        report = validate_model(connection, model_id)
         if report["status"] != "valid":
-            _raise_graph_invalid(report)
-
-        components = [
-            dict(row)
-            for row in connection.execute(
-                text(
-                    "SELECT external_key, name, component_type, criticality, capacity "
-                    "FROM technical_component WHERE model_id = :model_id "
-                    "ORDER BY external_key"
-                ),
-                {"model_id": model_id},
-            ).mappings()
-        ]
-        dependencies = [
-            dict(row)
-            for row in connection.execute(
-                text(
-                    "SELECT provider_id, dependent_id, dependency_type, weight, "
-                    "propagation_probability, delay_steps "
-                    "FROM dependency WHERE model_id = :model_id "
-                    "ORDER BY provider_id, dependent_id, dependency_type"
-                ),
-                {"model_id": model_id},
-            ).mappings()
-        ]
-        checksum = _hash(
-            {
-                "model_id": model_id,
-                "version_no": before["version_no"],
-                "components": components,
-                "dependencies": dependencies,
-            }
-        )
+            raise ProblemException(
+                status=422,
+                code="model.validation_failed",
+                title="Model validation failed",
+                detail="The submitted model no longer passes publication validation",
+                extra={"validation_report": report},
+            )
+        checksum = model_content_checksum(connection, model_id)
         connection.execute(
             text(
                 """
@@ -554,18 +644,110 @@ def publish_model(
             before_hash=_hash(dict(before)),
             after_hash=_hash(dict(after)),
             details={
-                "validation_status": "valid",
-                "component_count": len(components),
-                "dependency_count": len(dependencies),
+                "validation_report": report,
+                "checksum": checksum,
             },
         )
+        etag = model_etag(connection, model_id)
+    set_etag(response, etag)
     return ModelRead(**after)
+
+
+@router.post("/{model_id}/archive", response_model=ModelRead)
+def archive_model(
+    model_id: UUID,
+    request: Request,
+    response: Response,
+    user: ModelPublisher,
+    if_match: IfMatch = None,
+) -> ModelRead:
+    validate_csrf(request, user)
+    with get_engine().begin() as connection:
+        before = _require_model(connection, model_id, user, lock=True)
+        require_if_match(if_match, model_etag(connection, model_id))
+        if before["status"] != "published":
+            raise ProblemException(
+                status=409,
+                code="model.archive_state_invalid",
+                title="Published model required",
+                detail="Only a published model can be archived",
+            )
+        connection.execute(
+            text(
+                """
+                UPDATE infrastructure_model
+                SET status = 'archived', archived_at = clock_timestamp()
+                WHERE id = :id
+                """
+            ),
+            {"id": model_id},
+        )
+        after = _require_model(connection, model_id, user)
+        append_audit(
+            connection,
+            user=user,
+            action="models.archive",
+            object_type="infrastructure_model",
+            object_id=model_id,
+            result="success",
+            correlation_id=request.state.correlation_id,
+            before_hash=_hash(dict(before)),
+            after_hash=_hash(dict(after)),
+            details={"checksum": after["checksum"]},
+        )
+        etag = model_etag(connection, model_id)
+    set_etag(response, etag)
+    return ModelRead(**after)
+
+
+@router.post("/{model_id}/versions", response_model=ModelRead, status_code=201)
+def create_model_version(
+    model_id: UUID,
+    payload: ModelVersionCreate,
+    request: Request,
+    response: Response,
+    user: ModelCreator,
+    if_match: IfMatch = None,
+) -> ModelRead:
+    validate_csrf(request, user)
+    with get_engine().begin() as connection:
+        source = _require_model(connection, model_id, user, lock=True)
+        _require_model_read(user, request, source["status"])
+        require_if_match(if_match, model_etag(connection, model_id))
+        new_model_id, counts = clone_model_version(
+            connection,
+            source_model_id=model_id,
+            user=user,
+            name=payload.name,
+            description=payload.description,
+            description_supplied="description" in payload.model_fields_set,
+        )
+        created = _require_model(connection, new_model_id, user)
+        append_audit(
+            connection,
+            user=user,
+            action="models.version.create",
+            object_type="infrastructure_model",
+            object_id=new_model_id,
+            result="success",
+            correlation_id=request.state.correlation_id,
+            after_hash=_hash(dict(created)),
+            details={
+                "source_model_id": str(model_id),
+                "source_version_no": source["version_no"],
+                "copied": counts,
+            },
+        )
+        etag = model_etag(connection, new_model_id)
+    set_etag(response, etag)
+    return ModelRead(**created)
 
 
 @router.get("/{model_id}/components", response_model=ComponentPage)
 def list_components(
     model_id: UUID,
     request: Request,
+    response: Response,
     user: CurrentUser,
     limit: Annotated[int, Query(ge=1, le=200)] = 100,
     offset: Annotated[int, Query(ge=0)] = 0,
@@ -590,6 +772,8 @@ def list_components(
             ),
             {"model_id": model_id, "limit": limit, "offset": offset},
         ).mappings().all()
+        etag = model_etag(connection, model_id)
+    set_etag(response, etag)
     return ComponentPage(
         items=[ComponentRead(**row) for row in rows],
         total=total,
@@ -603,13 +787,16 @@ def create_component(
     model_id: UUID,
     payload: ComponentCreate,
     request: Request,
+    response: Response,
     user: InfrastructureEditor,
+    if_match: IfMatch = None,
 ) -> ComponentRead:
     validate_csrf(request, user)
     component_id = uuid4()
     try:
         with get_engine().begin() as connection:
             model = _require_model(connection, model_id, user, lock=True)
+            require_if_match(if_match, model_etag(connection, model_id))
             _require_draft(model)
             count = connection.execute(
                 text("SELECT count(*) FROM technical_component WHERE model_id = :model_id"),
@@ -651,12 +838,14 @@ def create_component(
                 after_hash=_hash(dict(row)),
                 details={"model_id": str(model_id)},
             )
+            etag = model_etag(connection, model_id)
     except IntegrityError as exc:
         _translate_integrity_error(
             exc,
             code="component.duplicate",
             detail="The component external_key already exists in this model",
         )
+    set_etag(response, etag)
     return ComponentRead(**row)
 
 
@@ -665,6 +854,7 @@ def get_component(
     model_id: UUID,
     component_id: UUID,
     request: Request,
+    response: Response,
     user: CurrentUser,
 ) -> ComponentRead:
     with get_engine().connect() as connection:
@@ -677,6 +867,7 @@ def get_component(
             ),
             {"id": component_id, "model_id": model_id},
         ).mappings().one_or_none()
+        etag = model_etag(connection, model_id)
     if row is None:
         raise ProblemException(
             status=404,
@@ -684,6 +875,7 @@ def get_component(
             title="Component not found",
             detail="The requested technical component was not found",
         )
+    set_etag(response, etag)
     return ComponentRead(**row)
 
 
@@ -693,13 +885,16 @@ def update_component(
     component_id: UUID,
     payload: ComponentUpdate,
     request: Request,
+    response: Response,
     user: InfrastructureEditor,
+    if_match: IfMatch = None,
 ) -> ComponentRead:
     validate_csrf(request, user)
     changes = payload.model_dump(exclude_unset=True)
     try:
         with get_engine().begin() as connection:
             model = _require_model(connection, model_id, user, lock=True)
+            require_if_match(if_match, model_etag(connection, model_id))
             _require_draft(model)
             before = connection.execute(
                 text(
@@ -736,12 +931,14 @@ def update_component(
                 after_hash=_hash(dict(after)),
                 details={"model_id": str(model_id), "changed_fields": sorted(changes)},
             )
+            etag = model_etag(connection, model_id)
     except IntegrityError as exc:
         _translate_integrity_error(
             exc,
             code="component.duplicate",
             detail="The component external_key already exists in this model",
         )
+    set_etag(response, etag)
     return ComponentRead(**after)
 
 
@@ -751,10 +948,12 @@ def delete_component(
     component_id: UUID,
     request: Request,
     user: InfrastructureEditor,
+    if_match: IfMatch = None,
 ) -> Response:
     validate_csrf(request, user)
     with get_engine().begin() as connection:
         model = _require_model(connection, model_id, user, lock=True)
+        require_if_match(if_match, model_etag(connection, model_id))
         _require_draft(model)
         before = connection.execute(
             text(
@@ -799,13 +998,15 @@ def delete_component(
             before_hash=_hash(dict(before)),
             details={"model_id": str(model_id)},
         )
-    return Response(status_code=204)
+        etag = model_etag(connection, model_id)
+    return Response(status_code=204, headers={"ETag": etag})
 
 
 @router.get("/{model_id}/dependencies", response_model=DependencyPage)
 def list_dependencies(
     model_id: UUID,
     request: Request,
+    response: Response,
     user: CurrentUser,
     limit: Annotated[int, Query(ge=1, le=200)] = 100,
     offset: Annotated[int, Query(ge=0)] = 0,
@@ -831,6 +1032,8 @@ def list_dependencies(
             ),
             {"model_id": model_id, "limit": limit, "offset": offset},
         ).mappings().all()
+        etag = model_etag(connection, model_id)
+    set_etag(response, etag)
     return DependencyPage(
         items=[DependencyRead(**row) for row in rows],
         total=total,
@@ -844,13 +1047,16 @@ def create_dependency(
     model_id: UUID,
     payload: DependencyCreate,
     request: Request,
+    response: Response,
     user: InfrastructureEditor,
+    if_match: IfMatch = None,
 ) -> DependencyRead:
     validate_csrf(request, user)
     dependency_id = uuid4()
     try:
         with get_engine().begin() as connection:
             model = _require_model(connection, model_id, user, lock=True)
+            require_if_match(if_match, model_etag(connection, model_id))
             _require_draft(model)
             count = connection.execute(
                 text("SELECT count(*) FROM dependency WHERE model_id = :model_id"),
@@ -913,12 +1119,14 @@ def create_dependency(
                 after_hash=_hash(dict(row)),
                 details={"model_id": str(model_id), "validation_status": "valid"},
             )
+            etag = model_etag(connection, model_id)
     except IntegrityError as exc:
         _translate_integrity_error(
             exc,
             code="dependency.duplicate",
             detail="The dependency already exists in this model",
         )
+    set_etag(response, etag)
     return DependencyRead(**row)
 
 
@@ -927,6 +1135,7 @@ def get_dependency(
     model_id: UUID,
     dependency_id: UUID,
     request: Request,
+    response: Response,
     user: CurrentUser,
 ) -> DependencyRead:
     with get_engine().connect() as connection:
@@ -939,6 +1148,7 @@ def get_dependency(
             ),
             {"id": dependency_id, "model_id": model_id},
         ).mappings().one_or_none()
+        etag = model_etag(connection, model_id)
     if row is None:
         raise ProblemException(
             status=404,
@@ -946,6 +1156,7 @@ def get_dependency(
             title="Dependency not found",
             detail="The requested dependency was not found",
         )
+    set_etag(response, etag)
     return DependencyRead(**row)
 
 
@@ -955,13 +1166,16 @@ def update_dependency(
     dependency_id: UUID,
     payload: DependencyUpdate,
     request: Request,
+    response: Response,
     user: InfrastructureEditor,
+    if_match: IfMatch = None,
 ) -> DependencyRead:
     validate_csrf(request, user)
     changes = payload.model_dump(exclude_unset=True)
     try:
         with get_engine().begin() as connection:
             model = _require_model(connection, model_id, user, lock=True)
+            require_if_match(if_match, model_etag(connection, model_id))
             _require_draft(model)
             before = connection.execute(
                 text(
@@ -1027,12 +1241,14 @@ def update_dependency(
                     "validation_status": "valid",
                 },
             )
+            etag = model_etag(connection, model_id)
     except IntegrityError as exc:
         _translate_integrity_error(
             exc,
             code="dependency.duplicate",
             detail="The dependency already exists in this model",
         )
+    set_etag(response, etag)
     return DependencyRead(**after)
 
 
@@ -1042,10 +1258,12 @@ def delete_dependency(
     dependency_id: UUID,
     request: Request,
     user: InfrastructureEditor,
+    if_match: IfMatch = None,
 ) -> Response:
     validate_csrf(request, user)
     with get_engine().begin() as connection:
         model = _require_model(connection, model_id, user, lock=True)
+        require_if_match(if_match, model_etag(connection, model_id))
         _require_draft(model)
         before = connection.execute(
             text(
@@ -1076,4 +1294,5 @@ def delete_dependency(
             before_hash=_hash(dict(before)),
             details={"model_id": str(model_id)},
         )
-    return Response(status_code=204)
+        etag = model_etag(connection, model_id)
+    return Response(status_code=204, headers={"ETag": etag})

@@ -20,7 +20,7 @@ def test_version() -> None:
     assert response.status_code == 200
     body = response.json()
     assert body["name"] == "AEGIS NEXUS API"
-    assert body["version"] == "0.5.0-working"
+    assert body["version"] == "0.6.0-working"
     assert body["document_status"] == "IN REVIEW"
 
 
@@ -37,8 +37,18 @@ def test_infrastructure_contract_is_registered() -> None:
     assert "/api/v1/models" in paths
     assert set(paths["/api/v1/models"]) >= {"get", "post"}
     assert "/api/v1/models/{model_id}/publish" in paths
+    assert "/api/v1/models/{model_id}/validate" in paths
+    assert "/api/v1/models/{model_id}/submit" in paths
+    assert "/api/v1/models/{model_id}/archive" in paths
+    assert "/api/v1/models/{model_id}/versions" in paths
     assert "/api/v1/models/{model_id}/components" in paths
     assert "/api/v1/models/{model_id}/dependencies" in paths
+
+    publish_parameters = paths["/api/v1/models/{model_id}/publish"]["post"]["parameters"]
+    assert any(
+        item["name"] == "If-Match" and item["in"] == "header"
+        for item in publish_parameters
+    )
 
 
 def test_import_contract_is_registered() -> None:

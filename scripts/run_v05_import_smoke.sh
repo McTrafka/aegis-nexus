@@ -19,9 +19,6 @@ trap cleanup EXIT
 
 docker exec -i aegis-api sh -c \
   'cat > /tmp/v05_import_smoke.py' < "$PYTHON_SCRIPT" || exit 1
-
 docker exec -i aegis-api sh -c \
   'cat > /tmp/v05_valid_infrastructure.json' < "$SAMPLE_JSON" || exit 1
-
-docker exec -it aegis-api \
-  python /tmp/v05_import_smoke.py
+docker exec -it aegis-api python /tmp/v05_import_smoke.py
