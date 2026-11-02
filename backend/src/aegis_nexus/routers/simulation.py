@@ -25,6 +25,7 @@ from aegis_nexus.simulation_engine import (
 from aegis_nexus.simulation_foundation import (
     MonteCarloPlan,
     simulation_capabilities,
+    validate_monte_carlo_workload,
 )
 from aegis_nexus.simulation_service import canonical_hash, execute_run
 
@@ -80,12 +81,30 @@ class ScenarioRecoveryCreate(StrictModel):
     recovery_time_steps: int = Field(default=1, ge=0, le=100)
 
 
+class CommonCauseCreate(StrictModel):
+    external_key: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")
+    name: str = Field(min_length=1, max_length=200)
+    start_step: int = Field(default=0, ge=0, le=100)
+    conditional_probability: Decimal | None = Field(default=None, ge=0, le=1)
+    shock_strength: Decimal = Field(ge=0, le=1)
+    target_component_ids: list[UUID] = Field(min_length=1, max_length=2000)
+
+    @model_validator(mode="after")
+    def unique_targets(self) -> "CommonCauseCreate":
+        if len(set(self.target_component_ids)) != len(self.target_component_ids):
+            raise ValueError("duplicate common-cause target")
+        return self
+
+
 class ScenarioCreate(StrictModel):
     name: str = Field(min_length=1, max_length=200)
     description: str | None = Field(default=None, max_length=2000)
     model_id: UUID
-    seeds: list[ScenarioSeedCreate] = Field(min_length=1, max_length=2000)
+    seeds: list[ScenarioSeedCreate] = Field(default_factory=list, max_length=2000)
     recoveries: list[ScenarioRecoveryCreate] = Field(default_factory=list, max_length=2000)
+    common_cause_events: list[CommonCauseCreate] = Field(
+        default_factory=list, max_length=1000
+    )
 
     @model_validator(mode="after")
     def unique_entries(self) -> "ScenarioCreate":
@@ -95,6 +114,11 @@ class ScenarioCreate(StrictModel):
         recovery_keys = {item.component_id for item in self.recoveries}
         if len(recovery_keys) != len(self.recoveries):
             raise ValueError("duplicate scenario recovery")
+        event_keys = {item.external_key for item in self.common_cause_events}
+        if len(event_keys) != len(self.common_cause_events):
+            raise ValueError("duplicate common-cause external_key")
+        if not self.seeds and not self.common_cause_events:
+            raise ValueError("at least one seed or common-cause event is required")
         return self
 
 
@@ -271,7 +295,35 @@ def _scenario_snapshot(connection, scenario_id: UUID, version_id: UUID, organiza
             {"id": version_id},
         ).mappings()
     ]
-    return {"scenario": dict(row), "seeds": seeds, "recoveries": recoveries}
+    common_causes = [
+        dict(item)
+        for item in connection.execute(
+            text(
+                "SELECT * FROM common_cause_event WHERE scenario_version_id = :id "
+                "ORDER BY start_step, external_key"
+            ),
+            {"id": version_id},
+        ).mappings()
+    ]
+    common_cause_targets = [
+        dict(item)
+        for item in connection.execute(
+            text(
+                "SELECT cct.* FROM common_cause_target cct "
+                "JOIN common_cause_event cce ON cce.id = cct.common_cause_event_id "
+                "WHERE cce.scenario_version_id = :id "
+                "ORDER BY cct.common_cause_event_id, cct.component_id"
+            ),
+            {"id": version_id},
+        ).mappings()
+    ]
+    return {
+        "scenario": dict(row),
+        "seeds": seeds,
+        "recoveries": recoveries,
+        "common_causes": common_causes,
+        "common_cause_targets": common_cause_targets,
+    }
 
 
 def _parameter_row(connection, parameter_id: UUID, organization_id: UUID, *, lock=False):
@@ -331,6 +383,11 @@ def create_scenario(
         with get_engine().begin() as connection:
             _require_published_model(connection, payload.model_id, user.organization_id)
             referenced = {item.component_id for item in payload.seeds + payload.recoveries}
+            referenced.update(
+                component_id
+                for event in payload.common_cause_events
+                for component_id in event.target_component_ids
+            )
             if referenced:
                 found = set(
                     connection.execute(
@@ -426,6 +483,42 @@ def create_scenario(
                         **item.model_dump(),
                     },
                 )
+            for event in payload.common_cause_events:
+                event_id = uuid4()
+                connection.execute(
+                    text(
+                        """
+                        INSERT INTO common_cause_event (
+                            id, scenario_version_id, model_id, external_key,
+                            name, start_step, conditional_probability, shock_strength
+                        ) VALUES (
+                            :id, :scenario_version_id, :model_id, :external_key,
+                            :name, :start_step, :conditional_probability, :shock_strength
+                        )
+                        """
+                    ),
+                    {
+                        "id": event_id,
+                        "scenario_version_id": version_id,
+                        "model_id": payload.model_id,
+                        **event.model_dump(exclude={"target_component_ids"}),
+                    },
+                )
+                for component_id in event.target_component_ids:
+                    connection.execute(
+                        text(
+                            """
+                            INSERT INTO common_cause_target (
+                                common_cause_event_id, component_id, model_id
+                            ) VALUES (:event_id, :component_id, :model_id)
+                            """
+                        ),
+                        {
+                            "event_id": event_id,
+                            "component_id": component_id,
+                            "model_id": payload.model_id,
+                        },
+                    )
             row = _scenario_row(connection, scenario_id, version_id, user.organization_id)
             snapshot = _scenario_snapshot(connection, scenario_id, version_id, user.organization_id)
             etag = _etag(snapshot)
@@ -438,7 +531,11 @@ def create_scenario(
                 result="success",
                 correlation_id=request.state.correlation_id,
                 after_hash=etag.strip('"'),
-                details={"model_id": str(payload.model_id), "seed_count": len(payload.seeds)},
+                details={
+                    "model_id": str(payload.model_id),
+                    "seed_count": len(payload.seeds),
+                    "common_cause_count": len(payload.common_cause_events),
+                },
             )
     except IntegrityError as exc:
         raise ProblemException(
@@ -484,12 +581,12 @@ def publish_scenario(
                 title="Scenario is immutable",
                 detail="Only a draft scenario version can be published",
             )
-        if not snapshot["seeds"]:
+        if not snapshot["seeds"] and not snapshot["common_causes"]:
             raise ProblemException(
                 status=422,
                 code="scenario.seed_required",
                 title="Scenario seed required",
-                detail="At least one deterministic scenario seed is required",
+                detail="At least one scenario seed or common-cause event is required",
             )
         checksum = canonical_hash(snapshot)
         connection.execute(
@@ -674,7 +771,7 @@ def create_run(
             status=422,
             code="simulation.controls_not_executable",
             title="Control execution is not enabled",
-            detail="V07 defines the control-effect foundation but executes baseline runs only",
+            detail="V08 retains the control-effect foundation but executes baseline runs only",
             extra={"capabilities": simulation_capabilities()},
         )
 
@@ -757,21 +854,60 @@ def create_run(
                     title="Published simulation inputs required",
                     detail="Model, scenario and parameter set must be published and compatible",
                 )
-            if parameter["mode"] != "deterministic":
+            if parameter["mode"] not in {"deterministic", "monte_carlo"}:
                 raise ProblemException(
                     status=422,
                     code="simulation.mode_not_executable",
                     title="Simulation mode is not executable",
-                    detail="V07 executes deterministic parameter sets only",
+                    detail="V08 executes deterministic and Monte Carlo parameter sets",
                     extra={"capabilities": simulation_capabilities()},
                 )
-            if payload.iterations is not None:
+            if parameter["mode"] == "deterministic" and payload.iterations is not None:
                 raise ProblemException(
                     status=422,
                     code="simulation.iterations_not_applicable",
                     title="Iterations are not applicable",
                     detail="iterations is reserved for Monte Carlo runs",
                 )
+            iteration_count = None
+            if parameter["mode"] == "monte_carlo":
+                if (
+                    payload.iterations is not None
+                    and payload.iterations > parameter["monte_carlo_iterations"]
+                ):
+                    raise ProblemException(
+                        status=422,
+                        code="simulation.iteration_limit_exceeded",
+                        title="Iteration limit exceeded",
+                        detail="Run iterations cannot exceed the published parameter-set limit",
+                    )
+                iteration_count = payload.iterations or parameter["monte_carlo_iterations"]
+                MonteCarloPlan(
+                    master_seed=payload.master_seed,
+                    iterations=iteration_count,
+                )
+                model_units = connection.execute(
+                    text(
+                        """
+                        SELECT greatest(1,
+                            (SELECT count(*) FROM technical_component WHERE model_id = :model_id)
+                          + (SELECT count(*) FROM dependency WHERE model_id = :model_id)
+                          + (SELECT count(*) FROM common_cause_target WHERE model_id = :model_id)
+                        )
+                        """
+                    ),
+                    {"model_id": scenario["model_id"]},
+                ).scalar_one()
+                try:
+                    validate_monte_carlo_workload(iteration_count, model_units)
+                except ValueError as exc:
+                    raise ProblemException(
+                        status=422,
+                        code="simulation.workload_limit_exceeded",
+                        title="Monte Carlo workload limit exceeded",
+                        detail=str(exc),
+                        extra={"iterations": iteration_count, "model_units": model_units},
+                    ) from exc
             snapshot = {
                 "schema_version": "1.1",
                 "idempotency_key_hash": key_hash,
@@ -794,6 +930,7 @@ def create_run(
                     "mode": parameter["mode"],
                 },
                 "control_set": None,
+                "iterations": iteration_count,
             }
             connection.execute(
                 text(
@@ -803,12 +940,14 @@ def create_run(
                         scenario_version_id, parameter_set_version_id,
                         control_set_id, created_by, status, phase,
                         simulator_version, impact_method_version, master_seed,
+                        iteration_count, iterations_completed,
                         input_fingerprint, input_snapshot, validation_status
                     ) VALUES (
                         :id, :organization_id, :model_id, :model_version,
                         :scenario_version_id, :parameter_set_version_id,
                         NULL, :created_by, 'queued', 'queued',
                         :simulator_version, :impact_method_version, :master_seed,
+                        :iteration_count, :iterations_completed,
                         :input_fingerprint, CAST(:input_snapshot AS jsonb),
                         'synthetic_only'
                     )
@@ -825,6 +964,8 @@ def create_run(
                     "simulator_version": SIMULATOR_VERSION,
                     "impact_method_version": IMPACT_METHOD_VERSION,
                     "master_seed": payload.master_seed,
+                    "iteration_count": iteration_count,
+                    "iterations_completed": 0 if iteration_count is not None else None,
                     "input_fingerprint": request_fingerprint,
                     "input_snapshot": json.dumps(snapshot, sort_keys=True),
                 },
@@ -838,7 +979,11 @@ def create_run(
                 result="success",
                 correlation_id=request.state.correlation_id,
                 after_hash=request_fingerprint,
-                details={"mode": "deterministic", "master_seed": payload.master_seed},
+                details={
+                    "mode": parameter["mode"],
+                    "master_seed": payload.master_seed,
+                    "iterations": iteration_count,
+                },
             )
             status = "queued"
             created = True

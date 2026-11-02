@@ -15,7 +15,7 @@ def create_app() -> FastAPI:
     application = FastAPI(
         title=settings.app_name,
         version=settings.app_version,
-        description="AEGIS NEXUS backend with deterministic simulation and extensibility foundations.",
+        description="AEGIS NEXUS backend with deterministic and Monte Carlo simulation.",
         docs_url="/api/docs",
         redoc_url=None,
         openapi_url="/api/openapi.json",

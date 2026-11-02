@@ -8,6 +8,7 @@ from aegis_nexus.simulation_foundation import (
     build_synthetic_ml_features,
     simulation_capabilities,
     validate_control_effects,
+    validate_monte_carlo_workload,
 )
 
 
@@ -24,6 +25,12 @@ def test_monte_carlo_limits_are_enforced() -> None:
         MonteCarloPlan(master_seed=-1, iterations=1)
     with pytest.raises(ValueError):
         MonteCarloPlan(master_seed=1, iterations=5001)
+
+
+def test_monte_carlo_workload_budget_is_enforced() -> None:
+    assert validate_monte_carlo_workload(100, 1000) == 100_000
+    with pytest.raises(ValueError):
+        validate_monte_carlo_workload(5000, 2000)
 
 
 def test_control_effect_contract_rejects_duplicates() -> None:
@@ -59,9 +66,9 @@ def test_synthetic_ml_feature_document_is_stable() -> None:
     assert first["synthetic_only"] is True
 
 
-def test_capabilities_do_not_claim_unimplemented_execution() -> None:
+def test_capabilities_separate_executable_and_foundation_features() -> None:
     capabilities = simulation_capabilities()
-    assert capabilities["active_modes"] == ["deterministic"]
-    assert capabilities["foundations"]["monte_carlo"]["executable"] is False
+    assert capabilities["active_modes"] == ["deterministic", "monte_carlo"]
+    assert capabilities["foundations"]["monte_carlo"]["executable"] is True
     assert capabilities["foundations"]["controls"]["executable"] is False
     assert capabilities["foundations"]["ml"]["inference"] is False

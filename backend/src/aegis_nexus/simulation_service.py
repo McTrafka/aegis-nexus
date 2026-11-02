@@ -7,6 +7,7 @@ from uuid import UUID
 from sqlalchemy import text
 
 from aegis_nexus.database import get_engine
+from aegis_nexus.monte_carlo import MonteCarloCancelled, run_monte_carlo
 from aegis_nexus.simulation_engine import (
     IMPACT_METHOD_VERSION,
     SIMULATOR_NAME,
@@ -89,6 +90,26 @@ def _load_inputs(connection, run_id: UUID) -> dict[str, object]:
             """,
             {"scenario_version_id": scenario_version_id},
         ),
+        "common_causes": rows(
+            """
+            SELECT id, external_key, name, start_step,
+                   conditional_probability, shock_strength
+            FROM common_cause_event
+            WHERE scenario_version_id = :scenario_version_id
+            ORDER BY start_step, external_key
+            """,
+            {"scenario_version_id": scenario_version_id},
+        ),
+        "common_cause_targets": rows(
+            """
+            SELECT cct.common_cause_event_id, cct.component_id
+            FROM common_cause_target cct
+            JOIN common_cause_event cce ON cce.id = cct.common_cause_event_id
+            WHERE cce.scenario_version_id = :scenario_version_id
+            ORDER BY cct.common_cause_event_id, cct.component_id
+            """,
+            {"scenario_version_id": scenario_version_id},
+        ),
         "services": rows(
             """
             SELECT id, external_key, name, rto_target_minutes, rpo_target_minutes
@@ -98,9 +119,24 @@ def _load_inputs(connection, run_id: UUID) -> dict[str, object]:
         ),
         "service_components": rows(
             """
-            SELECT service_id, component_id, mandatory, weight
+            SELECT service_id, component_id, mandatory, weight, redundancy_group_id
             FROM service_component WHERE model_id = :model_id
             ORDER BY service_id, component_id
+            """,
+            {"model_id": model_id},
+        ),
+        "redundancy_groups": rows(
+            """
+            SELECT id, external_key, mode, min_required, failover_delay_steps
+            FROM redundancy_group WHERE model_id = :model_id ORDER BY id
+            """,
+            {"model_id": model_id},
+        ),
+        "redundancy_members": rows(
+            """
+            SELECT redundancy_group_id, component_id, member_role, priority
+            FROM redundancy_group_member WHERE model_id = :model_id
+            ORDER BY redundancy_group_id, priority NULLS LAST, component_id
             """,
             {"model_id": model_id},
         ),
@@ -111,47 +147,106 @@ def execute_run(run_id: UUID) -> None:
     try:
         with get_engine().begin() as connection:
             current = connection.execute(
-                text("SELECT status::text AS status FROM simulation_run WHERE id = :id FOR UPDATE"),
+                text(
+                    """
+                    SELECT sr.status::text AS status, sps.mode
+                    FROM simulation_run sr
+                    JOIN simulation_parameter_set sps ON sps.id = sr.parameter_set_version_id
+                    WHERE sr.id = :id FOR UPDATE OF sr
+                    """
+                ),
                 {"id": run_id},
             ).mappings().one_or_none()
             if current is None or current["status"] != "queued":
                 return
+            phase = "monte_carlo" if current["mode"] == "monte_carlo" else "cascade"
             connection.execute(
                 text(
                     """
                     UPDATE simulation_run
-                    SET status = 'running', phase = 'cascade',
+                    SET status = 'running', phase = CAST(:phase AS run_phase),
                         progress_percent = 10, current_step = 0,
                         started_at = clock_timestamp()
                     WHERE id = :id
                     """
                 ),
-                {"id": run_id},
+                {"id": run_id, "phase": phase},
             )
 
         with get_engine().connect() as connection:
             inputs = _load_inputs(connection, run_id)
         run = inputs["run"]
         parameters = run["parameters"] or {}
-        result = run_deterministic(
-            components=inputs["components"],
-            dependencies=inputs["dependencies"],
-            seeds=inputs["seeds"],
-            recoveries=inputs["recoveries"],
-            services=inputs["services"],
-            service_components=inputs["service_components"],
-            max_steps=int(run["max_steps"]),
-            step_duration_minutes=run["step_duration_minutes"],
-            propagation_threshold=parameters.get("propagation_threshold", "0.5"),
-        )
+        engine_inputs = {
+            "components": inputs["components"],
+            "dependencies": inputs["dependencies"],
+            "seeds": inputs["seeds"],
+            "recoveries": inputs["recoveries"],
+            "services": inputs["services"],
+            "service_components": inputs["service_components"],
+            "common_causes": inputs["common_causes"],
+            "common_cause_targets": inputs["common_cause_targets"],
+            "redundancy_groups": inputs["redundancy_groups"],
+            "redundancy_members": inputs["redundancy_members"],
+            "max_steps": int(run["max_steps"]),
+            "step_duration_minutes": run["step_duration_minutes"],
+        }
 
+        if run["parameter_mode"] == "monte_carlo":
+            last_reported = 0
+
+            def report_progress(completed: int, total: int) -> bool:
+                nonlocal last_reported
+                progress = 10 + int(80 * completed / total)
+                if completed != total and progress < last_reported + 4:
+                    return True
+                with get_engine().begin() as connection:
+                    status = connection.execute(
+                        text(
+                            "SELECT status::text FROM simulation_run "
+                            "WHERE id = :id FOR UPDATE"
+                        ),
+                        {"id": run_id},
+                    ).scalar_one()
+                    if status == "cancel_requested":
+                        return False
+                    if status != "running":
+                        return False
+                    connection.execute(
+                        text(
+                            """
+                            UPDATE simulation_run
+                            SET progress_percent = :progress,
+                                iterations_completed = :completed
+                            WHERE id = :id
+                            """
+                        ),
+                        {"id": run_id, "progress": progress, "completed": completed},
+                    )
+                last_reported = progress
+                return True
+
+            result = run_monte_carlo(
+                master_seed=int(run["master_seed"]),
+                iterations=int(run["iteration_count"]),
+                progress_callback=report_progress,
+                **engine_inputs,
+            )
+        else:
+            result = run_deterministic(
+                propagation_threshold=parameters.get("propagation_threshold", "0.5"),
+                **engine_inputs,
+            )
+
+        include_trace = bool(run["input_snapshot"].get("request", {}).get("include_trace", True))
+        stored_trace = result["trace"] if include_trace else []
         trace_document = [
             {
                 **item,
                 "component_id": str(item["component_id"]),
                 "provider_id": str(item["provider_id"]) if item["provider_id"] else None,
             }
-            for item in result["trace"]
+            for item in stored_trace
         ]
         trace_checksum = canonical_hash(trace_document) if trace_document else None
         ml_features = build_synthetic_ml_features(
@@ -200,7 +295,7 @@ def execute_run(run_id: UUID) -> None:
             ],
             "impact_score": result["impact_score"],
             "publication": {"status": "not_approved"},
-            "monte_carlo": None,
+            "monte_carlo": result.get("monte_carlo"),
             "ml_features": ml_features,
             "warnings": result["warnings"],
             "assumptions": result["assumptions"],
@@ -231,7 +326,7 @@ def execute_run(run_id: UUID) -> None:
             if current_status != "running":
                 return
 
-            for event in result["trace"]:
+            for event in stored_trace:
                 connection.execute(
                     text(
                         """
@@ -300,12 +395,14 @@ def execute_run(run_id: UUID) -> None:
                     INSERT INTO simulation_result (
                         run_id, schema_version, impact_method_version,
                         validation_status, impact_score, aggregates,
+                        quantiles, confidence_intervals,
                         warnings, assumptions, parameter_provenance_snapshot,
                         result_document, result_checksum, trace_checksum,
                         trace_event_count
                     ) VALUES (
                         :run_id, '1.1', 'IMPACT-1.0', 'synthetic_only',
                         :impact_score, CAST(:aggregates AS jsonb),
+                        CAST(:quantiles AS jsonb), CAST(:confidence_intervals AS jsonb),
                         CAST(:warnings AS jsonb), CAST(:assumptions AS jsonb),
                         '[]'::jsonb, CAST(:result_document AS jsonb),
                         :result_checksum, :trace_checksum, :trace_event_count
@@ -316,12 +413,16 @@ def execute_run(run_id: UUID) -> None:
                     "run_id": run_id,
                     "impact_score": result["impact_score"],
                     "aggregates": json.dumps(result["aggregates"], default=str, sort_keys=True),
+                    "quantiles": json.dumps(result.get("quantiles"), default=str, sort_keys=True),
+                    "confidence_intervals": json.dumps(
+                        result.get("confidence_intervals"), default=str, sort_keys=True
+                    ),
                     "warnings": json.dumps(result["warnings"], sort_keys=True),
                     "assumptions": json.dumps(result["assumptions"], sort_keys=True),
                     "result_document": json.dumps(result_document, default=str, sort_keys=True),
                     "result_checksum": result_checksum,
                     "trace_checksum": trace_checksum,
-                    "trace_event_count": len(result["trace"]),
+                    "trace_event_count": len(stored_trace),
                 },
             )
             connection.execute(
@@ -336,11 +437,25 @@ def execute_run(run_id: UUID) -> None:
                     UPDATE simulation_run
                     SET status = 'completed', phase = 'terminal',
                         progress_percent = 100, current_step = :current_step,
+                        iterations_completed = iteration_count,
                         finished_at = clock_timestamp()
                     WHERE id = :id
                     """
                 ),
                 {"id": run_id, "current_step": run["max_steps"]},
+            )
+    except MonteCarloCancelled:
+        with get_engine().begin() as connection:
+            connection.execute(
+                text(
+                    """
+                    UPDATE simulation_run
+                    SET status = 'cancelled', phase = 'terminal',
+                        finished_at = clock_timestamp()
+                    WHERE id = :id AND status IN ('running', 'cancel_requested')
+                    """
+                ),
+                {"id": run_id},
             )
     except Exception as exc:
         with get_engine().begin() as connection:
@@ -364,7 +479,7 @@ def execute_run(run_id: UUID) -> None:
                         "error": json.dumps(
                             {
                                 "code": "simulation.failed",
-                                "detail": "Deterministic execution failed",
+                                "detail": "Simulation execution failed",
                                 "exception_type": type(exc).__name__,
                             }
                         ),

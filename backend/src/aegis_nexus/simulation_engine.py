@@ -5,8 +5,8 @@ from decimal import Decimal
 from typing import Any
 
 
-SIMULATOR_NAME = "AEGIS Deterministic DAG Engine"
-SIMULATOR_VERSION = "0.7.0"
+SIMULATOR_NAME = "AEGIS Simulation Engine"
+SIMULATOR_VERSION = "0.8.0"
 IMPACT_METHOD_VERSION = "IMPACT-1.0"
 
 _CRITICALITY_WEIGHT = {
@@ -41,8 +41,16 @@ def run_deterministic(
     max_steps: int,
     step_duration_minutes: Decimal,
     propagation_threshold: Decimal = Decimal("0.5"),
+    common_causes: list[dict[str, Any]] | None = None,
+    common_cause_targets: list[dict[str, Any]] | None = None,
+    redundancy_groups: list[dict[str, Any]] | None = None,
+    redundancy_members: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     propagation_threshold = _decimal(propagation_threshold, "0.5")
+    common_causes = common_causes or []
+    common_cause_targets = common_cause_targets or []
+    redundancy_groups = redundancy_groups or []
+    redundancy_members = redundancy_members or []
     component_ids = [item["id"] for item in components]
     state = {component_id: "operational" for component_id in component_ids}
     first_impact: dict[Any, int | None] = {component_id: None for component_id in component_ids}
@@ -54,6 +62,12 @@ def run_deterministic(
     for seed in seeds:
         seeds_by_step[int(seed["start_step"])].append(seed)
     recovery_by_component = {item["component_id"]: item for item in recoveries}
+    common_causes_by_step: dict[int, list[dict[str, Any]]] = defaultdict(list)
+    for event in common_causes:
+        common_causes_by_step[int(event["start_step"])].append(event)
+    targets_by_event: dict[Any, list[Any]] = defaultdict(list)
+    for target in common_cause_targets:
+        targets_by_event[target["common_cause_event_id"]].append(target["component_id"])
 
     ordered_dependencies = sorted(
         dependencies,
@@ -108,6 +122,31 @@ def run_deterministic(
                 cause="scenario_seed",
                 details={"scenario_start_step": step},
             )
+
+        for event in sorted(
+            common_causes_by_step.get(step, []), key=lambda item: str(item["id"])
+        ):
+            probability = _decimal(event.get("conditional_probability"), "1")
+            if probability < propagation_threshold:
+                continue
+            shock = _decimal(event["shock_strength"])
+            if shock <= 0:
+                continue
+            desired = "failed" if shock >= Decimal("0.75") else "degraded"
+            for component_id in sorted(targets_by_event[event["id"]], key=str):
+                if _STATE_SEVERITY[desired] <= _STATE_SEVERITY[state[component_id]]:
+                    continue
+                transition(
+                    component_id,
+                    desired,
+                    step=step,
+                    phase="cascade",
+                    cause=f"common_cause:{event['external_key']}",
+                    details={
+                        "common_cause_event_id": str(event["id"]),
+                        "shock_strength": str(shock),
+                    },
+                )
 
         for component_id in component_ids:
             impacted_at = first_impact[component_id]
@@ -223,6 +262,49 @@ def run_deterministic(
 
     service_results: list[dict[str, Any]] = []
     warnings: list[str] = []
+    groups_by_id = {item["id"]: item for item in redundancy_groups}
+    members_by_group: dict[Any, list[dict[str, Any]]] = defaultdict(list)
+    for item in redundancy_members:
+        members_by_group[item["redundancy_group_id"]].append(item)
+
+    def component_availability_at(component_id: Any, step: int) -> Decimal:
+        return Decimal("1") - _STATE_SEVERITY[history[component_id][step]]
+
+    def group_availability(group_id: Any, step: int) -> Decimal:
+        group = groups_by_id[group_id]
+        members = members_by_group.get(group_id, [])
+        if not members:
+            return Decimal("0")
+        available = [
+            item
+            for item in members
+            if component_availability_at(item["component_id"], step) == Decimal("1")
+        ]
+        if group["mode"] == "active_active":
+            return Decimal(len(available)) / Decimal(len(members))
+        if group["mode"] == "k_of_n":
+            required = int(group["min_required"])
+            return min(Decimal("1"), Decimal(len(available)) / Decimal(required))
+        primary = next(
+            (item for item in members if item.get("member_role") == "primary"),
+            members[0],
+        )
+        if component_availability_at(primary["component_id"], step) == Decimal("1"):
+            return Decimal("1")
+        primary_impacted = first_impact[primary["component_id"]]
+        reserves_available = any(
+            item["component_id"] != primary["component_id"]
+            and component_availability_at(item["component_id"], step) == Decimal("1")
+            for item in members
+        )
+        if (
+            reserves_available
+            and primary_impacted is not None
+            and step >= primary_impacted + int(group["failover_delay_steps"])
+        ):
+            return Decimal("1")
+        return Decimal("0")
+
     for service in services:
         links = links_by_service.get(service["id"], [])
         if not links:
@@ -233,15 +315,35 @@ def run_deterministic(
             if not total_link_weight:
                 total_link_weight = Decimal(len(links))
             available_sum = Decimal("0")
+            grouped: dict[Any, list[dict[str, Any]]] = defaultdict(list)
+            direct: list[dict[str, Any]] = []
             for link in links:
+                if link.get("redundancy_group_id") is None:
+                    direct.append(link)
+                else:
+                    grouped[link["redundancy_group_id"]].append(link)
+            for link in direct:
                 weight = _decimal(link["weight"])
                 if not weight:
                     weight = Decimal("1")
-                component_availability = sum(
+                component_value = sum(
                     (Decimal("1") - _STATE_SEVERITY[item] for item in history[link["component_id"]]),
                     Decimal("0"),
                 ) / samples
-                available_sum += weight * component_availability
+                available_sum += weight * component_value
+            for group_id, group_links in grouped.items():
+                weight = sum((_decimal(item["weight"]) for item in group_links), Decimal("0"))
+                if not weight:
+                    weight = Decimal(len(group_links))
+                if group_id not in groups_by_id:
+                    warnings.append(f"redundancy group {group_id} is missing")
+                    group_value = Decimal("0")
+                else:
+                    group_value = sum(
+                        (group_availability(group_id, step) for step in range(max_steps + 1)),
+                        Decimal("0"),
+                    ) / samples
+                available_sum += weight * group_value
             availability = max(Decimal("0"), min(Decimal("1"), available_sum / total_link_weight))
 
         linked_recoveries = [
@@ -277,6 +379,7 @@ def run_deterministic(
             "synthetic deterministic execution",
             f"propagation threshold={propagation_threshold}",
             "IMPACT-1.0 is a criticality-weighted time-severity score",
+            "redundancy affects mapped business-service availability",
         ],
         "aggregates": {
             "component_count": len(components),

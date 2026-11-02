@@ -9,6 +9,7 @@ from typing import Any, Literal
 
 UINT64_MAX = 18_446_744_073_709_551_615
 MAX_MONTE_CARLO_ITERATIONS = 5_000
+MAX_MONTE_CARLO_WORK_UNITS = 5_000_000
 ML_FEATURE_SCHEMA_VERSION = "CYBERRISK-FEATURES-0.1"
 CONTROL_EFFECT_SCHEMA_VERSION = "CONTROL-EFFECTS-0.1"
 MONTE_CARLO_SEED_SCHEME = "SHA256-TO-UINT64-0.1"
@@ -61,6 +62,15 @@ def validate_control_effects(effects: list[ControlEffect]) -> None:
         seen.add(key)
 
 
+def validate_monte_carlo_workload(iterations: int, model_units: int) -> int:
+    if iterations < 1 or model_units < 1:
+        raise ValueError("iterations and model_units must be positive")
+    work_units = iterations * model_units
+    if work_units > MAX_MONTE_CARLO_WORK_UNITS:
+        raise ValueError("Monte Carlo workload exceeds 5000000 work units")
+    return work_units
+
+
 def build_synthetic_ml_features(
     *,
     impact_score: Decimal,
@@ -99,11 +109,12 @@ def build_synthetic_ml_features(
 
 def simulation_capabilities() -> dict[str, object]:
     return {
-        "active_modes": ["deterministic"],
+        "active_modes": ["deterministic", "monte_carlo"],
         "foundations": {
             "monte_carlo": {
-                "executable": False,
+                "executable": True,
                 "max_iterations": MAX_MONTE_CARLO_ITERATIONS,
+                "max_work_units": MAX_MONTE_CARLO_WORK_UNITS,
                 "seed_scheme": MONTE_CARLO_SEED_SCHEME,
             },
             "controls": {
