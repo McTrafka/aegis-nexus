@@ -5,6 +5,8 @@ services:
       dockerfile: Dockerfile
     image: aegis-nexus-api:0.10.0-working
     container_name: aegis-api
+    ports:
+      - "192.168.1.192:8000:8000"
     init: true
     restart: unless-stopped
     environment:
@@ -21,7 +23,7 @@ services:
       AEGIS_DB_POOL_MAX_OVERFLOW: "5"
       AEGIS_DB_CONNECT_TIMEOUT_SECONDS: "5"
       AEGIS_SESSION_TTL_MINUTES: "480"
-      AEGIS_COOKIE_SECURE: "true"
+      AEGIS_COOKIE_SECURE: "false"
       AEGIS_LOGIN_MAX_ATTEMPTS: "5"
       AEGIS_LOGIN_LOCK_MINUTES: "15"
       AEGIS_PASSWORD_MIN_LENGTH: "12"
@@ -37,6 +39,7 @@ services:
         condition: service_healthy
     networks:
       - aegis-internal
+      - aegis-edge
     volumes:
       - /opt/aegis-nexus/import:/var/lib/aegis-nexus/import:Z
     read_only: true
@@ -65,3 +68,7 @@ secrets:
   app_db_password:
     file: ./secrets/app_db_password
 
+
+networks:
+  aegis-edge:
+    driver: bridge
