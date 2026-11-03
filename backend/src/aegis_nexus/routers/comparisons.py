@@ -1,0 +1,122 @@
+from __future__ import annotations
+
+from typing import Annotated, Any
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Request
+from pydantic import BaseModel, ConfigDict
+from sqlalchemy import text
+
+from aegis_nexus.audit import append_audit
+from aegis_nexus.auth import AuthenticatedUser, validate_csrf
+from aegis_nexus.authorization import require_permission
+from aegis_nexus.comparison import compare_results
+from aegis_nexus.database import get_engine
+from aegis_nexus.permissions import Permission
+from aegis_nexus.problem import ProblemException
+
+
+router = APIRouter(tags=["Comparisons"])
+
+ComparisonCreator = Annotated[
+    AuthenticatedUser,
+    Depends(require_permission(Permission.COMPARISON_CREATE)),
+]
+
+
+class ComparisonCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    baseline_run_id: UUID
+    treated_run_id: UUID
+
+
+def _comparison_run(connection, run_id: UUID, organization_id: UUID):
+    return connection.execute(
+        text(
+            """
+            SELECT sr.id, sr.model_id, sr.scenario_version_id,
+                   sr.parameter_set_version_id, sr.control_set_id,
+                   sr.master_seed, sr.iteration_count,
+                   sr.status::text AS status, result.result_document
+            FROM simulation_run sr
+            LEFT JOIN simulation_result result ON result.run_id = sr.id
+            WHERE sr.id = :id AND sr.organization_id = :organization_id
+            """
+        ),
+        {"id": run_id, "organization_id": organization_id},
+    ).mappings().one_or_none()
+
+
+@router.post("/simulation-comparisons")
+def create_comparison(
+    payload: ComparisonCreate,
+    request: Request,
+    user: ComparisonCreator,
+) -> dict[str, Any]:
+    validate_csrf(request, user)
+    if payload.baseline_run_id == payload.treated_run_id:
+        raise ProblemException(
+            status=422,
+            code="comparison.distinct_runs_required",
+            title="Distinct runs required",
+            detail="Baseline and treated run IDs must be different",
+        )
+    with get_engine().begin() as connection:
+        baseline = _comparison_run(connection, payload.baseline_run_id, user.organization_id)
+        treated = _comparison_run(connection, payload.treated_run_id, user.organization_id)
+        if baseline is None or treated is None:
+            raise ProblemException(
+                status=404,
+                code="comparison.run_not_found",
+                title="Simulation run not found",
+                detail="Both comparison runs must exist in the current organization",
+            )
+        if baseline["status"] != "completed" or treated["status"] != "completed":
+            raise ProblemException(
+                status=409,
+                code="comparison.result_not_ready",
+                title="Completed results required",
+                detail="Both comparison runs must be completed",
+            )
+        identity_fields = (
+            "model_id",
+            "scenario_version_id",
+            "parameter_set_version_id",
+            "master_seed",
+            "iteration_count",
+        )
+        if any(baseline[field] != treated[field] for field in identity_fields):
+            raise ProblemException(
+                status=409,
+                code="comparison.inputs_not_paired",
+                title="Paired inputs required",
+                detail="Runs must use the same model, scenario, parameters, seed and iterations",
+            )
+        if baseline["control_set_id"] is not None or treated["control_set_id"] is None:
+            raise ProblemException(
+                status=409,
+                code="comparison.control_pair_required",
+                title="Baseline and treated pair required",
+                detail="Baseline must have no control set and treated must have a control set",
+            )
+        document = compare_results(
+            baseline_run_id=str(baseline["id"]),
+            treated_run_id=str(treated["id"]),
+            baseline=dict(baseline["result_document"]),
+            treated=dict(treated["result_document"]),
+        )
+        append_audit(
+            connection,
+            user=user,
+            action="simulation_comparisons.create",
+            object_type="simulation_comparison",
+            object_id=treated["id"],
+            result="success",
+            correlation_id=request.state.correlation_id,
+            details={
+                "baseline_run_id": str(baseline["id"]),
+                "treated_run_id": str(treated["id"]),
+                "control_set_id": str(treated["control_set_id"]),
+            },
+        )
+    return document

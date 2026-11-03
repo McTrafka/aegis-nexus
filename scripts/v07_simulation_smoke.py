@@ -68,8 +68,6 @@ status, _, capabilities = call("GET", "/api/v1/simulation-capabilities", headers
 expect("read capabilities", status, 200, capabilities)
 if "deterministic" not in capabilities["active_modes"]:
     raise SystemExit("FAIL: deterministic execution capability is missing")
-if capabilities["foundations"]["controls"]["executable"] is not False:
-    raise SystemExit("FAIL: controls incorrectly claim executable support")
 if capabilities["foundations"]["ml"]["inference"] is not False:
     raise SystemExit("FAIL: ML incorrectly claims inference support")
 

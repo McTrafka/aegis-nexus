@@ -766,15 +766,6 @@ def create_run(
             title="Idempotency-Key required",
             detail="Supply an Idempotency-Key between 8 and 128 characters",
         )
-    if payload.control_set_id is not None:
-        raise ProblemException(
-            status=422,
-            code="simulation.controls_not_executable",
-            title="Control execution is not enabled",
-            detail="V08 retains the control-effect foundation but executes baseline runs only",
-            extra={"capabilities": simulation_capabilities()},
-        )
-
     request_document = payload.model_dump(mode="json")
     request_fingerprint = canonical_hash(request_document)
     key_hash = sha256(idempotency_key.encode()).hexdigest()
@@ -854,12 +845,45 @@ def create_run(
                     title="Published simulation inputs required",
                     detail="Model, scenario and parameter set must be published and compatible",
                 )
+            control_set = None
+            if payload.control_set_id is not None:
+                control_set = connection.execute(
+                    text(
+                        """
+                        SELECT id, model_id, name, version_no, checksum,
+                               status::text AS status
+                        FROM control_set
+                        WHERE id = :id AND organization_id = :organization_id
+                        """
+                    ),
+                    {
+                        "id": payload.control_set_id,
+                        "organization_id": user.organization_id,
+                    },
+                ).mappings().one_or_none()
+                if control_set is None:
+                    raise ProblemException(
+                        status=404,
+                        code="simulation.control_set_not_found",
+                        title="Control set not found",
+                        detail="The requested control set was not found",
+                    )
+                if (
+                    control_set["status"] != "published"
+                    or control_set["model_id"] != scenario["model_id"]
+                ):
+                    raise ProblemException(
+                        status=409,
+                        code="simulation.control_set_not_published",
+                        title="Published compatible control set required",
+                        detail="The control set must be published for the selected model",
+                    )
             if parameter["mode"] not in {"deterministic", "monte_carlo"}:
                 raise ProblemException(
                     status=422,
                     code="simulation.mode_not_executable",
                     title="Simulation mode is not executable",
-                    detail="V08 executes deterministic and Monte Carlo parameter sets",
+                    detail="V09 executes deterministic and Monte Carlo parameter sets",
                     extra={"capabilities": simulation_capabilities()},
                 )
             if parameter["mode"] == "deterministic" and payload.iterations is not None:
@@ -929,7 +953,16 @@ def create_run(
                     "checksum": parameter["checksum"],
                     "mode": parameter["mode"],
                 },
-                "control_set": None,
+                "control_set": (
+                    {
+                        "id": str(control_set["id"]),
+                        "name": control_set["name"],
+                        "version": control_set["version_no"],
+                        "checksum": control_set["checksum"],
+                    }
+                    if control_set is not None
+                    else None
+                ),
                 "iterations": iteration_count,
             }
             connection.execute(
@@ -945,7 +978,7 @@ def create_run(
                     ) VALUES (
                         :id, :organization_id, :model_id, :model_version,
                         :scenario_version_id, :parameter_set_version_id,
-                        NULL, :created_by, 'queued', 'queued',
+                        :control_set_id, :created_by, 'queued', 'queued',
                         :simulator_version, :impact_method_version, :master_seed,
                         :iteration_count, :iterations_completed,
                         :input_fingerprint, CAST(:input_snapshot AS jsonb),
@@ -960,6 +993,7 @@ def create_run(
                     "model_version": scenario["model_version"],
                     "scenario_version_id": payload.scenario_version_id,
                     "parameter_set_version_id": payload.parameter_set_version_id,
+                    "control_set_id": payload.control_set_id,
                     "created_by": user.id,
                     "simulator_version": SIMULATOR_VERSION,
                     "impact_method_version": IMPACT_METHOD_VERSION,
@@ -983,6 +1017,9 @@ def create_run(
                     "mode": parameter["mode"],
                     "master_seed": payload.master_seed,
                     "iterations": iteration_count,
+                    "control_set_id": (
+                        str(payload.control_set_id) if payload.control_set_id else None
+                    ),
                 },
             )
             status = "queued"

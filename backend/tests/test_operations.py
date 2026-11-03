@@ -20,7 +20,7 @@ def test_version() -> None:
     assert response.status_code == 200
     body = response.json()
     assert body["name"] == "AEGIS NEXUS API"
-    assert body["version"] == "0.8.0-working"
+    assert body["version"] == "0.9.0-working"
     assert body["document_status"] == "IN REVIEW"
 
 
@@ -68,6 +68,9 @@ def test_simulation_contract_is_registered() -> None:
     assert set(paths["/api/v1/simulation-runs/{run_id}"]) >= {"get"}
     assert set(paths["/api/v1/simulation-runs/{run_id}/result"]) >= {"get"}
     assert set(paths["/api/v1/simulation-runs/{run_id}/cascade-trace"]) >= {"get"}
+    assert set(paths["/api/v1/protective-controls"]) >= {"post"}
+    assert set(paths["/api/v1/control-sets"]) >= {"post"}
+    assert set(paths["/api/v1/simulation-comparisons"]) >= {"post"}
 
     run_parameters = paths["/api/v1/simulation-runs"]["post"]["parameters"]
     assert any(

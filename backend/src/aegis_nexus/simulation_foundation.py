@@ -118,13 +118,18 @@ def simulation_capabilities() -> dict[str, object]:
                 "seed_scheme": MONTE_CARLO_SEED_SCHEME,
             },
             "controls": {
-                "executable": False,
+                "executable": True,
                 "schema_version": CONTROL_EFFECT_SCHEMA_VERSION,
                 "parameters": [
                     "failure_probability_multiplier",
                     "propagation_probability_multiplier",
                     "recovery_time_multiplier",
                 ],
+            },
+            "comparison": {
+                "executable": True,
+                "method_version": "PAIRED-SEED-1.0",
+                "persistent": False,
             },
             "ml": {
                 "inference": False,

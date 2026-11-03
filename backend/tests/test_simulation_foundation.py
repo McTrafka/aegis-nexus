@@ -70,5 +70,6 @@ def test_capabilities_separate_executable_and_foundation_features() -> None:
     capabilities = simulation_capabilities()
     assert capabilities["active_modes"] == ["deterministic", "monte_carlo"]
     assert capabilities["foundations"]["monte_carlo"]["executable"] is True
-    assert capabilities["foundations"]["controls"]["executable"] is False
+    assert capabilities["foundations"]["controls"]["executable"] is True
+    assert capabilities["foundations"]["comparison"]["executable"] is True
     assert capabilities["foundations"]["ml"]["inference"] is False

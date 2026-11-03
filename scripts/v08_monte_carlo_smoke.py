@@ -80,8 +80,8 @@ if capabilities["active_modes"] != ["deterministic", "monte_carlo"]:
     raise SystemExit("FAIL: Monte Carlo execution capability is missing")
 if capabilities["foundations"]["monte_carlo"]["executable"] is not True:
     raise SystemExit("FAIL: Monte Carlo is not marked executable")
-if capabilities["foundations"]["controls"]["executable"] is not False:
-    raise SystemExit("FAIL: controls incorrectly claim executable support")
+if capabilities["foundations"]["ml"]["inference"] is not False:
+    raise SystemExit("FAIL: ML incorrectly claims inference support")
 
 stamp = int(time.time())
 status, headers, model = call(

@@ -6,6 +6,7 @@ from uuid import UUID
 
 from sqlalchemy import text
 
+from aegis_nexus.control_effects import apply_control_effects
 from aegis_nexus.database import get_engine
 from aegis_nexus.monte_carlo import MonteCarloCancelled, run_monte_carlo
 from aegis_nexus.simulation_engine import (
@@ -38,11 +39,15 @@ def _load_inputs(connection, run_id: UUID) -> dict[str, object]:
                    sps.version_no AS parameter_version,
                    sps.mode AS parameter_mode,
                    sps.max_steps, sps.step_duration_minutes,
-                   sps.parameters, sps.checksum AS parameter_checksum
+                   sps.parameters, sps.checksum AS parameter_checksum,
+                   cs.name AS control_set_name,
+                   cs.version_no AS control_set_version,
+                   cs.checksum AS control_set_checksum
             FROM simulation_run sr
             JOIN infrastructure_model im ON im.id = sr.model_id
             JOIN scenario_version sv ON sv.id = sr.scenario_version_id
             JOIN simulation_parameter_set sps ON sps.id = sr.parameter_set_version_id
+            LEFT JOIN control_set cs ON cs.id = sr.control_set_id
             WHERE sr.id = :run_id
             """
         ),
@@ -140,6 +145,27 @@ def _load_inputs(connection, run_id: UUID) -> dict[str, object]:
             """,
             {"model_id": model_id},
         ),
+        "control_effects": rows(
+            """
+            SELECT csi.protective_control_id,
+                   CASE
+                     WHEN ct.component_id IS NOT NULL THEN 'component'
+                     WHEN ct.dependency_id IS NOT NULL THEN 'dependency'
+                     ELSE 'redundancy_group'
+                   END AS target_type,
+                   coalesce(ct.component_id, ct.dependency_id, ct.redundancy_group_id)
+                     AS target_id,
+                   csi.parameter_name, csi.override_value,
+                   pc.name AS protective_control_name,
+                   pc.version_no AS protective_control_version
+            FROM control_set_item csi
+            JOIN control_target ct ON ct.id = csi.control_target_id
+            JOIN protective_control pc ON pc.id = csi.protective_control_id
+            WHERE csi.control_set_id = :control_set_id
+            ORDER BY csi.id
+            """,
+            {"control_set_id": run["control_set_id"]},
+        ),
     }
 
 
@@ -177,6 +203,20 @@ def execute_run(run_id: UUID) -> None:
             inputs = _load_inputs(connection, run_id)
         run = inputs["run"]
         parameters = run["parameters"] or {}
+        control_provenance: list[dict[str, object]] = []
+        if run["control_set_id"] is not None:
+            controlled = apply_control_effects(
+                seeds=inputs["seeds"],
+                dependencies=inputs["dependencies"],
+                recoveries=inputs["recoveries"],
+                redundancy_groups=inputs["redundancy_groups"],
+                effects=inputs["control_effects"],
+            )
+            inputs["seeds"] = controlled["seeds"]
+            inputs["dependencies"] = controlled["dependencies"]
+            inputs["recoveries"] = controlled["recoveries"]
+            inputs["redundancy_groups"] = controlled["redundancy_groups"]
+            control_provenance = controlled["provenance"]
         engine_inputs = {
             "components": inputs["components"],
             "dependencies": inputs["dependencies"],
@@ -238,6 +278,14 @@ def execute_run(run_id: UUID) -> None:
                 **engine_inputs,
             )
 
+        if control_provenance:
+            result["assumptions"].append("published control-set multipliers applied")
+            unmatched = [item for item in control_provenance if not item["matched"]]
+            if unmatched:
+                result["warnings"].append(
+                    f"{len(unmatched)} control effect(s) matched no scenario parameter"
+                )
+
         include_trace = bool(run["input_snapshot"].get("request", {}).get("include_trace", True))
         stored_trace = result["trace"] if include_trace else []
         trace_document = [
@@ -279,7 +327,16 @@ def execute_run(run_id: UUID) -> None:
                 "checksum": run["parameter_checksum"],
                 "mode": run["parameter_mode"],
             },
-            "control_set": None,
+            "control_set": (
+                {
+                    "id": str(run["control_set_id"]),
+                    "name": run["control_set_name"],
+                    "version": run["control_set_version"],
+                    "checksum": run["control_set_checksum"],
+                }
+                if run["control_set_id"] is not None
+                else None
+            ),
             "seed": int(run["master_seed"]),
             "cascade_trace": {
                 "event_count": len(trace_document),
@@ -300,7 +357,7 @@ def execute_run(run_id: UUID) -> None:
             "warnings": result["warnings"],
             "assumptions": result["assumptions"],
             "validation_status": "synthetic_only",
-            "parameter_provenance": [],
+            "parameter_provenance": control_provenance,
             "aggregates": result["aggregates"],
         }
         result_checksum = canonical_hash(result_document)
@@ -404,7 +461,7 @@ def execute_run(run_id: UUID) -> None:
                         :impact_score, CAST(:aggregates AS jsonb),
                         CAST(:quantiles AS jsonb), CAST(:confidence_intervals AS jsonb),
                         CAST(:warnings AS jsonb), CAST(:assumptions AS jsonb),
-                        '[]'::jsonb, CAST(:result_document AS jsonb),
+                        CAST(:parameter_provenance AS jsonb), CAST(:result_document AS jsonb),
                         :result_checksum, :trace_checksum, :trace_event_count
                     )
                     """
@@ -419,6 +476,9 @@ def execute_run(run_id: UUID) -> None:
                     ),
                     "warnings": json.dumps(result["warnings"], sort_keys=True),
                     "assumptions": json.dumps(result["assumptions"], sort_keys=True),
+                    "parameter_provenance": json.dumps(
+                        control_provenance, default=str, sort_keys=True
+                    ),
                     "result_document": json.dumps(result_document, default=str, sort_keys=True),
                     "result_checksum": result_checksum,
                     "trace_checksum": trace_checksum,
