@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import text
 
@@ -12,6 +12,7 @@ from aegis_nexus.auth import AuthenticatedUser, validate_csrf
 from aegis_nexus.authorization import require_permission
 from aegis_nexus.comparison import compare_results
 from aegis_nexus.database import get_engine
+from aegis_nexus.export_service import comparison_csv_export, content_sha256, json_export
 from aegis_nexus.permissions import Permission
 from aegis_nexus.problem import ProblemException
 
@@ -21,6 +22,10 @@ router = APIRouter(tags=["Comparisons"])
 ComparisonCreator = Annotated[
     AuthenticatedUser,
     Depends(require_permission(Permission.COMPARISON_CREATE)),
+]
+ComparisonExporter = Annotated[
+    AuthenticatedUser,
+    Depends(require_permission(Permission.RESULT_EXPORT)),
 ]
 
 
@@ -47,13 +52,11 @@ def _comparison_run(connection, run_id: UUID, organization_id: UUID):
     ).mappings().one_or_none()
 
 
-@router.post("/simulation-comparisons")
-def create_comparison(
+def _build_comparison(
+    connection,
     payload: ComparisonCreate,
-    request: Request,
-    user: ComparisonCreator,
-) -> dict[str, Any]:
-    validate_csrf(request, user)
+    organization_id: UUID,
+) -> tuple[dict[str, Any], Any, Any]:
     if payload.baseline_run_id == payload.treated_run_id:
         raise ProblemException(
             status=422,
@@ -61,49 +64,62 @@ def create_comparison(
             title="Distinct runs required",
             detail="Baseline and treated run IDs must be different",
         )
-    with get_engine().begin() as connection:
-        baseline = _comparison_run(connection, payload.baseline_run_id, user.organization_id)
-        treated = _comparison_run(connection, payload.treated_run_id, user.organization_id)
-        if baseline is None or treated is None:
-            raise ProblemException(
-                status=404,
-                code="comparison.run_not_found",
-                title="Simulation run not found",
-                detail="Both comparison runs must exist in the current organization",
-            )
-        if baseline["status"] != "completed" or treated["status"] != "completed":
-            raise ProblemException(
-                status=409,
-                code="comparison.result_not_ready",
-                title="Completed results required",
-                detail="Both comparison runs must be completed",
-            )
-        identity_fields = (
-            "model_id",
-            "scenario_version_id",
-            "parameter_set_version_id",
-            "master_seed",
-            "iteration_count",
+    baseline = _comparison_run(connection, payload.baseline_run_id, organization_id)
+    treated = _comparison_run(connection, payload.treated_run_id, organization_id)
+    if baseline is None or treated is None:
+        raise ProblemException(
+            status=404,
+            code="comparison.run_not_found",
+            title="Simulation run not found",
+            detail="Both comparison runs must exist in the current organization",
         )
-        if any(baseline[field] != treated[field] for field in identity_fields):
-            raise ProblemException(
-                status=409,
-                code="comparison.inputs_not_paired",
-                title="Paired inputs required",
-                detail="Runs must use the same model, scenario, parameters, seed and iterations",
-            )
-        if baseline["control_set_id"] is not None or treated["control_set_id"] is None:
-            raise ProblemException(
-                status=409,
-                code="comparison.control_pair_required",
-                title="Baseline and treated pair required",
-                detail="Baseline must have no control set and treated must have a control set",
-            )
-        document = compare_results(
-            baseline_run_id=str(baseline["id"]),
-            treated_run_id=str(treated["id"]),
-            baseline=dict(baseline["result_document"]),
-            treated=dict(treated["result_document"]),
+    if baseline["status"] != "completed" or treated["status"] != "completed":
+        raise ProblemException(
+            status=409,
+            code="comparison.result_not_ready",
+            title="Completed results required",
+            detail="Both comparison runs must be completed",
+        )
+    identity_fields = (
+        "model_id",
+        "scenario_version_id",
+        "parameter_set_version_id",
+        "master_seed",
+        "iteration_count",
+    )
+    if any(baseline[field] != treated[field] for field in identity_fields):
+        raise ProblemException(
+            status=409,
+            code="comparison.inputs_not_paired",
+            title="Paired inputs required",
+            detail="Runs must use the same model, scenario, parameters, seed and iterations",
+        )
+    if baseline["control_set_id"] is not None or treated["control_set_id"] is None:
+        raise ProblemException(
+            status=409,
+            code="comparison.control_pair_required",
+            title="Baseline and treated pair required",
+            detail="Baseline must have no control set and treated must have a control set",
+        )
+    document = compare_results(
+        baseline_run_id=str(baseline["id"]),
+        treated_run_id=str(treated["id"]),
+        baseline=dict(baseline["result_document"]),
+        treated=dict(treated["result_document"]),
+    )
+    return document, baseline, treated
+
+
+@router.post("/simulation-comparisons")
+def create_comparison(
+    payload: ComparisonCreate,
+    request: Request,
+    user: ComparisonCreator,
+) -> dict[str, Any]:
+    validate_csrf(request, user)
+    with get_engine().begin() as connection:
+        document, baseline, treated = _build_comparison(
+            connection, payload, user.organization_id
         )
         append_audit(
             connection,
@@ -120,3 +136,49 @@ def create_comparison(
             },
         )
     return document
+
+
+@router.post("/simulation-comparisons/export")
+def export_comparison(
+    payload: ComparisonCreate,
+    request: Request,
+    user: ComparisonExporter,
+    export_format: Annotated[Literal["json", "csv"], Query(alias="format")] = "json",
+) -> Response:
+    validate_csrf(request, user)
+    with get_engine().begin() as connection:
+        document, baseline, treated = _build_comparison(
+            connection, payload, user.organization_id
+        )
+        if export_format == "json":
+            content = json_export(document)
+            media_type = "application/json"
+        else:
+            content = comparison_csv_export(document)
+            media_type = "text/csv; charset=utf-8"
+        digest = content_sha256(content)
+        append_audit(
+            connection,
+            user=user,
+            action="simulation_comparisons.export",
+            object_type="simulation_comparison",
+            object_id=treated["id"],
+            result="success",
+            correlation_id=request.state.correlation_id,
+            details={
+                "baseline_run_id": str(baseline["id"]),
+                "treated_run_id": str(treated["id"]),
+                "format": export_format,
+                "content_sha256": digest,
+            },
+        )
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": (
+                f'attachment; filename="aegis-comparison-{treated["id"]}.{export_format}"'
+            ),
+            "X-Content-SHA256": digest,
+        },
+    )

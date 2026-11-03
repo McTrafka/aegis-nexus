@@ -20,7 +20,7 @@ def test_version() -> None:
     assert response.status_code == 200
     body = response.json()
     assert body["name"] == "AEGIS NEXUS API"
-    assert body["version"] == "0.9.0-working"
+    assert body["version"] == "0.10.0-working"
     assert body["document_status"] == "IN REVIEW"
 
 
@@ -64,19 +64,41 @@ def test_simulation_contract_is_registered() -> None:
     assert "/api/v1/simulation-capabilities" in paths
     assert set(paths["/api/v1/scenarios"]) >= {"post"}
     assert set(paths["/api/v1/parameter-sets"]) >= {"post"}
-    assert set(paths["/api/v1/simulation-runs"]) >= {"post"}
+    assert set(paths["/api/v1/simulation-runs"]) >= {"get", "post"}
     assert set(paths["/api/v1/simulation-runs/{run_id}"]) >= {"get"}
     assert set(paths["/api/v1/simulation-runs/{run_id}/result"]) >= {"get"}
     assert set(paths["/api/v1/simulation-runs/{run_id}/cascade-trace"]) >= {"get"}
     assert set(paths["/api/v1/protective-controls"]) >= {"post"}
     assert set(paths["/api/v1/control-sets"]) >= {"post"}
     assert set(paths["/api/v1/simulation-comparisons"]) >= {"post"}
+    assert set(paths["/api/v1/simulation-runs/{run_id}/export"]) >= {"get"}
+    assert set(paths["/api/v1/simulation-comparisons/export"]) >= {"post"}
 
     run_parameters = paths["/api/v1/simulation-runs"]["post"]["parameters"]
     assert any(
         item["name"] == "Idempotency-Key" and item["required"]
         for item in run_parameters
     )
+
+
+def test_api_contract_and_ui_are_available() -> None:
+    contract = client.get("/api/v1/api-contract")
+    assert contract.status_code == 200
+    assert contract.json() == {
+        "version": "1.0",
+        "status": "frozen",
+        "openapi_url": "/api/openapi.json",
+    }
+
+    root = client.get("/", follow_redirects=False)
+    assert root.status_code == 307
+    assert root.headers["location"] == "/ui/"
+    ui = client.get("/ui/")
+    assert ui.status_code == 200
+    assert "AEGIS NEXUS" in ui.text
+    assert "default-src 'self'" in ui.headers["content-security-policy"]
+    assert client.get("/ui/app.js").status_code == 200
+    assert client.get("/ui/styles.css").status_code == 200
 
 
 def test_import_request_size_is_rejected_before_multipart_parsing() -> None:

@@ -1,4 +1,8 @@
+from pathlib import Path
+
 from fastapi import FastAPI, Request
+from fastapi.responses import RedirectResponse
+from fastapi.staticfiles import StaticFiles
 
 from aegis_nexus.middleware import request_context_middleware
 from aegis_nexus.problem import ProblemException, problem_response
@@ -17,7 +21,7 @@ def create_app() -> FastAPI:
     application = FastAPI(
         title=settings.app_name,
         version=settings.app_version,
-        description="AEGIS NEXUS backend with simulation, controls and paired comparison.",
+        description="AEGIS NEXUS API v1.0 with exports, controls and paired comparison.",
         docs_url="/api/docs",
         redoc_url=None,
         openapi_url="/api/openapi.json",
@@ -30,6 +34,13 @@ def create_app() -> FastAPI:
     application.include_router(simulation_router, prefix="/api/v1")
     application.include_router(controls_router, prefix="/api/v1")
     application.include_router(comparisons_router, prefix="/api/v1")
+
+    web_root = Path(__file__).with_name("web")
+    application.mount("/ui", StaticFiles(directory=web_root, html=True), name="ui")
+
+    @application.get("/", include_in_schema=False)
+    def root() -> RedirectResponse:
+        return RedirectResponse(url="/ui/", status_code=307)
 
     @application.exception_handler(ProblemException)
     async def problem_exception_handler(

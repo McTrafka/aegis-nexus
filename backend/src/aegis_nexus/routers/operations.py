@@ -6,6 +6,7 @@ from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
+from aegis_nexus.api_contract import API_CONTRACT_STATUS, API_CONTRACT_VERSION
 from aegis_nexus.database import get_engine
 from aegis_nexus.problem import problem_response
 from aegis_nexus.settings import get_settings
@@ -28,6 +29,12 @@ class VersionResponse(BaseModel):
     document_status: str
     environment: str
     checked_at: datetime
+
+
+class ApiContractResponse(BaseModel):
+    version: str
+    status: str
+    openapi_url: str
 
 
 @router.get("/health/live", response_model=LiveResponse)
@@ -60,5 +67,14 @@ def version() -> VersionResponse:
         document_status=settings.document_status,
         environment=settings.environment,
         checked_at=datetime.now(UTC),
+    )
+
+
+@router.get("/api-contract", response_model=ApiContractResponse)
+def api_contract() -> ApiContractResponse:
+    return ApiContractResponse(
+        version=API_CONTRACT_VERSION,
+        status=API_CONTRACT_STATUS,
+        openapi_url="/api/openapi.json",
     )
 

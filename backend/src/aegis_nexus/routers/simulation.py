@@ -7,7 +7,7 @@ import json
 from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Header, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
@@ -16,6 +16,7 @@ from aegis_nexus.audit import append_audit
 from aegis_nexus.auth import AuthenticatedUser, validate_csrf
 from aegis_nexus.authorization import require_permission
 from aegis_nexus.database import get_engine
+from aegis_nexus.export_service import content_sha256, json_export, result_csv_export
 from aegis_nexus.permissions import Permission
 from aegis_nexus.problem import ProblemException
 from aegis_nexus.simulation_engine import (
@@ -55,6 +56,10 @@ ResultReader = Annotated[
 ResultPublisher = Annotated[
     AuthenticatedUser,
     Depends(require_permission(Permission.RESULT_PUBLICATION_MANAGE)),
+]
+ResultExporter = Annotated[
+    AuthenticatedUser,
+    Depends(require_permission(Permission.RESULT_EXPORT)),
 ]
 RunCanceller = Annotated[
     AuthenticatedUser,
@@ -213,6 +218,13 @@ class RunRead(StrictModel):
     updated_at: datetime
     started_at: datetime | None
     finished_at: datetime | None
+
+
+class RunPage(StrictModel):
+    items: list[RunRead]
+    total: int
+    limit: int
+    offset: int
 
 
 class PublicationDecision(StrictModel):
@@ -883,7 +895,7 @@ def create_run(
                     status=422,
                     code="simulation.mode_not_executable",
                     title="Simulation mode is not executable",
-                    detail="V09 executes deterministic and Monte Carlo parameter sets",
+                    detail="V10 executes deterministic and Monte Carlo parameter sets",
                     extra={"capabilities": simulation_capabilities()},
                 )
             if parameter["mode"] == "deterministic" and payload.iterations is not None:
@@ -1056,6 +1068,95 @@ def _run_row(connection, run_id: UUID, organization_id: UUID):
     ).mappings().one_or_none()
 
 
+def _result_document(connection, run_id: UUID, organization_id: UUID) -> dict[str, Any]:
+    run = _run_row(connection, run_id, organization_id)
+    if run is None:
+        raise ProblemException(
+            status=404,
+            code="run.not_found",
+            title="Simulation run not found",
+            detail="The requested run was not found",
+        )
+    if run["status"] != "completed":
+        raise ProblemException(
+            status=409,
+            code="result.not_ready",
+            title="Result is not ready",
+            detail="A result is available only for a completed run",
+        )
+    result = connection.execute(
+        text(
+            """
+            SELECT sr.result_document, sr.result_checksum,
+                   sr.trace_checksum, sr.trace_event_count,
+                   rp.publication_status::text AS publication_status,
+                   rp.approved_by_user_id, rp.approved_at,
+                   rp.revoked_at, rp.decision_note
+            FROM simulation_result sr
+            JOIN result_publication rp ON rp.run_id = sr.run_id
+            WHERE sr.run_id = :run_id
+            """
+        ),
+        {"run_id": run_id},
+    ).mappings().one()
+    document = dict(result["result_document"])
+    document["publication"] = {
+        "status": result["publication_status"],
+        "approved_by_user_id": (
+            str(result["approved_by_user_id"]) if result["approved_by_user_id"] else None
+        ),
+        "approved_at": result["approved_at"],
+        "revoked_at": result["revoked_at"],
+        "decision_note": result["decision_note"],
+    }
+    document["result_checksum"] = result["result_checksum"]
+    return document
+
+
+@router.get("/simulation-runs", response_model=RunPage)
+def list_runs(
+    user: RunReader,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> RunPage:
+    parameters = {
+        "organization_id": user.organization_id,
+        "limit": limit,
+        "offset": offset,
+    }
+    with get_engine().connect() as connection:
+        total = connection.execute(
+            text(
+                "SELECT count(*) FROM simulation_run "
+                "WHERE organization_id = :organization_id"
+            ),
+            parameters,
+        ).scalar_one()
+        rows = connection.execute(
+            text(
+                """
+                SELECT id, model_id, scenario_version_id, parameter_set_version_id,
+                       control_set_id, status::text AS status, phase::text AS phase,
+                       progress_percent, current_step, iterations_completed,
+                       iteration_count, simulator_version, impact_method_version,
+                       master_seed, validation_status::text AS validation_status,
+                       error, created_at, updated_at, started_at, finished_at
+                FROM simulation_run
+                WHERE organization_id = :organization_id
+                ORDER BY created_at DESC, id DESC
+                LIMIT :limit OFFSET :offset
+                """
+            ),
+            parameters,
+        ).mappings().all()
+    return RunPage(
+        items=[RunRead(**row) for row in rows],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
+
+
 @router.get("/simulation-runs/{run_id}", response_model=RunRead)
 def get_run(run_id: UUID, user: RunReader) -> RunRead:
     with get_engine().connect() as connection:
@@ -1120,48 +1221,45 @@ def cancel_run(
 @router.get("/simulation-runs/{run_id}/result")
 def get_result(run_id: UUID, user: ResultReader) -> dict[str, Any]:
     with get_engine().connect() as connection:
-        run = _run_row(connection, run_id, user.organization_id)
-        if run is None:
-            raise ProblemException(
-                status=404,
-                code="run.not_found",
-                title="Simulation run not found",
-                detail="The requested run was not found",
-            )
-        if run["status"] != "completed":
-            raise ProblemException(
-                status=409,
-                code="result.not_ready",
-                title="Result is not ready",
-                detail="A result is available only for a completed run",
-            )
-        result = connection.execute(
-            text(
-                """
-                SELECT sr.result_document, sr.result_checksum,
-                       sr.trace_checksum, sr.trace_event_count,
-                       rp.publication_status::text AS publication_status,
-                       rp.approved_by_user_id, rp.approved_at,
-                       rp.revoked_at, rp.decision_note
-                FROM simulation_result sr
-                JOIN result_publication rp ON rp.run_id = sr.run_id
-                WHERE sr.run_id = :run_id
-                """
+        return _result_document(connection, run_id, user.organization_id)
+
+
+@router.get("/simulation-runs/{run_id}/export")
+def export_result(
+    run_id: UUID,
+    request: Request,
+    user: ResultExporter,
+    export_format: Annotated[Literal["json", "csv"], Query(alias="format")] = "json",
+) -> Response:
+    with get_engine().begin() as connection:
+        document = _result_document(connection, run_id, user.organization_id)
+        if export_format == "json":
+            content = json_export(document)
+            media_type = "application/json"
+        else:
+            content = result_csv_export(document)
+            media_type = "text/csv; charset=utf-8"
+        digest = content_sha256(content)
+        append_audit(
+            connection,
+            user=user,
+            action="simulation_results.export",
+            object_type="simulation_result",
+            object_id=run_id,
+            result="success",
+            correlation_id=request.state.correlation_id,
+            details={"format": export_format, "content_sha256": digest},
+        )
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": (
+                f'attachment; filename="aegis-result-{run_id}.{export_format}"'
             ),
-            {"run_id": run_id},
-        ).mappings().one()
-    document = dict(result["result_document"])
-    document["publication"] = {
-        "status": result["publication_status"],
-        "approved_by_user_id": (
-            str(result["approved_by_user_id"]) if result["approved_by_user_id"] else None
-        ),
-        "approved_at": result["approved_at"],
-        "revoked_at": result["revoked_at"],
-        "decision_note": result["decision_note"],
-    }
-    document["result_checksum"] = result["result_checksum"]
-    return document
+            "X-Content-SHA256": digest,
+        },
+    )
 
 
 @router.get("/simulation-runs/{run_id}/cascade-trace")

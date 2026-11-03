@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>AEGIS NEXUS</title>
+  <link rel="stylesheet" href="/ui/styles.css">
+</head>
+<body>
+  <div class="ambient ambient-a"></div>
+  <div class="ambient ambient-b"></div>
+
+  <main id="loginView" class="login-shell hidden">
+    <section class="login-card">
+      <div class="brand-mark">AN</div>
+      <p class="eyebrow">CYBER RISK INTELLIGENCE</p>
+      <h1>AEGIS NEXUS</h1>
+      <p class="muted">Моделирование каскадных киберрисков</p>
+      <form id="loginForm">
+        <label>Пользователь<input id="username" value="aegisadmin" autocomplete="username" required></label>
+        <label>Пароль<input id="password" type="password" autocomplete="current-password" required></label>
+        <button class="primary" type="submit">Войти</button>
+      </form>
+      <p id="loginError" class="error hidden"></p>
+    </section>
+  </main>
+
+  <div id="appView" class="app-shell hidden">
+    <aside class="sidebar">
+      <div class="brand"><span class="brand-mark small">AN</span><div><strong>AEGIS</strong><small>NEXUS</small></div></div>
+      <nav>
+        <a class="active" href="#overview">Обзор</a>
+        <a href="#models">Модели</a>
+        <a href="#runs">Запуски</a>
+        <a href="#comparison">Сравнение</a>
+        <a href="/api/docs" target="_blank" rel="noreferrer">API</a>
+      </nav>
+      <div class="sidebar-foot"><span class="status-dot"></span><span id="apiVersion">API</span></div>
+    </aside>
+
+    <div class="workspace">
+      <header>
+        <div><p class="eyebrow">SYNTHETIC-ONLY ANALYTICS</p><h1>Risk Operations</h1></div>
+        <div class="user-area"><span id="currentUser"></span><button id="refreshButton" class="ghost">Обновить</button><button id="logoutButton" class="ghost">Выйти</button></div>
+      </header>
+
+      <section id="overview" class="metric-grid">
+        <article><span>Модели</span><strong id="modelCount">—</strong><small>в организации</small></article>
+        <article><span>Запуски</span><strong id="runCount">—</strong><small>всего</small></article>
+        <article><span>Завершено</span><strong id="completedCount">—</strong><small>результаты готовы</small></article>
+        <article><span>С контролями</span><strong id="treatedCount">—</strong><small>treated runs</small></article>
+      </section>
+
+      <section id="models" class="panel">
+        <div class="panel-head"><div><p class="eyebrow">INFRASTRUCTURE</p><h2>Модели</h2></div><span id="modelStatus" class="chip">актуально</span></div>
+        <div class="table-wrap"><table><thead><tr><th>Название</th><th>Версия</th><th>Статус</th><th>ID</th></tr></thead><tbody id="modelsBody"></tbody></table></div>
+      </section>
+
+      <section id="runs" class="panel">
+        <div class="panel-head"><div><p class="eyebrow">SIMULATION</p><h2>Последние запуски</h2></div><span class="chip">до 50</span></div>
+        <div class="table-wrap"><table><thead><tr><th>Создан</th><th>Статус</th><th>Режим</th><th>Контроль</th><th>Run ID</th><th></th></tr></thead><tbody id="runsBody"></tbody></table></div>
+      </section>
+
+      <section id="resultPanel" class="panel hidden">
+        <div class="panel-head"><div><p class="eyebrow">RESULT</p><h2>Результат запуска</h2></div><div class="actions"><button id="exportResultJson" class="ghost">JSON</button><button id="exportResultCsv" class="ghost">CSV</button></div></div>
+        <div id="resultSummary" class="result-summary"></div>
+        <details><summary>Полный документ</summary><pre id="resultDocument"></pre></details>
+      </section>
+
+      <section id="comparison" class="panel">
+        <div class="panel-head"><div><p class="eyebrow">PAIRED-SEED-1.0</p><h2>Baseline / Treated</h2></div><span class="chip warning">synthetic only</span></div>
+        <form id="comparisonForm" class="comparison-form">
+          <label>Baseline run<select id="baselineRun" required><option value="">Выберите baseline</option></select></label>
+          <label>Treated run<select id="treatedRun" required><option value="">Выберите treated</option></select></label>
+          <button class="primary" type="submit">Сравнить</button>
+        </form>
+        <p id="comparisonError" class="error hidden"></p>
+        <div id="comparisonResult" class="hidden">
+          <div id="comparisonSummary" class="result-summary"></div>
+          <div class="actions export-actions"><button id="exportComparisonJson" class="ghost">Экспорт JSON</button><button id="exportComparisonCsv" class="ghost">Экспорт CSV</button></div>
+          <details><summary>Полный документ</summary><pre id="comparisonDocument"></pre></details>
+        </div>
+      </section>
+    </div>
+  </div>
+  <div id="toast" class="toast hidden"></div>
+  <script src="/ui/app.js" defer></script>
+</body>
+</html>

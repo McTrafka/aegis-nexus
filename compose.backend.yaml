@@ -3,13 +3,13 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    image: aegis-nexus-api:0.9.0-working
+    image: aegis-nexus-api:0.10.0-working
     container_name: aegis-api
     init: true
     restart: unless-stopped
     environment:
       AEGIS_APP_NAME: AEGIS NEXUS API
-      AEGIS_APP_VERSION: 0.9.0-working
+      AEGIS_APP_VERSION: 0.10.0-working
       AEGIS_DOCUMENT_STATUS: IN REVIEW
       AEGIS_ENVIRONMENT: demo
       AEGIS_DB_HOST: postgres
