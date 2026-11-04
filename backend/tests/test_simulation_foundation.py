@@ -73,3 +73,4 @@ def test_capabilities_separate_executable_and_foundation_features() -> None:
     assert capabilities["foundations"]["controls"]["executable"] is True
     assert capabilities["foundations"]["comparison"]["executable"] is True
     assert capabilities["foundations"]["ml"]["inference"] is True
+    assert capabilities["foundations"]["ml"]["training"] is True

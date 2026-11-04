@@ -41,6 +41,10 @@ ScenarioPublisher = Annotated[
     AuthenticatedUser,
     Depends(require_permission(Permission.SCENARIO_PUBLISH)),
 ]
+ScenarioReader = Annotated[
+    AuthenticatedUser,
+    Depends(require_permission(Permission.SCENARIO_PUBLISHED_READ)),
+]
 RunCreator = Annotated[
     AuthenticatedUser,
     Depends(require_permission(Permission.RUN_CREATE)),
@@ -142,6 +146,13 @@ class ScenarioVersionRead(StrictModel):
     published_at: datetime | None
 
 
+class ScenarioVersionPage(StrictModel):
+    items: list[ScenarioVersionRead]
+    total: int
+    limit: int
+    offset: int
+
+
 class ParameterSetCreate(StrictModel):
     model_id: UUID
     name: str = Field(min_length=1, max_length=200)
@@ -180,6 +191,13 @@ class ParameterSetRead(StrictModel):
     published_at: datetime | None
 
 
+class ParameterSetPage(StrictModel):
+    items: list[ParameterSetRead]
+    total: int
+    limit: int
+    offset: int
+
+
 class RunCreate(StrictModel):
     scenario_version_id: UUID
     parameter_set_version_id: UUID
@@ -202,6 +220,7 @@ class RunRead(StrictModel):
     model_id: UUID
     scenario_version_id: UUID
     parameter_set_version_id: UUID
+    mode: str
     control_set_id: UUID | None
     status: str
     phase: str
@@ -379,6 +398,51 @@ def _require_published_model(connection, model_id: UUID, organization_id: UUID) 
 @router.get("/simulation-capabilities")
 def get_simulation_capabilities() -> dict[str, object]:
     return simulation_capabilities()
+
+
+@router.get("/scenarios", response_model=ScenarioVersionPage)
+def list_scenarios(
+    user: ScenarioReader,
+    limit: Annotated[int, Query(ge=1, le=200)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> ScenarioVersionPage:
+    parameters = {
+        "organization_id": user.organization_id,
+        "limit": limit,
+        "offset": offset,
+    }
+    with get_engine().connect() as connection:
+        total = connection.execute(
+            text(
+                "SELECT count(*) FROM scenario_version "
+                "WHERE organization_id = :organization_id AND status = 'published'"
+            ),
+            parameters,
+        ).scalar_one()
+        rows = connection.execute(
+            text(
+                """
+                SELECT s.id AS scenario_id, sv.id AS version_id,
+                       s.organization_id, sv.model_id, s.name, s.description,
+                       sv.version_no, sv.status::text AS status,
+                       sv.validation_status::text AS validation_status,
+                       sv.checksum, sv.created_at, sv.published_at
+                FROM scenario s
+                JOIN scenario_version sv ON sv.scenario_id = s.id
+                WHERE s.organization_id = :organization_id
+                  AND sv.status = 'published'
+                ORDER BY sv.created_at DESC, sv.id DESC
+                LIMIT :limit OFFSET :offset
+                """
+            ),
+            parameters,
+        ).mappings().all()
+    return ScenarioVersionPage(
+        items=[ScenarioVersionRead(**row) for row in rows],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
 
 
 @router.post("/scenarios", response_model=ScenarioVersionRead, status_code=201)
@@ -700,6 +764,49 @@ def create_parameter_set(
         )
     response.headers["ETag"] = etag
     return ParameterSetRead(**row)
+
+
+@router.get("/parameter-sets", response_model=ParameterSetPage)
+def list_parameter_sets(
+    user: ScenarioReader,
+    limit: Annotated[int, Query(ge=1, le=200)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> ParameterSetPage:
+    parameters = {
+        "organization_id": user.organization_id,
+        "limit": limit,
+        "offset": offset,
+    }
+    with get_engine().connect() as connection:
+        total = connection.execute(
+            text(
+                "SELECT count(*) FROM simulation_parameter_set "
+                "WHERE organization_id = :organization_id AND status = 'published'"
+            ),
+            parameters,
+        ).scalar_one()
+        rows = connection.execute(
+            text(
+                """
+                SELECT id, organization_id, model_id, name, version_no,
+                       mode::text AS mode, max_steps, step_duration_minutes,
+                       monte_carlo_iterations, parameters, checksum,
+                       status::text AS status, created_at, published_at
+                FROM simulation_parameter_set
+                WHERE organization_id = :organization_id
+                  AND status = 'published'
+                ORDER BY created_at DESC, id DESC
+                LIMIT :limit OFFSET :offset
+                """
+            ),
+            parameters,
+        ).mappings().all()
+    return ParameterSetPage(
+        items=[ParameterSetRead(**row) for row in rows],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
 
 
 @router.post("/parameter-sets/{parameter_id}/publish", response_model=ParameterSetRead)
@@ -1054,14 +1161,17 @@ def _run_row(connection, run_id: UUID, organization_id: UUID):
     return connection.execute(
         text(
             """
-            SELECT id, model_id, scenario_version_id, parameter_set_version_id,
-                   control_set_id, status::text AS status, phase::text AS phase,
-                   progress_percent, current_step, iterations_completed,
-                   iteration_count, simulator_version, impact_method_version,
-                   master_seed, validation_status::text AS validation_status,
-                   error, created_at, updated_at, started_at, finished_at
-            FROM simulation_run
-            WHERE id = :id AND organization_id = :organization_id
+            SELECT sr.id, sr.model_id, sr.scenario_version_id,
+                   sr.parameter_set_version_id, sps.mode::text AS mode,
+                   sr.control_set_id, sr.status::text AS status,
+                   sr.phase::text AS phase,
+                   sr.progress_percent, sr.current_step, sr.iterations_completed,
+                   sr.iteration_count, sr.simulator_version, sr.impact_method_version,
+                   sr.master_seed, sr.validation_status::text AS validation_status,
+                   sr.error, sr.created_at, sr.updated_at, sr.started_at, sr.finished_at
+            FROM simulation_run sr
+            JOIN simulation_parameter_set sps ON sps.id = sr.parameter_set_version_id
+            WHERE sr.id = :id AND sr.organization_id = :organization_id
             """
         ),
         {"id": run_id, "organization_id": organization_id},
@@ -1135,15 +1245,18 @@ def list_runs(
         rows = connection.execute(
             text(
                 """
-                SELECT id, model_id, scenario_version_id, parameter_set_version_id,
-                       control_set_id, status::text AS status, phase::text AS phase,
-                       progress_percent, current_step, iterations_completed,
-                       iteration_count, simulator_version, impact_method_version,
-                       master_seed, validation_status::text AS validation_status,
-                       error, created_at, updated_at, started_at, finished_at
-                FROM simulation_run
-                WHERE organization_id = :organization_id
-                ORDER BY created_at DESC, id DESC
+                SELECT sr.id, sr.model_id, sr.scenario_version_id,
+                       sr.parameter_set_version_id, sps.mode::text AS mode,
+                       sr.control_set_id, sr.status::text AS status,
+                       sr.phase::text AS phase,
+                       sr.progress_percent, sr.current_step, sr.iterations_completed,
+                       sr.iteration_count, sr.simulator_version, sr.impact_method_version,
+                       sr.master_seed, sr.validation_status::text AS validation_status,
+                       sr.error, sr.created_at, sr.updated_at, sr.started_at, sr.finished_at
+                FROM simulation_run sr
+                JOIN simulation_parameter_set sps ON sps.id = sr.parameter_set_version_id
+                WHERE sr.organization_id = :organization_id
+                ORDER BY sr.created_at DESC, sr.id DESC
                 LIMIT :limit OFFSET :offset
                 """
             ),

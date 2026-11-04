@@ -3,13 +3,13 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    image: aegis-nexus-api:0.11.0-working
+    image: aegis-nexus-api:0.11.1-working
     container_name: aegis-api
     init: true
     restart: unless-stopped
     environment:
       AEGIS_APP_NAME: AEGIS NEXUS API
-      AEGIS_APP_VERSION: 0.11.0-working
+      AEGIS_APP_VERSION: 0.11.1-working
       AEGIS_DOCUMENT_STATUS: IN REVIEW
       AEGIS_ENVIRONMENT: demo
       AEGIS_DB_HOST: postgres
@@ -63,6 +63,48 @@ services:
       timeout: 5s
       retries: 10
       start_period: 20s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    image: aegis-nexus-frontend:0.11.1-working
+    container_name: aegis-frontend
+    init: true
+    restart: unless-stopped
+    environment:
+      AEGIS_API_UPSTREAM: http://api:8000
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - aegis-edge
+    ports:
+      - "192.168.1.192:8080:8080"
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,mode=1777
+      - /var/cache/nginx:size=16m,mode=0777
+      - /etc/nginx/conf.d:size=2m,mode=0777
+    mem_limit: 128m
+    cpus: 0.5
+    pids_limit: 100
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test:
+        - CMD
+        - wget
+        - -q
+        - -O
+        - /dev/null
+        - http://127.0.0.1:8080/
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
 
 secrets:
   app_db_password:

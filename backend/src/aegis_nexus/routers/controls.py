@@ -6,7 +6,7 @@ import json
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, Header, Request, Response
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import text
 
@@ -122,6 +122,13 @@ class ControlSetRead(StrictModel):
     effect_count: int
     created_at: datetime
     published_at: datetime | None
+
+
+class ControlSetPage(StrictModel):
+    items: list[ControlSetRead]
+    total: int
+    limit: int
+    offset: int
 
 
 def _etag(value: object) -> str:
@@ -510,6 +517,51 @@ def create_control_set(
         )
     response.headers["ETag"] = current_etag
     return ControlSetRead(**row)
+
+
+@router.get("/control-sets", response_model=ControlSetPage)
+def list_control_sets(
+    user: ControlReader,
+    limit: Annotated[int, Query(ge=1, le=200)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> ControlSetPage:
+    parameters = {
+        "organization_id": user.organization_id,
+        "limit": limit,
+        "offset": offset,
+    }
+    with get_engine().connect() as connection:
+        total = connection.execute(
+            text(
+                "SELECT count(*) FROM control_set "
+                "WHERE organization_id = :organization_id AND status = 'published'"
+            ),
+            parameters,
+        ).scalar_one()
+        rows = connection.execute(
+            text(
+                """
+                SELECT cs.id, cs.organization_id, cs.model_id, cs.name,
+                       cs.version_no, cs.status::text AS status, cs.checksum,
+                       count(csi.id)::integer AS effect_count,
+                       cs.created_at, cs.published_at
+                FROM control_set cs
+                LEFT JOIN control_set_item csi ON csi.control_set_id = cs.id
+                WHERE cs.organization_id = :organization_id
+                  AND cs.status = 'published'
+                GROUP BY cs.id
+                ORDER BY cs.created_at DESC, cs.id DESC
+                LIMIT :limit OFFSET :offset
+                """
+            ),
+            parameters,
+        ).mappings().all()
+    return ControlSetPage(
+        items=[ControlSetRead(**row) for row in rows],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
 
 
 @router.get("/control-sets/{control_set_id}", response_model=ControlSetRead)

@@ -1,0 +1,162 @@
+// Визуализации результатов (Recharts). Цвета согласованы с темой в global.css.
+
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Legend,
+  Line,
+  LineChart,
+  ReferenceLine,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import type { ReactElement } from 'react';
+import type { CascadeStep, ComponentState, HistogramBin, Quantiles, ServiceImpact } from '../lib/result';
+import type { ItemDelta } from '../lib/compare';
+import { formatNumber, formatPercent } from '../lib/format';
+import { EmptyState } from './ui';
+
+export const PALETTE = {
+  teal: '#2dd4bf',
+  green: '#4ade80',
+  blue: '#60a5fa',
+  amber: '#fbbf24',
+  red: '#f87171',
+  critical: '#e11d48',
+  grid: '#1f3036',
+  axis: '#7d9aa1',
+  baseline: '#94a3b8',
+  treated: '#2dd4bf',
+};
+
+const axisProps = { stroke: PALETTE.axis, tick: { fill: PALETTE.axis, fontSize: 12 }, tickLine: false };
+const tooltipProps = {
+  contentStyle: { background: '#0f1d22', border: '1px solid #24414a', borderRadius: 8, color: '#e2f1f0' },
+  labelStyle: { color: '#9fc3c2' },
+  cursor: { fill: 'rgba(45,212,191,0.08)' },
+};
+
+function ChartFrame({ height = 260, children, label }: { height?: number; children: ReactElement; label: string }) {
+  return (
+    <figure className="chart" aria-label={label}>
+      <ResponsiveContainer width="100%" height={height}>
+        {children}
+      </ResponsiveContainer>
+    </figure>
+  );
+}
+
+export function DistributionChart({ bins, quantiles }: { bins: HistogramBin[]; quantiles: Quantiles | null }) {
+  if (!bins.length) return <EmptyState>Распределение не передано backend (доступно для режима monte_carlo).</EmptyState>;
+  const data = bins.map((b) => ({ ...b, mid: (b.from + b.to) / 2 }));
+  const nearest = (v: number | null | undefined) => {
+    if (v === null || v === undefined) return null;
+    const hit = data.find((d) => v >= d.from && v <= d.to);
+    return hit?.label ?? null;
+  };
+  const marks: Array<[string, number | null | undefined, string]> = [
+    ['p50', quantiles?.p50, PALETTE.green],
+    ['p90', quantiles?.p90, PALETTE.amber],
+    ['p95', quantiles?.p95, PALETTE.red],
+  ];
+  return (
+    <ChartFrame label="Распределение impact score по итерациям Monte Carlo">
+      <BarChart data={data} margin={{ top: 16, right: 12, left: 0, bottom: 4 }}>
+        <CartesianGrid stroke={PALETTE.grid} vertical={false} />
+        <XAxis dataKey="label" {...axisProps} interval="preserveStartEnd" minTickGap={24} />
+        <YAxis {...axisProps} allowDecimals={false} width={44} />
+        <Tooltip {...tooltipProps} formatter={(v: number) => [v, 'итераций']} labelFormatter={(l) => `Impact ${l}`} />
+        <Bar dataKey="count" fill={PALETTE.teal} radius={[3, 3, 0, 0]} isAnimationActive={false} />
+        {marks.map(([name, v, color]) => {
+          const x = nearest(v);
+          return x ? <ReferenceLine key={name} x={x} stroke={color} strokeDasharray="4 3" label={{ value: name, fill: color, fontSize: 11, position: 'top' }} /> : null;
+        })}
+      </BarChart>
+    </ChartFrame>
+  );
+}
+
+export function ContributionChart({ components }: { components: ComponentState[] }) {
+  const data = components
+    .filter((c) => c.contribution !== null)
+    .sort((a, b) => (b.contribution ?? 0) - (a.contribution ?? 0))
+    .slice(0, 15);
+  if (!data.length) return <EmptyState>Вклад компонентов в риск не передан.</EmptyState>;
+  return (
+    <ChartFrame height={Math.max(180, data.length * 28 + 40)} label="Вклад компонентов в риск">
+      <BarChart data={data} layout="vertical" margin={{ top: 4, right: 24, left: 8, bottom: 4 }}>
+        <CartesianGrid stroke={PALETTE.grid} horizontal={false} />
+        <XAxis type="number" {...axisProps} />
+        <YAxis type="category" dataKey="name" {...axisProps} width={150} />
+        <Tooltip {...tooltipProps} formatter={(v: number) => [formatNumber(v, 3), 'вклад']} />
+        <Bar dataKey="contribution" fill={PALETTE.blue} radius={[0, 3, 3, 0]} isAnimationActive={false} />
+      </BarChart>
+    </ChartFrame>
+  );
+}
+
+function availabilityColor(a: number) {
+  if (a >= 0.999) return PALETTE.green;
+  if (a >= 0.99) return PALETTE.teal;
+  if (a >= 0.95) return PALETTE.amber;
+  if (a >= 0.9) return PALETTE.red;
+  return PALETTE.critical;
+}
+
+export function AvailabilityChart({ services }: { services: ServiceImpact[] }) {
+  const data = services.filter((s) => s.availability !== null).map((s) => ({ name: s.name, pct: (s.availability ?? 0) * 100, raw: s.availability ?? 0 }));
+  if (!data.length) return <EmptyState>Доступность бизнес-сервисов не передана.</EmptyState>;
+  const min = Math.max(0, Math.floor(Math.min(...data.map((d) => d.pct)) - 2));
+  return (
+    <ChartFrame label="Доступность бизнес-сервисов">
+      <BarChart data={data} margin={{ top: 12, right: 12, left: 0, bottom: 4 }}>
+        <CartesianGrid stroke={PALETTE.grid} vertical={false} />
+        <XAxis dataKey="name" {...axisProps} interval={0} />
+        <YAxis {...axisProps} domain={[min, 100]} width={48} unit="%" />
+        <Tooltip {...tooltipProps} formatter={(v: number) => [formatPercent(v, 3), 'доступность']} />
+        <Bar dataKey="pct" radius={[3, 3, 0, 0]} isAnimationActive={false}>
+          {data.map((d) => <Cell key={d.name} fill={availabilityColor(d.raw)} />)}
+        </Bar>
+      </BarChart>
+    </ChartFrame>
+  );
+}
+
+export function CascadeChart({ steps }: { steps: CascadeStep[] }) {
+  if (!steps.length) return <EmptyState>Каскад событий не передан.</EmptyState>;
+  return (
+    <ChartFrame label="Каскад событий по шагам">
+      <LineChart data={steps} margin={{ top: 12, right: 12, left: 0, bottom: 4 }}>
+        <CartesianGrid stroke={PALETTE.grid} vertical={false} />
+        <XAxis dataKey="step" {...axisProps} label={{ value: 'шаг', fill: PALETTE.axis, fontSize: 11, position: 'insideBottomRight', offset: -2 }} />
+        <YAxis {...axisProps} allowDecimals={false} width={40} />
+        <Tooltip {...tooltipProps} labelFormatter={(l) => `Шаг ${l}`} />
+        <Legend wrapperStyle={{ color: PALETTE.axis, fontSize: 12 }} />
+        <Line type="monotone" dataKey="failed" name="отказы" stroke={PALETTE.red} strokeWidth={2} dot={false} isAnimationActive={false} />
+        <Line type="monotone" dataKey="events" name="события" stroke={PALETTE.teal} strokeWidth={2} dot={false} isAnimationActive={false} />
+      </LineChart>
+    </ChartFrame>
+  );
+}
+
+export function ReductionChart({ items, title }: { items: Array<Pick<ItemDelta, 'name' | 'baseline' | 'treated'>>; title: string }) {
+  const data = items.filter((i) => i.baseline !== null || i.treated !== null).slice(0, 20);
+  if (!data.length) return <EmptyState>Нет данных для сравнения.</EmptyState>;
+  return (
+    <ChartFrame height={Math.max(220, data.length * 34 + 60)} label={title}>
+      <BarChart data={data} layout="vertical" margin={{ top: 4, right: 24, left: 8, bottom: 4 }}>
+        <CartesianGrid stroke={PALETTE.grid} horizontal={false} />
+        <XAxis type="number" {...axisProps} />
+        <YAxis type="category" dataKey="name" {...axisProps} width={150} />
+        <Tooltip {...tooltipProps} formatter={(v: number) => formatNumber(v, 3)} />
+        <Legend wrapperStyle={{ color: PALETTE.axis, fontSize: 12 }} />
+        <Bar dataKey="baseline" name="Baseline" fill={PALETTE.baseline} radius={[0, 3, 3, 0]} isAnimationActive={false} />
+        <Bar dataKey="treated" name="Treated" fill={PALETTE.treated} radius={[0, 3, 3, 0]} isAnimationActive={false} />
+      </BarChart>
+    </ChartFrame>
+  );
+}
