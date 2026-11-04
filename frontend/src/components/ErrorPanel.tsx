@@ -21,6 +21,11 @@ export function ErrorPanel({ error, onRetry, compact = false }: { error: unknown
     <div className={`error-panel error-panel--${tone} ${compact ? 'error-panel--compact' : ''}`} role="alert">
       <div className="error-panel__title">{p.title}</div>
       {p.detail && <div className="error-panel__detail">{p.detail}</div>}
+      {e.status >= 500 && e.correlationId && (
+        <div className="error-panel__hint">
+          Correlation ID: <code>{e.correlationId}</code> <CopyButton value={e.correlationId} label="Копировать correlation ID" />
+        </div>
+      )}
       {hint && <div className="error-panel__hint">{hint}</div>}
       {e.retryAfter && <div className="error-panel__hint">Повторить можно через {e.retryAfter} с.</div>}
       {fields.length > 0 && (

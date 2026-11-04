@@ -1,47 +1,54 @@
 import { useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { isRunActive, useCancelRun, useRun, useRunResult } from '../api/queries';
+import { isRunActive, useApproveRun, useCancelRun, useCascadeTrace, useExportRun, useRun, useRunResult } from '../api/queries';
+import { useLabels } from '../api/useLabels';
 import { useAuth } from '../auth/AuthProvider';
 import { ErrorPanel } from '../components/ErrorPanel';
 import { ResultView } from '../components/ResultView';
-import { Card, ConfirmDialog, DateTime, Id, KeyValue, Notice, PageHeader, ProgressBar, Spinner, StatusBadge } from '../components/ui';
+import { ServerExport } from '../components/ServerExport';
+import { Card, ConfirmDialog, DateTime, Field, Id, KeyValue, Notice, PageHeader, ProgressBar, Spinner, StatusBadge } from '../components/ui';
 import { useToast } from '../components/Toast';
-import { normalizeResult } from '../lib/result';
-import { runProgress } from './RunsPage';
+import { normalizeCascade, normalizeResult } from '../lib/result';
 
 export function RunDetailPage() {
   const { id = '' } = useParams();
   const run = useRun(id);
   const completed = run.data?.status === 'completed';
   const result = useRunResult(id, completed);
+  const cascade = useCascadeTrace(id, completed);
   const cancel = useCancelRun(id);
+  const approve = useApproveRun(id);
+  const exporter = useExportRun(id);
+  const labels = useLabels();
   const { can } = useAuth();
   const toast = useToast();
-  const [confirm, setConfirm] = useState(false);
+  const [confirm, setConfirm] = useState<'cancel' | 'approve' | null>(null);
+  const [note, setNote] = useState('');
   const normalized = useMemo(() => (result.data ? normalizeResult(result.data) : null), [result.data]);
+  const steps = useMemo(() => (cascade.data ? normalizeCascade(cascade.data) : null), [cascade.data]);
 
   if (run.isLoading) return <Spinner />;
   if (run.error || !run.data) return <ErrorPanel error={run.error} onRetry={() => run.refetch()} />;
   const r = run.data;
   const active = isRunActive(r.status);
   const canCancel = can('run.cancel') && (r.status === 'queued' || r.status === 'running');
+  const errorText = r.error ? String(r.error.detail ?? r.error.message ?? r.error.title ?? JSON.stringify(r.error)) : null;
 
   return (
     <>
       <PageHeader
         title={`Запуск ${r.id.slice(0, 8)}`}
-        subtitle={<><Link to="/runs">Запуски</Link> / {r.mode ?? 'mode?'} / {r.control_set_id ? 'Treated' : 'Baseline'}</>}
+        subtitle={<><Link to="/runs">Запуски</Link> / {r.mode} / {r.control_set_id ? 'Treated' : 'Baseline'}</>}
         actions={
           <>
             {completed && (
-              <Link className="btn" to={r.control_set_id ? `/compare?treated=${r.id}` : `/compare?baseline=${r.id}`}>
-                Сравнить
-              </Link>
+              <Link className="btn" to={r.control_set_id ? `/compare?treated=${r.id}` : `/compare?baseline=${r.id}`}>Сравнить</Link>
+            )}
+            {completed && can('result.approve') && (
+              <button type="button" className="btn" onClick={() => setConfirm('approve')}>Утвердить публикацию</button>
             )}
             {canCancel && (
-              <button type="button" className="btn btn--danger-ghost" onClick={() => setConfirm(true)} disabled={cancel.isPending}>
-                Отменить запуск
-              </button>
+              <button type="button" className="btn btn--danger-ghost" onClick={() => setConfirm('cancel')} disabled={cancel.isPending}>Отменить запуск</button>
             )}
           </>
         }
@@ -50,54 +57,76 @@ export function RunDetailPage() {
       <Card>
         <div className="run-status">
           <StatusBadge status={r.status} />
-          {active && <ProgressBar value={runProgress(r)} label="Прогресс запуска" />}
-          {active && <span className="muted small">Статус обновляется автоматически</span>}
+          <span className="muted small">phase: {r.phase}</span>
+          {active && <ProgressBar value={r.progress_percent} label="Прогресс запуска" />}
+          {active && <span className="muted small">обновляется автоматически</span>}
         </div>
-        <ErrorPanel error={cancel.error} onRetry={() => run.refetch()} compact />
+        <ErrorPanel error={cancel.error ?? approve.error} onRetry={() => run.refetch()} compact />
         <KeyValue
           items={[
             ['ID', <Id value={r.id} />],
-            ['Модель', <>{<Id value={r.model_id} />} {r.model_version !== undefined && <span className="muted">v{String(r.model_version)}</span>}</>],
-            ['Сценарий', <Id value={r.scenario_id} />],
-            ['Parameter set', <Id value={r.parameter_set_id} />],
-            ['Control Set', r.control_set_id ? <Id value={r.control_set_id} /> : 'Baseline'],
-            ['Master seed', <span className="mono">{r.master_seed ?? '—'}</span>],
-            ['Итерации', r.iterations ?? '—'],
+            ['Модель', <>{labels.model(r.model_id)} <Id value={r.model_id} /></>],
+            ['Сценарий', <>{labels.scenario(r.scenario_version_id)} <Id value={r.scenario_version_id} /></>],
+            ['Parameter set', <>{labels.parameterSet(r.parameter_set_version_id)} <Id value={r.parameter_set_version_id} /></>],
+            ['Control Set', r.control_set_id ? <>{labels.controlSet(r.control_set_id)} <Id value={r.control_set_id} /></> : 'Baseline'],
+            ['Master seed', <span className="mono">{r.master_seed}</span>],
+            ['Итерации', r.iteration_count === null ? '—' : `${r.iterations_completed ?? 0} / ${r.iteration_count}`],
+            ['Текущий шаг', r.current_step ?? '—'],
+            ['Validation status', r.validation_status],
+            ['Simulator / impact method', <span className="mono">{r.simulator_version} / {r.impact_method_version}</span>],
             ['Создан', <DateTime value={r.created_at} />],
             ['Начат', <DateTime value={r.started_at} />],
-            ['Завершён', <DateTime value={r.finished_at ?? r.completed_at} />],
+            ['Завершён', <DateTime value={r.finished_at} />],
           ]}
         />
       </Card>
 
-      {r.status === 'failed' && <Notice tone="error">Запуск завершился ошибкой{r.error ? `: ${r.error}` : '.'}</Notice>}
+      {r.status === 'failed' && <Notice tone="error">Запуск завершился ошибкой{errorText ? `: ${errorText}` : '.'}</Notice>}
       {r.status === 'cancelled' && <Notice tone="info">Запуск отменён.</Notice>}
       {r.status === 'cancel_requested' && <Notice tone="warn">Запрошена отмена — ожидаем остановки воркера.</Notice>}
 
-      {completed && (
-        result.isLoading ? <Spinner label="Загрузка результата…" /> :
-        result.error ? <ErrorPanel error={result.error} onRetry={() => result.refetch()} /> :
-        normalized ? <ResultView result={{ ...normalized, controlSetId: normalized.controlSetId ?? r.control_set_id ?? null, mode: normalized.mode ?? r.mode ?? null }} raw={result.data} fileBase={`aegis-run-${r.id}`} /> : null
-      )}
+      {completed &&
+        (result.isLoading ? (
+          <Spinner label="Загрузка результата…" />
+        ) : result.error ? (
+          <ErrorPanel error={result.error} onRetry={() => result.refetch()} />
+        ) : normalized ? (
+          <ResultView
+            result={normalized}
+            isTreated={!!r.control_set_id}
+            cascade={steps}
+            exportSlot={can('result.export') && <ServerExport mutation={exporter} fileBase={`aegis-run-${r.id}`} />}
+          />
+        ) : null)}
 
       <ConfirmDialog
-        open={confirm}
+        open={confirm === 'cancel'}
         title="Отменить запуск?"
         danger
         busy={cancel.isPending}
         confirmLabel="Отменить запуск"
-        onCancel={() => setConfirm(false)}
-        onConfirm={() =>
-          cancel.mutate(undefined, {
-            onSuccess: () => {
-              setConfirm(false);
-              toast('Отмена запрошена', 'info');
-            },
-            onError: () => setConfirm(false),
-          })
-        }
+        onCancel={() => setConfirm(null)}
+        onConfirm={() => cancel.mutate(undefined, { onSuccess: () => toast('Отмена запрошена', 'info'), onSettled: () => setConfirm(null) })}
       >
         <p>Запуск перейдёт в статус cancel_requested, затем — cancelled, когда воркер остановится.</p>
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={confirm === 'approve'}
+        title="Утвердить публикацию результата?"
+        busy={approve.isPending}
+        confirmLabel="Утвердить"
+        onCancel={() => setConfirm(null)}
+        onConfirm={() =>
+          approve.mutate(
+            { decision_note: note.trim() || null },
+            { onSuccess: () => { toast('Публикация утверждена'); result.refetch(); }, onSettled: () => setConfirm(null) },
+          )
+        }
+      >
+        <Field label="Комментарий (необязательно, до 2000 символов)" htmlFor="decision-note">
+          <textarea id="decision-note" rows={3} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} />
+        </Field>
       </ConfirmDialog>
     </>
   );

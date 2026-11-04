@@ -46,6 +46,6 @@ describe('fieldErrors', () => {
 
 describe('statusHint', () => {
   it('есть подсказки для статусов из ТЗ', () => {
-    for (const s of [401, 403, 404, 409, 422, 428, 429, 503]) expect(typeof statusHint(s)).toBe('string');
+    for (const s of [401, 403, 404, 405, 409, 422, 428, 429, 500, 502, 503]) expect(typeof statusHint(s)).toBe('string');
   });
 });

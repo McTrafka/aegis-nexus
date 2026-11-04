@@ -1,7 +1,11 @@
-// Сравнение Baseline / Treated. Логика вычислений вынесена из UI ради тестируемости.
+// Сравнение Baseline / Treated.
+//
+// Источник итоговых показателей — POST /api/v1/simulation-comparisons (ответ в OpenAPI v11.1
+// описан как object без схемы, поэтому читается нормализатором). Проверка paired выполняется
+// по типизированным RunRead обоих запусков; разбивка по компонентам и сервисам — по результатам.
 
-import { toCsv, type CsvValue } from './csv';
-import type { NormalizedResult } from './result';
+import type { RunRead } from '../api/types';
+import { num, pick, type NormalizedResult } from './result';
 
 export interface Delta {
   baseline: number | null;
@@ -28,19 +32,6 @@ export interface ComparisonIssue {
   message: string;
 }
 
-export interface Comparison {
-  impact: Delta;
-  p50: Delta;
-  p90: Delta;
-  p95: Delta;
-  components: ItemDelta[];
-  services: ItemDelta[];
-  serviceAvailability: ItemDelta[];
-  pairing: PairingCheck[];
-  paired: boolean;
-  issues: ComparisonIssue[];
-}
-
 export function delta(baseline: number | null, treated: number | null): Delta {
   if (baseline === null || treated === null) return { baseline, treated, absolute: null, relativePct: null };
   const absolute = baseline - treated;
@@ -48,87 +39,106 @@ export function delta(baseline: number | null, treated: number | null): Delta {
   return { baseline, treated, absolute, relativePct };
 }
 
-function byId<T extends { id: string; name: string }>(
-  a: T[],
-  b: T[],
-  getter: (x: T) => number | null,
-): ItemDelta[] {
-  const ids = new Map<string, string>();
-  for (const x of a) ids.set(x.id, x.name);
-  for (const x of b) if (!ids.has(x.id)) ids.set(x.id, x.name);
+const s = (v: unknown) => (v === null || v === undefined ? null : String(v));
+
+/** Проверка совместимости и paired по полям RunRead. */
+export function checkPairing(base: RunRead, treat: RunRead): { pairing: PairingCheck[]; paired: boolean; issues: ComparisonIssue[] } {
+  const issues: ComparisonIssue[] = [];
+  if (base.control_set_id) issues.push({ level: 'error', message: 'Baseline-запуск выполнен с Control Set. Для baseline выберите запуск без контролей.' });
+  if (!treat.control_set_id) issues.push({ level: 'error', message: 'Treated-запуск выполнен без Control Set.' });
+  if (base.id === treat.id) issues.push({ level: 'error', message: 'Выбран один и тот же запуск.' });
+  if (base.status !== 'completed' || treat.status !== 'completed') issues.push({ level: 'error', message: 'Оба запуска должны быть в статусе completed.' });
+
+  const rows: Array<Omit<PairingCheck, 'match'>> = [
+    { key: 'model_id', label: 'Инфраструктурная модель', baseline: base.model_id, treated: treat.model_id },
+    { key: 'scenario_version_id', label: 'Версия сценария', baseline: base.scenario_version_id, treated: treat.scenario_version_id },
+    { key: 'parameter_set_version_id', label: 'Версия parameter set', baseline: base.parameter_set_version_id, treated: treat.parameter_set_version_id },
+    { key: 'mode', label: 'Режим', baseline: base.mode, treated: treat.mode },
+    { key: 'master_seed', label: 'Master seed', baseline: s(base.master_seed), treated: s(treat.master_seed) },
+    { key: 'iteration_count', label: 'Итерации', baseline: s(base.iteration_count), treated: s(treat.iteration_count) },
+    { key: 'simulator_version', label: 'Версия симулятора', baseline: base.simulator_version, treated: treat.simulator_version },
+    { key: 'impact_method_version', label: 'Версия метода impact', baseline: base.impact_method_version, treated: treat.impact_method_version },
+  ];
+  const pairing = rows.map((r) => ({ ...r, match: r.baseline === r.treated }));
+
+  const critical = new Set(['model_id', 'scenario_version_id', 'parameter_set_version_id']);
+  const incompatible = pairing.filter((p) => critical.has(p.key) && !p.match);
+  if (incompatible.length) {
+    issues.push({ level: 'error', message: `Запуски несовместимы: различаются ${incompatible.map((p) => p.label.toLowerCase()).join(', ')}.` });
+  }
+  const paired = pairing.every((p) => p.match);
+  if (!paired) {
+    issues.push({
+      level: 'warning',
+      message: 'Сравнение не является paired: seed или входные параметры не совпадают. Разница может отражать случайную вариацию, а не эффект контролей.',
+    });
+  }
+  return { pairing, paired, issues };
+}
+
+function byId<T extends { id: string; name: string }>(a: T[], b: T[], getter: (x: T) => number | null): ItemDelta[] {
+  const names = new Map<string, string>();
+  for (const x of [...a, ...b]) if (!names.has(x.id)) names.set(x.id, x.name);
   const ma = new Map(a.map((x) => [x.id, x]));
   const mb = new Map(b.map((x) => [x.id, x]));
-  return [...ids.entries()].map(([id, name]) => {
+  return [...names.entries()].map(([id, name]) => {
     const va = ma.get(id);
     const vb = mb.get(id);
     return { id, name, ...delta(va ? getter(va) : null, vb ? getter(vb) : null) };
   });
 }
 
-export function compareResults(base: NormalizedResult, treat: NormalizedResult): Comparison {
-  const issues: ComparisonIssue[] = [];
-
-  if (base.controlSetId) issues.push({ level: 'error', message: 'Baseline-запуск выполнен с Control Set. Для baseline выберите запуск без контролей.' });
-  if (!treat.controlSetId) issues.push({ level: 'error', message: 'Treated-запуск выполнен без Control Set.' });
-  if (base.runId && base.runId === treat.runId) issues.push({ level: 'error', message: 'Выбран один и тот же запуск.' });
-
-  const pairing: PairingCheck[] = [
-    { key: 'model', label: 'Инфраструктурная модель', baseline: base.modelId, treated: treat.modelId },
-    { key: 'model_version', label: 'Версия модели', baseline: base.modelVersion, treated: treat.modelVersion },
-    { key: 'scenario', label: 'Сценарий', baseline: base.scenarioId, treated: treat.scenarioId },
-    { key: 'scenario_version', label: 'Версия сценария', baseline: base.scenarioVersion, treated: treat.scenarioVersion },
-    { key: 'parameter_set', label: 'Parameter set', baseline: base.parameterSetId, treated: treat.parameterSetId },
-    { key: 'parameter_set_version', label: 'Версия parameter set', baseline: base.parameterSetVersion, treated: treat.parameterSetVersion },
-    { key: 'mode', label: 'Режим', baseline: base.mode, treated: treat.mode },
-    { key: 'seed', label: 'Master seed', baseline: base.seed, treated: treat.seed },
-    { key: 'iterations', label: 'Итерации', baseline: base.iterations?.toString() ?? null, treated: treat.iterations?.toString() ?? null },
-  ]
-    // Поля, отсутствующие в обоих ответах, не участвуют в проверке
-    .filter((p) => p.baseline !== null || p.treated !== null)
-    .map((p) => ({ ...p, match: p.baseline !== null && p.baseline === p.treated }));
-
-  const critical = new Set(['model', 'scenario', 'parameter_set']);
-  const incompatible = pairing.filter((p) => critical.has(p.key) && !p.match);
-  if (incompatible.length) {
-    issues.push({ level: 'error', message: `Запуски несовместимы: различаются ${incompatible.map((p) => p.label.toLowerCase()).join(', ')}.` });
-  }
-  const seedCheck = pairing.find((p) => p.key === 'seed');
-  const paired = pairing.length > 0 && pairing.every((p) => p.match) && !!seedCheck;
-  if (!paired) {
-    issues.push({
-      level: 'warning',
-      message:
-        'Сравнение не является paired: seed или входные параметры не совпадают (или не переданы backend). Разница может отражать случайную вариацию, а не эффект контролей.',
-    });
-  }
-
+export function itemDeltas(base: NormalizedResult, treat: NormalizedResult) {
   return {
-    impact: delta(base.impactScore, treat.impactScore),
+    components: byId(base.components, treat.components, (c) => c.contribution),
+    services: byId(base.services, treat.services, (x) => x.impact),
+    serviceAvailability: byId(base.services, treat.services, (x) => x.availability),
     p50: delta(base.quantiles?.p50 ?? null, treat.quantiles?.p50 ?? null),
     p90: delta(base.quantiles?.p90 ?? null, treat.quantiles?.p90 ?? null),
     p95: delta(base.quantiles?.p95 ?? null, treat.quantiles?.p95 ?? null),
-    components: byId(base.components, treat.components, (c) => c.contribution),
-    services: byId(base.services, treat.services, (s) => s.impact),
-    serviceAvailability: byId(base.services, treat.services, (s) => s.availability),
-    pairing,
-    paired,
-    issues,
   };
 }
 
-export function comparisonToCsv(c: Comparison, baselineId: string, treatedId: string): string {
-  const rows: CsvValue[][] = [];
-  const push = (section: string, id: string, name: string, d: Delta) =>
-    rows.push([section, id, name, d.baseline, d.treated, d.absolute, d.relativePct]);
-  push('summary', 'impact_score', 'Impact score', c.impact);
-  push('summary', 'p50', 'p50', c.p50);
-  push('summary', 'p90', 'p90', c.p90);
-  push('summary', 'p95', 'p95', c.p95);
-  for (const x of c.components) push('component', x.id, x.name, x);
-  for (const x of c.services) push('business_service', x.id, x.name, x);
-  for (const p of c.pairing) rows.push(['pairing', p.key, p.label, p.baseline, p.treated, p.match ? 'match' : 'mismatch', null]);
-  rows.push(['meta', 'baseline_run_id', '', baselineId, null, null, null]);
-  rows.push(['meta', 'treated_run_id', '', treatedId, null, null, null]);
-  rows.push(['meta', 'paired', '', String(c.paired), null, null, null]);
-  return toCsv(['section', 'id', 'name', 'baseline', 'treated', 'absolute_reduction', 'relative_reduction_pct'], rows);
+export interface ServerComparison {
+  impact: Delta;
+  paired: boolean | null;
+  warnings: string[];
+  /** Какие ключи ответа были распознаны — показывается в UI для прозрачности. */
+  source: 'server' | 'results';
+}
+
+/**
+ * Итоги сравнения из ответа POST /simulation-comparisons; если backend не прислал
+ * какой-то показатель, он вычисляется из impact score результатов (fallback).
+ */
+export function normalizeComparison(raw: unknown, base: NormalizedResult | null, treat: NormalizedResult | null): ServerComparison {
+  const b = num(pick(raw, 'baseline_impact_score', 'baseline_impact', 'baseline.impact_score', 'baseline.mean_impact_score', 'summary.baseline_impact_score'));
+  const t = num(pick(raw, 'treated_impact_score', 'treated_impact', 'treated.impact_score', 'treated.mean_impact_score', 'summary.treated_impact_score'));
+  const abs = num(pick(raw, 'absolute_reduction', 'reduction.absolute', 'summary.absolute_reduction', 'impact_reduction'));
+  const rel = num(pick(raw, 'relative_reduction_percent', 'relative_reduction_pct', 'reduction.relative_percent', 'summary.relative_reduction_percent'));
+  const relFrac = rel === null ? num(pick(raw, 'relative_reduction', 'reduction.relative')) : null;
+  const pairedRaw = pick(raw, 'paired', 'is_paired', 'pairing.paired');
+  const warnRaw = pick(raw, 'warnings');
+  const warnings = Array.isArray(warnRaw) ? warnRaw.map((w) => (typeof w === 'string' ? w : JSON.stringify(w))) : [];
+
+  if (b !== null && t !== null) {
+    const d = delta(b, t);
+    return {
+      impact: {
+        baseline: b,
+        treated: t,
+        absolute: abs ?? d.absolute,
+        relativePct: rel ?? (relFrac !== null ? (Math.abs(relFrac) <= 1 ? relFrac * 100 : relFrac) : d.relativePct),
+      },
+      paired: typeof pairedRaw === 'boolean' ? pairedRaw : null,
+      warnings,
+      source: 'server',
+    };
+  }
+  return {
+    impact: delta(base?.impactScore ?? null, treat?.impactScore ?? null),
+    paired: typeof pairedRaw === 'boolean' ? pairedRaw : null,
+    warnings,
+    source: 'results',
+  };
 }

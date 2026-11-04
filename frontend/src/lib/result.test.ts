@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { histogram, normalizeResult, quantile } from './result';
-import { compareResults, comparisonToCsv, delta } from './compare';
+import { checkPairing, delta, itemDeltas, normalizeComparison } from './compare';
+import type { RunRead } from '../api/types';
 
 describe('quantile / histogram', () => {
   it('линейная интерполяция', () => {
@@ -66,18 +67,14 @@ describe('normalizeResult', () => {
 });
 
 describe('compare', () => {
-  const base = normalizeResult({
-    run_id: 'b', impact_score: 80, quantiles: { p50: 70, p90: 90, p95: 95 },
-    components: [{ id: 'db', risk_contribution: 0.5 }],
-    business_services: [{ id: 'pay', impact: 40 }],
-    provenance: { model_id: 'm', scenario_id: 's', parameter_set_id: 'p', master_seed: 1, iterations: 1000 },
+  const run = (over: Partial<RunRead>): RunRead => ({
+    id: 'b', model_id: 'm', scenario_version_id: 'sv', parameter_set_version_id: 'pv', mode: 'monte_carlo', control_set_id: null,
+    status: 'completed', phase: 'done', progress_percent: 100, current_step: null, iterations_completed: 1000, iteration_count: 1000,
+    simulator_version: '1', impact_method_version: '1', master_seed: 1, validation_status: 'valid', error: null,
+    created_at: '2026-11-01T00:00:00Z', updated_at: '2026-11-01T00:00:00Z', started_at: null, finished_at: null, ...over,
   });
-  const treat = normalizeResult({
-    run_id: 't', impact_score: 60, quantiles: { p50: 50, p90: 72, p95: 80 },
-    components: [{ id: 'db', risk_contribution: 0.3 }],
-    business_services: [{ id: 'pay', impact: 30 }],
-    provenance: { model_id: 'm', scenario_id: 's', parameter_set_id: 'p', master_seed: 1, iterations: 1000, control_set_id: 'cs' },
-  });
+  const base = normalizeResult({ impact_score: 80, quantiles: { p50: 70, p90: 90, p95: 95 }, components: [{ id: 'db', risk_contribution: 0.5 }], business_services: [{ id: 'pay', impact: 40 }] });
+  const treat = normalizeResult({ impact_score: 60, quantiles: { p50: 50, p90: 72, p95: 80 }, components: [{ id: 'db', risk_contribution: 0.3 }], business_services: [{ id: 'pay', impact: 30 }] });
 
   it('delta: абсолютное и относительное снижение', () => {
     expect(delta(80, 60)).toEqual({ baseline: 80, treated: 60, absolute: 20, relativePct: 25 });
@@ -86,34 +83,41 @@ describe('compare', () => {
     expect(delta(null, 5).absolute).toBeNull();
   });
 
-  it('paired-сравнение без ошибок', () => {
-    const c = compareResults(base, treat);
-    expect(c.paired).toBe(true);
-    expect(c.issues).toEqual([]);
-    expect(c.impact.relativePct).toBe(25);
-    expect(c.components[0].absolute).toBeCloseTo(0.2);
+  it('paired: совпадают seed и все входные версии', () => {
+    const r = checkPairing(run({}), run({ id: 't', control_set_id: 'cs' }));
+    expect(r.paired).toBe(true);
+    expect(r.issues).toEqual([]);
   });
 
   it('разный seed → предупреждение non-paired', () => {
-    const t2 = { ...treat, seed: '2' };
-    const c = compareResults(base, t2);
-    expect(c.paired).toBe(false);
-    expect(c.issues.some((i) => i.level === 'warning')).toBe(true);
+    const r = checkPairing(run({}), run({ id: 't', control_set_id: 'cs', master_seed: 2 }));
+    expect(r.paired).toBe(false);
+    expect(r.issues.some((i) => i.level === 'warning')).toBe(true);
   });
 
-  it('разные сценарии → ошибка совместимости', () => {
-    const c = compareResults(base, { ...treat, scenarioId: 'other' });
-    expect(c.issues.some((i) => i.level === 'error' && i.message.includes('сценарий'))).toBe(true);
+  it('разные версии сценария → ошибка совместимости', () => {
+    const r = checkPairing(run({}), run({ id: 't', control_set_id: 'cs', scenario_version_id: 'other' }));
+    expect(r.issues.some((i) => i.level === 'error' && i.message.includes('версия сценария'))).toBe(true);
   });
 
   it('baseline с контролями и treated без контролей — ошибки', () => {
-    const c = compareResults(treat, base);
-    expect(c.issues.filter((i) => i.level === 'error').length).toBe(2);
+    const r = checkPairing(run({ control_set_id: 'cs' }), run({ id: 't' }));
+    expect(r.issues.filter((i) => i.level === 'error').length).toBe(2);
   });
 
-  it('CSV содержит итоги и meta', () => {
-    const csv = comparisonToCsv(compareResults(base, treat), 'b', 't');
-    expect(csv.includes('summary,impact_score,Impact score,80,60,20,25')).toBe(true);
-    expect(csv.includes('meta,paired,,true')).toBe(true);
+  it('разбивка по компонентам и квантилям', () => {
+    const d = itemDeltas(base, treat);
+    expect(d.components[0].absolute).toBeCloseTo(0.2);
+    expect(d.p95.absolute).toBe(15);
+  });
+
+  it('итоги берутся из ответа сервера, иначе — из результатов', () => {
+    const srv = normalizeComparison({ baseline_impact_score: 10, treated_impact_score: 8, relative_reduction: 0.2, paired: true }, base, treat);
+    expect(srv.source).toBe('server');
+    expect(srv.impact.relativePct).toBeCloseTo(20);
+    expect(srv.paired).toBe(true);
+    const fb = normalizeComparison({}, base, treat);
+    expect(fb.source).toBe('results');
+    expect(fb.impact.relativePct).toBe(25);
   });
 });

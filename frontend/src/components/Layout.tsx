@@ -1,6 +1,7 @@
 import { NavLink, Outlet, useNavigate } from 'react-router';
 import { useAuth } from '../auth/AuthProvider';
-import { useHealth } from '../api/queries';
+import { useReady, useVersion } from '../api/queries';
+import { readyState } from '../lib/health';
 
 const NAV: Array<{ to: string; label: string; end?: boolean; group?: string }> = [
   { to: '/', label: 'Обзор', end: true },
@@ -14,13 +15,14 @@ const NAV: Array<{ to: string; label: string; end?: boolean; group?: string }> =
 ];
 
 function ApiHealth() {
-  const h = useHealth();
-  const status = h.isError ? 'down' : h.isLoading ? 'checking' : String(h.data?.status ?? 'ok').toLowerCase();
-  const tone = status === 'down' ? 'error' : status === 'checking' ? 'muted' : status === 'ok' || status === 'healthy' || status === 'ready' ? 'ok' : 'warn';
+  const ready = useReady();
+  const version = useVersion();
+  const st = readyState(ready);
   return (
-    <div className="api-health" title={h.data?.version ? `API ${String(h.data.version)}` : undefined}>
-      <span className={`dot dot--${tone}`} aria-hidden="true" />
-      <span>API: {status === 'checking' ? 'проверка…' : status}</span>
+    <div className="api-health" title={ready.data ? `database: ${ready.data.database}` : undefined}>
+      <span className={`dot dot--${st.tone}`} aria-hidden="true" />
+      <span>API: {st.text}</span>
+      {version.data && <span className="muted small">v{version.data.version}</span>}
     </div>
   );
 }
@@ -28,7 +30,7 @@ function ApiHealth() {
 export function Layout() {
   const { user, roles, logout } = useAuth();
   const navigate = useNavigate();
-  const name = user?.display_name || user?.username || user?.email || 'Пользователь';
+  const name = user?.username || 'Пользователь';
 
   return (
     <div className="shell">

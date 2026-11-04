@@ -1,40 +1,10 @@
 import type { ReactNode } from 'react';
-import type { ComponentState, NormalizedResult, ServiceImpact } from '../lib/result';
-import { flatten, toCsv } from '../lib/csv';
-import { downloadCsv, downloadJson } from '../lib/download';
+import type { CascadeStep, ComponentState, NormalizedResult, ServiceImpact } from '../lib/result';
+import { flatten } from '../lib/csv';
 import { formatDuration, formatNumber, formatPercent } from '../lib/format';
 import { AvailabilityChart, CascadeChart, ContributionChart, DistributionChart } from './Charts';
 import { DataTable, type Column } from './DataTable';
 import { Card, Checksum, KeyValue, Notice, Stat, StatusBadge } from './ui';
-
-export function resultToCsv(r: NormalizedResult): string {
-  const rows: Array<Array<string | number | null>> = [];
-  const s = (k: string, v: string | number | null) => rows.push(['summary', k, '', v, null, null, null]);
-  s('run_id', r.runId);
-  s('mode', r.mode);
-  s('impact_score', r.impactScore);
-  s('p50', r.quantiles?.p50 ?? null);
-  s('p90', r.quantiles?.p90 ?? null);
-  s('p95', r.quantiles?.p95 ?? null);
-  s('ci_level', r.confidenceInterval?.level ?? null);
-  s('ci_lower', r.confidenceInterval?.lower ?? null);
-  s('ci_upper', r.confidenceInterval?.upper ?? null);
-  s('rto', r.rto);
-  s('rpo', r.rpo);
-  s('trace_event_count', r.traceEventCount);
-  s('master_seed', r.seed);
-  s('iterations', r.iterations);
-  s('checksum', r.checksum);
-  s('synthetic', r.synthetic === null ? null : String(r.synthetic));
-  for (const c of r.components) rows.push(['component', c.id, c.name, c.state, c.contribution, c.failureProbability, c.downtime]);
-  for (const x of r.services) rows.push(['business_service', x.id, x.name, x.availability, x.impact, x.rto, x.rpo]);
-  for (const b of r.distribution) rows.push(['distribution', b.label, '', b.from, b.to, b.count, null]);
-  for (const w of r.warnings) rows.push(['warning', '', '', w, null, null, null]);
-  for (const a of r.assumptions) rows.push(['assumption', '', '', a, null, null, null]);
-  for (const [k, v] of flatten(r.provenance ?? {})) rows.push(['provenance', k, '', v === undefined ? null : (v as string | number | null), null, null, null]);
-  // Колонки v1..v4 зависят от section — расшифровка в README
-  return toCsv(['section', 'key', 'name', 'v1', 'v2', 'v3', 'v4'], rows);
-}
 
 const compCols: Column<ComponentState>[] = [
   { key: 'name', header: 'Компонент', render: (c) => <>{c.name} <span className="muted mono small">{c.id !== c.name ? c.id : ''}</span></> },
@@ -52,8 +22,20 @@ const svcCols: Column<ServiceImpact>[] = [
   { key: 'rpo', header: 'RPO', align: 'right', render: (s) => formatDuration(s.rpo) },
 ];
 
-export function ResultView({ result, raw, fileBase }: { result: NormalizedResult; raw: unknown; fileBase: string }) {
+export function ResultView({
+  result,
+  isTreated,
+  cascade,
+  exportSlot,
+}: {
+  result: NormalizedResult;
+  isTreated: boolean;
+  /** Каскад из /cascade-trace; если не передан — из самого результата. */
+  cascade?: CascadeStep[] | null;
+  exportSlot?: ReactNode;
+}) {
   const r = result;
+  const steps = cascade && cascade.length ? cascade : r.cascade;
   const isMc = r.mode === 'monte_carlo' || r.distribution.length > 0 || r.quantiles !== null;
   const ci = r.confidenceInterval;
 
@@ -63,12 +45,9 @@ export function ResultView({ result, raw, fileBase }: { result: NormalizedResult
         <div className="result-head__marks">
           {r.synthetic !== false && <span className="tag tag--synthetic">SYNTHETIC</span>}
           {r.publicationStatus && <StatusBadge status={r.publicationStatus} />}
-          {r.controlSetId ? <span className="tag tag--treated">Treated</span> : <span className="tag">Baseline</span>}
+          {isTreated ? <span className="tag tag--treated">Treated</span> : <span className="tag">Baseline</span>}
         </div>
-        <div className="result-head__actions">
-          <button type="button" className="btn btn--sm" onClick={() => downloadJson(raw, `${fileBase}.json`)}>Экспорт JSON</button>
-          <button type="button" className="btn btn--sm" onClick={() => downloadCsv(resultToCsv(r), `${fileBase}.csv`)}>Экспорт CSV</button>
-        </div>
+        <div className="result-head__actions">{exportSlot}</div>
       </div>
 
       <div className="stats-grid">
@@ -105,7 +84,7 @@ export function ResultView({ result, raw, fileBase }: { result: NormalizedResult
           <AvailabilityChart services={r.services} />
         </Card>
         <Card title="Каскад событий по шагам">
-          <CascadeChart steps={r.cascade} />
+          <CascadeChart steps={steps} />
         </Card>
       </div>
 

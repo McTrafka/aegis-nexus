@@ -1,218 +1,181 @@
-// TanStack Query: ключи, загрузчики и мутации. Формы тел запросов помечены ASSUMED —
-// сверить с OpenAPI.
+// TanStack Query поверх типизированного клиента (src/api/client.ts).
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { config } from '../config';
-import { asList } from '../lib/list';
-import { endpoints as E } from './endpoints';
-import { apiRequest, http, newIdempotencyKey } from './http';
+import { api, type ExportFormat } from './client';
 import type {
-  ControlSet,
-  HealthStatus,
-  InfraModel,
-  MlCapabilities,
-  MlDataset,
-  MlModel,
-  MlPrediction,
-  ModelStatus,
-  ParameterSet,
-  RunMode,
-  RunStatus,
-  Scenario,
-  SimulationRun,
-  ValidationReport,
+  ComparisonCreate,
+  ComponentCreate,
+  ComponentUpdate,
+  DatasetCreate,
+  DependencyCreate,
+  DependencyUpdate,
+  ModelCreate,
+  ModelUpdate,
+  ModelVersionCreate,
+  PublicationDecision,
+  RunCreate,
+  RunRead,
+  TrainCreate,
 } from './types';
 
+/** Максимальный limit для коллекций по контракту (limit ≤ 200). */
+export const PAGE_MAX = 200;
+
 export const qk = {
-  health: ['health'] as const,
-  models: (status?: string) => ['models', { status: status ?? null }] as const,
+  ready: ['system', 'ready'] as const,
+  version: ['system', 'version'] as const,
+  models: (offset: number) => ['models', { offset }] as const,
   model: (id: string) => ['model', id] as const,
+  components: (id: string) => ['model', id, 'components'] as const,
+  dependencies: (id: string) => ['model', id, 'dependencies'] as const,
   scenarios: ['scenarios'] as const,
   parameterSets: ['parameter-sets'] as const,
   controlSets: ['control-sets'] as const,
-  list: (path: string) => ['list', path] as const,
-  runs: (status?: string) => ['runs', { status: status ?? null }] as const,
+  runs: (offset: number) => ['runs', { offset }] as const,
   run: (id: string) => ['run', id] as const,
-  result: (id: string) => ['result', id] as const,
+  result: (id: string) => ['run', id, 'result'] as const,
+  cascade: (id: string) => ['run', id, 'cascade'] as const,
+  comparison: (b: string, t: string) => ['comparison', b, t] as const,
   mlCaps: ['ml', 'capabilities'] as const,
   mlDatasets: ['ml', 'datasets'] as const,
   mlModels: ['ml', 'models'] as const,
 };
 
-const ACTIVE_RUN: RunStatus[] = ['queued', 'running', 'cancel_requested'];
-export const isRunActive = (s?: string) => !!s && (ACTIVE_RUN as string[]).includes(s);
+const ACTIVE = new Set(['queued', 'running', 'cancel_requested']);
+export const isRunActive = (s?: string | null) => !!s && ACTIVE.has(s);
 
-const normalizeModel = (raw: InfraModel): InfraModel => ({
-  ...raw,
-  version: raw.version ?? raw.version_no,
-});
-
-const normalizeRun = (raw: SimulationRun): SimulationRun => ({
-  ...raw,
-  scenario_id: raw.scenario_id ?? raw.scenario_version_id,
-  parameter_set_id: raw.parameter_set_id ?? raw.parameter_set_version_id,
-  iterations: raw.iterations ?? raw.iteration_count,
-  completed_iterations: raw.completed_iterations ?? raw.iterations_completed,
-});
-
-const normalizeComponent = (raw: import('./types').InfraComponent): import('./types').InfraComponent => ({
-  ...raw,
-  type: raw.type ?? raw.component_type,
-});
-
-const normalizeDependency = (raw: import('./types').InfraDependency): import('./types').InfraDependency => ({
-  ...raw,
-  source: raw.source ?? raw.provider_component_id,
-  target: raw.target ?? raw.dependent_component_id,
-  type: raw.type ?? raw.dependency_type,
-});
-
-// ---------- health ----------
-export function useHealth() {
+// ---------- system ----------
+/** Единственный источник статуса API — /api/v1/health/ready. */
+export function useReady() {
   return useQuery({
-    queryKey: qk.health,
-    queryFn: ({ signal }) => http.get<HealthStatus>(E.health, undefined, signal),
+    queryKey: qk.ready,
+    queryFn: ({ signal }) => api.system.ready(signal),
     refetchInterval: 30_000,
     retry: 0,
   });
 }
 
-// ---------- generic list ----------
-export function useList<T>(path: string, query?: Record<string, string | undefined>) {
-  return useQuery({
-    queryKey: [...qk.list(path), query ?? {}],
-    queryFn: ({ signal }) => http.get<unknown>(path, query, signal).then((b) => asList<T>(b)),
-  });
+export function useVersion() {
+  return useQuery({ queryKey: qk.version, queryFn: ({ signal }) => api.system.version(signal), staleTime: 10 * 60_000, retry: 0 });
 }
 
-// ---------- infrastructure models ----------
-export function useModels(status?: ModelStatus | '') {
+// ---------- models ----------
+export function useModels(offset = 0) {
   return useQuery({
-    queryKey: qk.models(status || undefined),
-    queryFn: async ({ signal }) => {
-      const page = asList<InfraModel>(await http.get<unknown>(E.models.list, undefined, signal));
-      const items = page.items.map(normalizeModel).filter((model) => !status || model.status === status);
-      return { ...page, items, total: status ? items.length : page.total };
-    },
+    queryKey: qk.models(offset),
+    queryFn: ({ signal }) => api.models.list({ limit: PAGE_MAX, offset }, signal),
   });
 }
 
 export function useModel(id: string) {
-  return useQuery({
-    queryKey: qk.model(id),
-    queryFn: async ({ signal }) => {
-      const [modelResponse, componentsBody, dependenciesBody] = await Promise.all([
-        apiRequest<InfraModel>(E.models.one(id), { signal }),
-        http.get<unknown>(E.models.components(id), undefined, signal),
-        http.get<unknown>(E.models.dependencies(id), undefined, signal),
-      ]);
-      return {
-        ...modelResponse,
-        data: {
-          ...normalizeModel(modelResponse.data),
-          components: asList<import('./types').InfraComponent>(componentsBody).items.map(normalizeComponent),
-          dependencies: asList<import('./types').InfraDependency>(dependenciesBody).items.map(normalizeDependency),
-        },
-      };
-    },
-  });
+  return useQuery({ queryKey: qk.model(id), queryFn: ({ signal }) => api.models.get(id, signal) });
+}
+
+export function useComponents(modelId: string) {
+  return useQuery({ queryKey: qk.components(modelId), queryFn: ({ signal }) => api.components.list(modelId, { limit: PAGE_MAX }, signal) });
+}
+
+export function useDependencies(modelId: string) {
+  return useQuery({ queryKey: qk.dependencies(modelId), queryFn: ({ signal }) => api.dependencies.list(modelId, { limit: PAGE_MAX }, signal) });
+}
+
+function useInvalidateModel(id: string) {
+  const qc = useQueryClient();
+  return () => {
+    qc.invalidateQueries({ queryKey: ['model', id] });
+    qc.invalidateQueries({ queryKey: ['models'] });
+  };
 }
 
 export function useCreateModel() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: { name: string; description?: string }) =>
-      http.post<InfraModel>(E.models.list, body, { idempotencyKey: newIdempotencyKey() }).then(normalizeModel),
+    mutationFn: (body: ModelCreate) => api.models.create(body),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['models'] }),
   });
 }
 
 export function useUpdateModel(id: string) {
-  const qc = useQueryClient();
+  const inv = useInvalidateModel(id);
   return useMutation({
-    mutationFn: ({ body, etag }: { body: Partial<InfraModel>; etag: string | null }) =>
-      apiRequest<InfraModel>(E.models.one(id), {
-        method: 'PATCH',
-        json: { name: body.name, description: body.description ?? null },
-        ifMatch: etag,
-      }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: qk.model(id) });
-      qc.invalidateQueries({ queryKey: ['models'] });
-    },
+    mutationFn: ({ body, etag }: { body: ModelUpdate; etag: string | null }) => api.models.update(id, body, etag),
+    onSuccess: inv,
   });
 }
 
-export type ModelAction = 'validate' | 'submit' | 'publish' | 'archive' | 'nextVersion';
+export type ModelAction = 'submit' | 'publish' | 'archive' | 'version';
 
 export function useModelAction(id: string) {
-  const qc = useQueryClient();
+  const inv = useInvalidateModel(id);
   return useMutation({
-    mutationFn: ({ action, etag }: { action: ModelAction; etag: string | null }) =>
-      apiRequest<InfraModel | ValidationReport>(E.models[action](id), {
-        method: 'POST',
-        ifMatch: action === 'validate' ? null : etag,
-        idempotencyKey: action === 'nextVersion' ? newIdempotencyKey() : undefined,
-      }),
-    onSuccess: (_r, v) => {
-      if (v.action !== 'validate') {
-        qc.invalidateQueries({ queryKey: qk.model(id) });
-        qc.invalidateQueries({ queryKey: ['models'] });
+    mutationFn: ({ action, etag, version }: { action: ModelAction; etag: string | null; version?: ModelVersionCreate }) => {
+      switch (action) {
+        case 'submit':
+          return api.models.submit(id, etag);
+        case 'publish':
+          return api.models.publish(id, etag);
+        case 'archive':
+          return api.models.archive(id, etag);
+        case 'version':
+          return api.models.createVersion(id, version ?? {}, etag);
       }
     },
+    onSuccess: inv,
   });
 }
 
-// ---------- scenarios / params / controls (для выбора в запуске) ----------
-export const useScenarios = () => useQuery({
-  queryKey: qk.scenarios,
-  queryFn: async ({ signal }) => {
-    const page = asList<Scenario>(await http.get<unknown>(E.scenarios.list, undefined, signal));
-    return {
-      ...page,
-      items: page.items.map((item) => ({
-        ...item,
-        id: item.version_id ?? item.id,
-        version: item.version ?? item.version_no,
-      })),
-    };
-  },
-});
+export function useValidateModel(id: string) {
+  return useMutation({ mutationFn: () => api.models.validate(id) });
+}
 
-export const useParameterSets = () => useQuery({
-  queryKey: qk.parameterSets,
-  queryFn: async ({ signal }) => {
-    const page = asList<ParameterSet>(await http.get<unknown>(E.parameterSets.list, undefined, signal));
-    return { ...page, items: page.items.map((item) => ({ ...item, version: item.version ?? item.version_no })) };
-  },
-});
+// Состав модели. If-Match = ETag модели (optimistic lock draft-модели) — см. README «Открытые вопросы».
+export function useComponentMutations(modelId: string) {
+  const inv = useInvalidateModel(modelId);
+  return {
+    create: useMutation({ mutationFn: ({ body, etag }: { body: ComponentCreate; etag: string | null }) => api.components.create(modelId, body, etag), onSuccess: inv }),
+    update: useMutation({
+      mutationFn: ({ id, body, etag }: { id: string; body: ComponentUpdate; etag: string | null }) => api.components.update(modelId, id, body, etag),
+      onSuccess: inv,
+    }),
+    remove: useMutation({ mutationFn: ({ id, etag }: { id: string; etag: string | null }) => api.components.remove(modelId, id, etag), onSuccess: inv }),
+  };
+}
 
-export const useControlSets = () => useQuery({
-  queryKey: qk.controlSets,
-  queryFn: async ({ signal }) => {
-    const page = asList<ControlSet>(await http.get<unknown>(E.controlSets.list, undefined, signal));
-    return { ...page, items: page.items.map((item) => ({ ...item, version: item.version ?? item.version_no })) };
-  },
-});
+export function useDependencyMutations(modelId: string) {
+  const inv = useInvalidateModel(modelId);
+  return {
+    create: useMutation({ mutationFn: ({ body, etag }: { body: DependencyCreate; etag: string | null }) => api.dependencies.create(modelId, body, etag), onSuccess: inv }),
+    update: useMutation({
+      mutationFn: ({ id, body, etag }: { id: string; body: DependencyUpdate; etag: string | null }) => api.dependencies.update(modelId, id, body, etag),
+      onSuccess: inv,
+    }),
+    remove: useMutation({ mutationFn: ({ id, etag }: { id: string; etag: string | null }) => api.dependencies.remove(modelId, id, etag), onSuccess: inv }),
+  };
+}
+
+// ---------- catalogs ----------
+export const useScenarios = () =>
+  useQuery({ queryKey: qk.scenarios, queryFn: ({ signal }) => api.scenarios.list({ limit: PAGE_MAX }, signal) });
+export const useParameterSets = () =>
+  useQuery({ queryKey: qk.parameterSets, queryFn: ({ signal }) => api.parameterSets.list({ limit: PAGE_MAX }, signal) });
+export const useControlSets = () =>
+  useQuery({ queryKey: qk.controlSets, queryFn: ({ signal }) => api.controlSets.list({ limit: PAGE_MAX }, signal) });
 
 // ---------- runs ----------
-export function useRuns(status?: RunStatus | '') {
+export function useRuns(offset = 0) {
   return useQuery({
-    queryKey: qk.runs(status || undefined),
-    queryFn: async ({ signal }) => {
-      const page = asList<SimulationRun>(await http.get<unknown>(E.runs.list, undefined, signal));
-      const items = page.items.map(normalizeRun).filter((run) => !status || run.status === status);
-      return { ...page, items, total: status ? items.length : page.total };
-    },
-    // Обновлять список, пока есть активные запуски
-    refetchInterval: (q) => (q.state.data?.items.some((r) => isRunActive(r.status)) ? config.runPollIntervalMs * 2 : false),
+    queryKey: qk.runs(offset),
+    queryFn: ({ signal }) => api.runs.list({ limit: PAGE_MAX, offset }, signal),
+    refetchInterval: (q) => (q.state.data?.items.some((r: RunRead) => isRunActive(r.status)) ? config.runPollIntervalMs * 2 : false),
   });
 }
 
 export function useRun(id: string) {
   return useQuery({
     queryKey: qk.run(id),
-    queryFn: ({ signal }) => http.get<SimulationRun>(E.runs.one(id), undefined, signal).then(normalizeRun),
+    queryFn: ({ signal }) => api.runs.get(id, signal),
+    enabled: !!id,
     refetchInterval: (q) => (isRunActive(q.state.data?.status) ? config.runPollIntervalMs : false),
   });
 }
@@ -220,33 +183,26 @@ export function useRun(id: string) {
 export function useRunResult(id: string | null | undefined, enabled = true) {
   return useQuery({
     queryKey: qk.result(id ?? ''),
-    queryFn: ({ signal }) => http.get<unknown>(E.runs.result(id!), undefined, signal),
+    queryFn: ({ signal }) => api.runs.result(id!, signal),
     enabled: !!id && enabled,
-    staleTime: Infinity, // результат завершённого запуска неизменен
+    staleTime: 60_000,
   });
 }
 
-export interface CreateRunInput {
-  model_id: string;
-  scenario_id: string;
-  parameter_set_id: string;
-  control_set_id: string | null;
-  mode: RunMode;
-  master_seed?: number;
-  iterations?: number;
+export function useCascadeTrace(id: string, enabled: boolean) {
+  return useQuery({
+    queryKey: qk.cascade(id),
+    queryFn: ({ signal }) => api.runs.cascadeTrace(id, signal),
+    enabled,
+    staleTime: Infinity,
+    retry: 0,
+  });
 }
 
 export function useCreateRun() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ body, idempotencyKey }: { body: CreateRunInput; idempotencyKey: string }) =>
-      http.post<{ run_id: string; status: RunStatus }>(E.runs.list, {
-        scenario_version_id: body.scenario_id,
-        parameter_set_version_id: body.parameter_set_id,
-        control_set_id: body.control_set_id,
-        master_seed: body.master_seed ?? 0,
-        iterations: body.mode === 'monte_carlo' ? body.iterations : undefined,
-      }, { idempotencyKey }).then((accepted) => ({ id: accepted.run_id, status: accepted.status } as SimulationRun)),
+    mutationFn: ({ body, idempotencyKey }: { body: RunCreate; idempotencyKey: string }) => api.runs.create(body, idempotencyKey),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['runs'] }),
   });
 }
@@ -254,7 +210,7 @@ export function useCreateRun() {
 export function useCancelRun(id: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: () => http.post<SimulationRun>(E.runs.cancel(id)),
+    mutationFn: () => api.runs.cancel(id),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: qk.run(id) });
       qc.invalidateQueries({ queryKey: ['runs'] });
@@ -262,73 +218,56 @@ export function useCancelRun(id: string) {
   });
 }
 
+export function useApproveRun(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: PublicationDecision) => api.runs.approve(id, body),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['run', id] }),
+  });
+}
+
+export function useExportRun(id: string) {
+  return useMutation({ mutationFn: (format: ExportFormat) => api.runs.export(id, format) });
+}
+
+// ---------- comparison ----------
+export function useComparison(baselineId: string, treatedId: string) {
+  return useQuery({
+    queryKey: qk.comparison(baselineId, treatedId),
+    queryFn: () => api.comparisons.create({ baseline_run_id: baselineId, treated_run_id: treatedId }),
+    enabled: !!baselineId && !!treatedId && baselineId !== treatedId,
+    retry: 0,
+    staleTime: 60_000,
+  });
+}
+
+export function useExportComparison(body: ComparisonCreate) {
+  return useMutation({ mutationFn: (format: ExportFormat) => api.comparisons.export(body, format) });
+}
+
 // ---------- ML ----------
-export function useMlCapabilities() {
-  return useQuery({
-    queryKey: qk.mlCaps,
-    queryFn: ({ signal }) => http.get<MlCapabilities>(E.ml.capabilities, undefined, signal),
-    staleTime: 5 * 60_000,
-  });
-}
+export const useMlCapabilities = () =>
+  useQuery({ queryKey: qk.mlCaps, queryFn: ({ signal }) => api.ml.capabilities(signal), staleTime: 5 * 60_000 });
 
-export function useMlDatasets() {
-  return useQuery({
-    queryKey: qk.mlDatasets,
-    queryFn: ({ signal }) => http.get<unknown>(E.ml.datasets, undefined, signal).then((b) => asList<MlDataset>(b)),
-  });
-}
+export const useMlDatasets = () => useQuery({ queryKey: qk.mlDatasets, queryFn: ({ signal }) => api.ml.datasets(PAGE_MAX, signal) });
 
-export function useMlModels() {
-  return useQuery({
-    queryKey: qk.mlModels,
-    queryFn: ({ signal }) => http.get<unknown>(E.ml.models, undefined, signal).then((b) => asList<MlModel>(b)),
-    refetchInterval: (q) => (q.state.data?.items.some((m) => m.status === 'training') ? config.runPollIntervalMs * 2 : false),
-  });
-}
-
-export interface CreateDatasetInput {
-  name: string;
-  max_runs?: number;
-}
+export const useMlModels = () => useQuery({ queryKey: qk.mlModels, queryFn: ({ signal }) => api.ml.models(PAGE_MAX, signal) });
 
 export function useCreateDataset() {
   const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: CreateDatasetInput) =>
-      http.post<MlDataset>(E.ml.datasets, body, { idempotencyKey: newIdempotencyKey() }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: qk.mlDatasets }),
-  });
-}
-
-export interface TrainInput {
-  dataset_id: string;
-  algorithm: string;
-  name?: string;
+  return useMutation({ mutationFn: (body: DatasetCreate) => api.ml.createDataset(body), onSuccess: () => qc.invalidateQueries({ queryKey: qk.mlDatasets }) });
 }
 
 export function useTrainModel() {
   const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: TrainInput) => http.post<MlModel>(E.ml.train, {
-      dataset_id: body.dataset_id,
-      name: body.name || 'Local Risk Model',
-      alpha: 1.0,
-    }, { idempotencyKey: newIdempotencyKey() }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: qk.mlModels }),
-  });
+  return useMutation({ mutationFn: (body: TrainCreate) => api.ml.train(body), onSuccess: () => qc.invalidateQueries({ queryKey: qk.mlModels }) });
 }
 
 export function usePublishMlModel() {
   const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) => http.post<MlModel>(E.ml.publish(id)),
-    onSuccess: () => qc.invalidateQueries({ queryKey: qk.mlModels }),
-  });
+  return useMutation({ mutationFn: (id: string) => api.ml.publish(id), onSuccess: () => qc.invalidateQueries({ queryKey: qk.mlModels }) });
 }
 
 export function usePredict() {
-  return useMutation({
-    mutationFn: ({ modelId, runId }: { modelId: string; runId: string }) =>
-      http.post<MlPrediction>(E.ml.predictions(modelId), { run_id: runId }),
-  });
+  return useMutation({ mutationFn: ({ modelId, runId }: { modelId: string; runId: string }) => api.ml.predict(modelId, { run_id: runId }) });
 }

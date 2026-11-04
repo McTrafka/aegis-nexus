@@ -1,7 +1,7 @@
 // Клиентский RBAC. Используется только для скрытия/отключения элементов UI —
 // окончательная проверка всегда на сервере.
 
-import type { CurrentUser, RoleName } from '../api/types';
+import type { RoleName, UserSummary } from '../api/types';
 
 export type Permission =
   | 'model.create'
@@ -21,10 +21,11 @@ export type Permission =
   | 'ml.dataset.create'
   | 'ml.train'
   | 'ml.publish'
-  | 'ml.predict';
+  | 'ml.predict'
+  | 'result.approve';
 
-// ASSUMED: матрица выведена из ролей в ТЗ. Если /auth/me возвращает `permissions`
-// с теми же именами, они дополняют матрицу.
+// Матрица выведена из ролей ТЗ (п. 4). В OpenAPI v11.1 права по операциям не описаны —
+// UserSummary содержит только roles. Сервер остаётся окончательной точкой проверки (403).
 const MATRIX: Record<RoleName, Permission[] | '*'> = {
   Admin: '*',
   Modeler: [
@@ -39,24 +40,14 @@ const MATRIX: Record<RoleName, Permission[] | '*'> = {
 
 const ROLE_ORDER: RoleName[] = ['Admin', 'Modeler', 'Analyst', 'Viewer'];
 
-export function userRoles(user: CurrentUser | null | undefined): RoleName[] {
+export function userRoles(user: UserSummary | null | undefined): RoleName[] {
   if (!user) return [];
-  const raw = [...(Array.isArray(user.roles) ? user.roles : []), ...(typeof user.role === 'string' ? [user.role] : [])];
-  const out = new Set<RoleName>();
-  for (const r of raw) {
-    const name = String(r).replace(/^role[_:]/i, '').toLowerCase();
-    const match = ROLE_ORDER.find((x) => x.toLowerCase() === name);
-    if (match) out.add(match);
-  }
-  return ROLE_ORDER.filter((r) => out.has(r));
+  const set = new Set<string>(user.roles);
+  return ROLE_ORDER.filter((r) => set.has(r));
 }
 
-export function can(user: CurrentUser | null | undefined, perm: Permission): boolean {
+export function can(user: UserSummary | null | undefined, perm: Permission): boolean {
   if (!user) return false;
-  // Явные разрешения от сервера (если он их отдаёт) расширяют матрицу ролей.
-  if (Array.isArray(user.permissions) && (user.permissions.includes(perm) || user.permissions.includes('*'))) {
-    return true;
-  }
   return userRoles(user).some((role) => {
     const p = MATRIX[role];
     return p === '*' || p.includes(perm);

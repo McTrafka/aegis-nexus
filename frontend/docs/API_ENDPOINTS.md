@@ -1,0 +1,82 @@
+# API endpoints, используемые frontend
+
+**Контракт:** AEGIS NEXUS API `0.11.1-working` (OpenAPI 3.1.0), файл `contract/openapi-v11.1.json`
+**SHA-256 контракта:** `2b37d933c53ac1a70e4a32908015c9595323fb0319506144bf95221c761ab067`
+**Используется операций:** 42 из 61
+
+Все пути — с префиксом `/api/v1` на том же origin. Запросы выполняются с `credentials: "same-origin"`;
+для всех изменяющих запросов (кроме входа) передаётся `X-CSRF-Token` = значение cookie `aegis_csrf`.
+Каждая строка таблицы покрыта contract-тестом (`src/api/contract.test.ts`): точный метод, URL,
+payload и заголовки, плюс автоматическая проверка тела и query по схеме OpenAPI (required,
+extra=forbid, типы, enum, границы). Тест падает, если операция есть в списке, но не проверена.
+
+| # | Метод | Путь | Назначение во frontend | Заголовки | Тело запроса |
+|---|---|---|---|---|---|
+| 1 | POST | `/api/v1/auth/login` | Вход | — | `LoginRequest` |
+| 2 | GET | `/api/v1/auth/me` | Текущий пользователь и роли | — | — |
+| 3 | POST | `/api/v1/auth/logout` | Выход | —, X-CSRF-Token | — |
+| 4 | GET | `/api/v1/health/ready` | Состояние API (единственный источник) | — | — |
+| 5 | GET | `/api/v1/version` | Версия backend в подвале меню | — | — |
+| 6 | GET | `/api/v1/models` | Список моделей | — | — |
+| 7 | POST | `/api/v1/models` | Создание draft (только метаданные) | —, X-CSRF-Token | `ModelCreate` |
+| 8 | GET | `/api/v1/models/{model_id}` | Модель + ETag | — | — |
+| 9 | PATCH | `/api/v1/models/{model_id}` | Изменение метаданных draft | If-Match, X-CSRF-Token | `ModelUpdate` |
+| 10 | POST | `/api/v1/models/{model_id}/validate` | Валидация | —, X-CSRF-Token | — |
+| 11 | POST | `/api/v1/models/{model_id}/submit` | Submit | If-Match, X-CSRF-Token | — |
+| 12 | POST | `/api/v1/models/{model_id}/publish` | Publish | If-Match, X-CSRF-Token | — |
+| 13 | POST | `/api/v1/models/{model_id}/archive` | Archive | If-Match, X-CSRF-Token | — |
+| 14 | POST | `/api/v1/models/{model_id}/versions` | Следующая версия | If-Match, X-CSRF-Token | `ModelVersionCreate` |
+| 15 | GET | `/api/v1/models/{model_id}/components` | Компоненты модели | — | — |
+| 16 | POST | `/api/v1/models/{model_id}/components` | Добавление компонента | If-Match, X-CSRF-Token | `ComponentCreate` |
+| 17 | PATCH | `/api/v1/models/{model_id}/components/{component_id}` | Изменение компонента | If-Match, X-CSRF-Token | `ComponentUpdate` |
+| 18 | DELETE | `/api/v1/models/{model_id}/components/{component_id}` | Удаление компонента | If-Match, X-CSRF-Token | — |
+| 19 | GET | `/api/v1/models/{model_id}/dependencies` | Зависимости модели | — | — |
+| 20 | POST | `/api/v1/models/{model_id}/dependencies` | Добавление зависимости | If-Match, X-CSRF-Token | `DependencyCreate` |
+| 21 | PATCH | `/api/v1/models/{model_id}/dependencies/{dependency_id}` | Изменение зависимости | If-Match, X-CSRF-Token | `DependencyUpdate` |
+| 22 | DELETE | `/api/v1/models/{model_id}/dependencies/{dependency_id}` | Удаление зависимости | If-Match, X-CSRF-Token | — |
+| 23 | GET | `/api/v1/scenarios` | Версии сценариев | — | — |
+| 24 | GET | `/api/v1/parameter-sets` | Parameter sets | — | — |
+| 25 | GET | `/api/v1/control-sets` | Control Sets | — | — |
+| 26 | GET | `/api/v1/simulation-runs` | Список запусков | — | — |
+| 27 | POST | `/api/v1/simulation-runs` | Создание запуска | Idempotency-Key, X-CSRF-Token | `RunCreate` |
+| 28 | GET | `/api/v1/simulation-runs/{run_id}` | Статус и прогресс запуска | — | — |
+| 29 | POST | `/api/v1/simulation-runs/{run_id}/cancel` | Отмена запуска | —, X-CSRF-Token | — |
+| 30 | GET | `/api/v1/simulation-runs/{run_id}/result` | Результат | — | — |
+| 31 | GET | `/api/v1/simulation-runs/{run_id}/cascade-trace` | Каскад событий | — | — |
+| 32 | GET | `/api/v1/simulation-runs/{run_id}/export` | Экспорт JSON/CSV | — | — |
+| 33 | POST | `/api/v1/simulation-runs/{run_id}/publication/approve` | Утверждение публикации результата | —, X-CSRF-Token | `PublicationDecision` |
+| 34 | POST | `/api/v1/simulation-comparisons` | Сравнение Baseline/Treated | —, X-CSRF-Token | `ComparisonCreate` |
+| 35 | POST | `/api/v1/simulation-comparisons/export` | Экспорт сравнения JSON/CSV | —, X-CSRF-Token | `ComparisonCreate` |
+| 36 | GET | `/api/v1/ml-capabilities` | ML capabilities | — | — |
+| 37 | GET | `/api/v1/ml/datasets` | ML-датасеты | — | — |
+| 38 | POST | `/api/v1/ml/datasets` | Создание датасета | —, X-CSRF-Token | `DatasetCreate` |
+| 39 | GET | `/api/v1/ml/models` | ML-модели | — | — |
+| 40 | POST | `/api/v1/ml/models/train` | Локальное обучение | —, X-CSRF-Token | `TrainCreate` |
+| 41 | POST | `/api/v1/ml/models/{model_id}/publish` | Публикация ML-модели | —, X-CSRF-Token | — |
+| 42 | POST | `/api/v1/ml/models/{model_id}/predictions` | Inference | —, X-CSRF-Token | `PredictionCreate` |
+
+## Операции контракта, которые frontend пока не использует
+
+Это POST-операции для редакторов и импорта (следующий спринт) и служебные эндпоинты.
+
+| Метод | Путь |
+|---|---|
+| GET | `/api/v1/models/{model_id}/components/{component_id}` |
+| GET | `/api/v1/models/{model_id}/dependencies/{dependency_id}` |
+| POST | `/api/v1/imports` |
+| POST | `/api/v1/imports/{import_id}/validate` |
+| GET | `/api/v1/imports/{import_id}/preview` |
+| POST | `/api/v1/imports/{import_id}/commit` |
+| GET | `/api/v1/health/live` |
+| GET | `/api/v1/api-contract` |
+| GET | `/api/v1/simulation-capabilities` |
+| POST | `/api/v1/scenarios` |
+| POST | `/api/v1/scenarios/{scenario_id}/versions/{version_id}/publish` |
+| POST | `/api/v1/parameter-sets` |
+| POST | `/api/v1/parameter-sets/{parameter_id}/publish` |
+| POST | `/api/v1/protective-controls` |
+| GET | `/api/v1/protective-controls/{control_id}` |
+| POST | `/api/v1/protective-controls/{control_id}/publish` |
+| POST | `/api/v1/control-sets` |
+| GET | `/api/v1/control-sets/{control_set_id}` |
+| POST | `/api/v1/control-sets/{control_set_id}/publish` |

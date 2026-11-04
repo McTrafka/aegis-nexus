@@ -1,0 +1,298 @@
+// Contract-тесты: каждый запрос клиента проверяется на точный метод, URL, payload и
+// заголовки, а также автоматически валидируется против contract/openapi-v11.1.json.
+
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import specJson from '../../contract/openapi-v11.1.json';
+import generatedTypes from './schema.d.ts?raw';
+import { openapiToTs } from '../../scripts/openapi-to-ts.mjs';
+import { api, pickFields, USED_OPERATIONS } from './client';
+import { findOperation, validateRequest, type OpenApiDoc, type RecordedRequest } from './openapiValidator';
+import type { RunCreate } from './types';
+
+const spec = specJson as unknown as OpenApiDoc;
+
+const M = '11111111-1111-4111-8111-111111111111'; // model
+const C = '22222222-2222-4222-8222-222222222222'; // component
+const C2 = '22222222-2222-4222-8222-222222222223';
+const D = '33333333-3333-4333-8333-333333333333'; // dependency
+const R = '44444444-4444-4444-8444-444444444444'; // run
+const R2 = '44444444-4444-4444-8444-444444444445';
+const SV = '55555555-5555-4555-8555-555555555555'; // scenario version
+const PV = '66666666-6666-4666-8666-666666666666'; // parameter set version
+const CS = '77777777-7777-4777-8777-777777777777'; // control set
+const DS = '88888888-8888-4888-8888-888888888888'; // dataset
+const ML = '99999999-9999-4999-8999-999999999999'; // ml model
+
+let recorded: RecordedRequest[] = [];
+const exercised = new Set<string>();
+
+beforeEach(() => {
+  recorded = [];
+  (globalThis as { document?: unknown }).document = { cookie: 'aegis_csrf=csrf-1' };
+  (globalThis as { fetch: unknown }).fetch = vi.fn(async (url: string, init: RequestInit) => {
+    const headers = new Headers(init.headers);
+    const body = typeof init.body === 'string' ? JSON.parse(init.body) : undefined;
+    recorded.push({ method: init.method ?? 'GET', url, headers, body });
+    if (init.method === 'DELETE' || url.endsWith('/auth/login') || url.endsWith('/auth/logout')) return new Response(null, { status: 204 });
+    if (url.includes('/export')) return new Response('a,b\r\n', { status: 200, headers: { 'Content-Type': 'text/csv', 'Content-Disposition': 'attachment; filename="x.csv"' } });
+    return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json', ETag: '"e2"' } });
+  });
+});
+
+/** Выполнить вызов и вернуть единственный записанный запрос, проверенный по OpenAPI. */
+async function call(fn: () => Promise<unknown>): Promise<RecordedRequest & { template: string }> {
+  await fn();
+  expect(recorded.length).toBe(1);
+  const req = recorded[0];
+  const { match, errors } = validateRequest(spec, req);
+  expect(errors).toEqual([]);
+  exercised.add(`${match!.method} ${match!.template}`);
+  if (req.method !== 'GET') expect(req.headers.get('X-CSRF-Token')).toBe('csrf-1');
+  return { ...req, template: match!.template };
+}
+
+describe('сгенерированные типы актуальны', () => {
+  it('src/api/schema.d.ts совпадает с выводом генератора', () => {
+    expect(generatedTypes).toBe(openapiToTs(spec));
+  });
+  it('версия контракта', () => {
+    expect(spec.info.version).toBe('0.11.1-working');
+  });
+});
+
+describe('auth / system', () => {
+  it('login: только username и password', async () => {
+    const r = await call(() => api.auth.login({ username: 'u', password: 'p' }));
+    expect([r.method, r.url]).toEqual(['POST', '/api/v1/auth/login']);
+    expect(r.body).toEqual({ username: 'u', password: 'p' });
+  });
+  it('me / logout', async () => {
+    expect((await call(() => api.auth.me())).url).toBe('/api/v1/auth/me');
+    recorded = [];
+    const r = await call(() => api.auth.logout());
+    expect([r.method, r.url, r.body]).toEqual(['POST', '/api/v1/auth/logout', undefined]);
+  });
+  it('health: только /api/v1/health/ready', async () => {
+    const r = await call(() => api.system.ready());
+    expect([r.method, r.url]).toEqual(['GET', '/api/v1/health/ready']);
+  });
+  it('version', async () => {
+    expect((await call(() => api.system.version())).url).toBe('/api/v1/version');
+  });
+});
+
+describe('infrastructure models', () => {
+  it('list: /api/v1/models с limit/offset', async () => {
+    const r = await call(() => api.models.list({ limit: 200, offset: 0 }));
+    expect(r.url).toBe('/api/v1/models?limit=200&offset=0');
+  });
+  it('get', async () => {
+    expect((await call(() => api.models.get(M))).url).toBe(`/api/v1/models/${M}`);
+  });
+  it('create: только метаданные, без components/dependencies', async () => {
+    const extra = { name: 'Core', description: 'd', components: [], dependencies: [] } as unknown as { name: string; description: string };
+    const r = await call(() => api.models.create(extra));
+    expect([r.method, r.url]).toEqual(['POST', '/api/v1/models']);
+    expect(r.body).toEqual({ name: 'Core', description: 'd' });
+  });
+  it('update: PATCH + If-Match', async () => {
+    const r = await call(() => api.models.update(M, { name: 'N' }, '"e1"'));
+    expect([r.method, r.url, r.body]).toEqual(['PATCH', `/api/v1/models/${M}`, { name: 'N' }]);
+    expect(r.headers.get('If-Match')).toBe('"e1"');
+  });
+  it('validate без If-Match и без тела', async () => {
+    const r = await call(() => api.models.validate(M));
+    expect([r.method, r.url, r.body]).toEqual(['POST', `/api/v1/models/${M}/validate`, undefined]);
+  });
+  it.each([
+    ['submit', (id: string, e: string) => api.models.submit(id, e)],
+    ['publish', (id: string, e: string) => api.models.publish(id, e)],
+    ['archive', (id: string, e: string) => api.models.archive(id, e)],
+  ] as const)('%s: POST + If-Match без тела', async (name, fn) => {
+    const r = await call(() => fn(M, 'e1'));
+    expect([r.method, r.url, r.body]).toEqual(['POST', `/api/v1/models/${M}/${name}`, undefined]);
+    expect(r.headers.get('If-Match')).toBe('"e1"');
+  });
+  it('versions: тело ModelVersionCreate (обязательно, может быть пустым)', async () => {
+    const r = await call(() => api.models.createVersion(M, {}, 'e1'));
+    expect([r.method, r.url, r.body]).toEqual(['POST', `/api/v1/models/${M}/versions`, {}]);
+    expect(r.headers.get('If-Match')).toBe('"e1"');
+  });
+});
+
+describe('components / dependencies', () => {
+  it('list components / dependencies', async () => {
+    expect((await call(() => api.components.list(M, { limit: 200 }))).url).toBe(`/api/v1/models/${M}/components?limit=200`);
+    recorded = [];
+    expect((await call(() => api.dependencies.list(M, { limit: 200 }))).url).toBe(`/api/v1/models/${M}/dependencies?limit=200`);
+  });
+  it('create component', async () => {
+    const r = await call(() =>
+      api.components.create(M, { external_key: 'core-db', name: 'Core DB', component_type: 'database', criticality: 'critical', capacity: 100 }, 'e1'),
+    );
+    expect([r.method, r.url]).toEqual(['POST', `/api/v1/models/${M}/components`]);
+    expect(r.body).toEqual({ external_key: 'core-db', name: 'Core DB', component_type: 'database', criticality: 'critical', capacity: 100 });
+    expect(r.headers.get('If-Match')).toBe('"e1"');
+  });
+  it('update / delete component', async () => {
+    const r = await call(() => api.components.update(M, C, { criticality: 'high' }, 'e1'));
+    expect([r.method, r.url, r.body]).toEqual(['PATCH', `/api/v1/models/${M}/components/${C}`, { criticality: 'high' }]);
+    recorded = [];
+    const d = await call(() => api.components.remove(M, C, 'e1'));
+    expect([d.method, d.url, d.headers.get('If-Match')]).toEqual(['DELETE', `/api/v1/models/${M}/components/${C}`, '"e1"']);
+  });
+  it('create dependency', async () => {
+    const r = await call(() =>
+      api.dependencies.create(M, { provider_id: C, dependent_id: C2, dependency_type: 'hard', weight: 0.8, propagation_probability: 0.5, delay_steps: 1 }, 'e1'),
+    );
+    expect(r.body).toEqual({ provider_id: C, dependent_id: C2, dependency_type: 'hard', weight: 0.8, propagation_probability: 0.5, delay_steps: 1 });
+  });
+  it('update / delete dependency', async () => {
+    const r = await call(() => api.dependencies.update(M, D, { weight: 0.3 }, 'e1'));
+    expect([r.method, r.url, r.body]).toEqual(['PATCH', `/api/v1/models/${M}/dependencies/${D}`, { weight: 0.3 }]);
+    recorded = [];
+    const d = await call(() => api.dependencies.remove(M, D, 'e1'));
+    expect([d.method, d.url]).toEqual(['DELETE', `/api/v1/models/${M}/dependencies/${D}`]);
+  });
+});
+
+describe('scenarios / parameter sets / control sets', () => {
+  it('GET-коллекции', async () => {
+    expect((await call(() => api.scenarios.list({ limit: 200 }))).url).toBe('/api/v1/scenarios?limit=200');
+    recorded = [];
+    expect((await call(() => api.parameterSets.list({ limit: 200 }))).url).toBe('/api/v1/parameter-sets?limit=200');
+    recorded = [];
+    expect((await call(() => api.controlSets.list({ limit: 200 }))).url).toBe('/api/v1/control-sets?limit=200');
+  });
+});
+
+describe('simulation runs', () => {
+  it('create treated: точный payload + Idempotency-Key', async () => {
+    const r = await call(() =>
+      api.runs.create({ scenario_version_id: SV, parameter_set_version_id: PV, control_set_id: CS, master_seed: 9090, iterations: 200, include_trace: true }, 'idem-1'),
+    );
+    expect([r.method, r.url]).toEqual(['POST', '/api/v1/simulation-runs']);
+    expect(r.body).toEqual({ scenario_version_id: SV, parameter_set_version_id: PV, control_set_id: CS, master_seed: 9090, iterations: 200, include_trace: true });
+    expect(r.headers.get('Idempotency-Key')).toBe('idem-1');
+  });
+  it('create baseline: без control_set_id и без лишних полей', async () => {
+    const input = { scenario_version_id: SV, parameter_set_version_id: PV, master_seed: 1, mode: 'monte_carlo', model_id: M } as unknown as RunCreate;
+    const r = await call(() => api.runs.create(input, 'idem-2'));
+    expect(r.body).toEqual({ scenario_version_id: SV, parameter_set_version_id: PV, master_seed: 1 });
+  });
+  it('iterations > 5000 отклоняется контрактом', () => {
+    const { errors } = validateRequest(spec, {
+      method: 'POST',
+      url: '/api/v1/simulation-runs',
+      headers: new Headers({ 'Idempotency-Key': 'k' }),
+      body: { scenario_version_id: SV, parameter_set_version_id: PV, master_seed: 1, iterations: 5001 },
+    });
+    expect(errors.some((e) => e.includes('maximum 5000'))).toBe(true);
+  });
+  it('list / get / cancel / result / cascade-trace', async () => {
+    expect((await call(() => api.runs.list({ limit: 200, offset: 0 }))).url).toBe('/api/v1/simulation-runs?limit=200&offset=0');
+    recorded = [];
+    expect((await call(() => api.runs.get(R))).url).toBe(`/api/v1/simulation-runs/${R}`);
+    recorded = [];
+    const c = await call(() => api.runs.cancel(R));
+    expect([c.method, c.url, c.body]).toEqual(['POST', `/api/v1/simulation-runs/${R}/cancel`, undefined]);
+    recorded = [];
+    expect((await call(() => api.runs.result(R))).url).toBe(`/api/v1/simulation-runs/${R}/result`);
+    recorded = [];
+    expect((await call(() => api.runs.cascadeTrace(R))).url).toBe(`/api/v1/simulation-runs/${R}/cascade-trace`);
+  });
+  it('export json/csv через backend', async () => {
+    const f = await (async () => {
+      const res = await api.runs.export(R, 'csv');
+      return res;
+    })();
+    expect(f.filename).toBe('x.csv');
+    const { errors, match } = validateRequest(spec, recorded[0]);
+    expect(errors).toEqual([]);
+    exercised.add(`${match!.method} ${match!.template}`);
+    expect(recorded[0].url).toBe(`/api/v1/simulation-runs/${R}/export?format=csv`);
+  });
+  it('publication approve', async () => {
+    const r = await call(() => api.runs.approve(R, { decision_note: 'ok' }));
+    expect([r.method, r.url, r.body]).toEqual(['POST', `/api/v1/simulation-runs/${R}/publication/approve`, { decision_note: 'ok' }]);
+  });
+});
+
+describe('comparisons', () => {
+  it('create', async () => {
+    const r = await call(() => api.comparisons.create({ baseline_run_id: R, treated_run_id: R2 }));
+    expect([r.method, r.url, r.body]).toEqual(['POST', '/api/v1/simulation-comparisons', { baseline_run_id: R, treated_run_id: R2 }]);
+  });
+  it('export', async () => {
+    await api.comparisons.export({ baseline_run_id: R, treated_run_id: R2 }, 'json');
+    const { errors, match } = validateRequest(spec, recorded[0]);
+    expect(errors).toEqual([]);
+    exercised.add(`${match!.method} ${match!.template}`);
+    expect(recorded[0].url).toBe('/api/v1/simulation-comparisons/export?format=json');
+  });
+});
+
+describe('synthetic ML', () => {
+  it('capabilities / datasets / models', async () => {
+    expect((await call(() => api.ml.capabilities())).url).toBe('/api/v1/ml-capabilities');
+    recorded = [];
+    expect((await call(() => api.ml.datasets(200))).url).toBe('/api/v1/ml/datasets?limit=200');
+    recorded = [];
+    expect((await call(() => api.ml.models(200))).url).toBe('/api/v1/ml/models?limit=200');
+  });
+  it('dataset: только name и max_runs', async () => {
+    const extra = { name: 'Synthetic Dataset', max_runs: 100, simulation_run_ids: [R], feature_schema_version: 'x' } as unknown as { name: string; max_runs: number };
+    const r = await call(() => api.ml.createDataset(extra));
+    expect([r.method, r.url, r.body]).toEqual(['POST', '/api/v1/ml/datasets', { name: 'Synthetic Dataset', max_runs: 100 }]);
+  });
+  it('train: dataset_id, name, alpha', async () => {
+    const extra = { dataset_id: DS, name: 'Local Risk Model', alpha: 1.0, algorithm: 'ridge' } as unknown as { dataset_id: string; name: string; alpha: number };
+    const r = await call(() => api.ml.train(extra));
+    expect([r.method, r.url, r.body]).toEqual(['POST', '/api/v1/ml/models/train', { dataset_id: DS, name: 'Local Risk Model', alpha: 1 }]);
+  });
+  it('publish', async () => {
+    const r = await call(() => api.ml.publish(ML));
+    expect([r.method, r.url, r.body]).toEqual(['POST', `/api/v1/ml/models/${ML}/publish`, undefined]);
+  });
+  it('predict: run_id', async () => {
+    const r = await call(() => api.ml.predict(ML, { run_id: R }));
+    expect([r.method, r.url, r.body]).toEqual(['POST', `/api/v1/ml/models/${ML}/predictions`, { run_id: R }]);
+  });
+});
+
+describe('pickFields', () => {
+  it('отбрасывает неизвестные поля и undefined', () => {
+    const src = { a: 1, b: undefined, c: 3 } as { a: number; b?: number; c: number };
+    expect(pickFields(src, ['a', 'b'])).toEqual({ a: 1 });
+  });
+});
+
+describe('валидатор контракта', () => {
+  it('ловит лишние поля, отсутствующие обязательные и неверные маршруты', () => {
+    const bad = validateRequest(spec, { method: 'POST', url: '/api/v1/ml/models/x/predictions', headers: new Headers(), body: { simulation_run_id: R } });
+    expect(bad.errors.some((e) => e.includes('run_id: обязательное'))).toBe(true);
+    expect(bad.errors.some((e) => e.includes('simulation_run_id: лишнее'))).toBe(true);
+    expect(validateRequest(spec, { method: 'GET', url: '/api/v1/infrastructure-models', headers: new Headers(), body: undefined }).errors[0]).toContain('нет в OpenAPI');
+    expect(validateRequest(spec, { method: 'PUT', url: `/api/v1/models/${M}`, headers: new Headers(), body: {} }).errors[0]).toContain('нет в OpenAPI');
+    expect(validateRequest(spec, { method: 'GET', url: '/api/v1/health', headers: new Headers(), body: undefined }).errors[0]).toContain('нет в OpenAPI');
+    expect(validateRequest(spec, { method: 'GET', url: '/api/v1/models?status=draft', headers: new Headers(), body: undefined }).errors[0]).toContain('не объявлен');
+  });
+});
+
+describe('перечень операций', () => {
+  it('каждая операция из USED_OPERATIONS есть в OpenAPI', () => {
+    for (const op of USED_OPERATIONS) {
+      const m = findOperation(spec, op.method, op.path.replace(/\{[^}]+\}/g, 'x'));
+      expect(m ? `${m.method} ${m.template}` : `MISSING ${op.method} ${op.path}`).toBe(`${op.method} ${op.path}`);
+    }
+  });
+});
+
+// Должен оставаться последним в файле: выполняется после всех contract-тестов выше.
+describe('покрытие', () => {
+  it('для каждой используемой операции есть contract-тест', () => {
+    const declared = USED_OPERATIONS.map((o) => `${o.method} ${o.path}`).sort();
+    expect(declared.filter((d) => !exercised.has(d))).toEqual([]);
+    expect([...exercised].filter((e) => !declared.includes(e))).toEqual([]);
+  });
+});

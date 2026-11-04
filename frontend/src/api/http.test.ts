@@ -87,7 +87,7 @@ describe('apiRequest', () => {
     );
     let err: unknown;
     try {
-      await apiRequest('/x', { method: 'PUT', json: {} });
+      await apiRequest('/x', { method: 'PATCH', json: {} });
     } catch (e) {
       err = e;
     }

@@ -243,3 +243,17 @@ export function Field({ label, error, hint, children, htmlFor }: { label: string
 export function Notice({ tone = 'info', children }: { tone?: 'info' | 'warn' | 'error' | 'ok'; children: ReactNode }) {
   return <div className={`notice notice--${tone}`} role={tone === 'error' ? 'alert' : 'status'}>{children}</div>;
 }
+
+/** Пагинация limit/offset (контракт: limit ≤ 200). */
+export function Pager({ offset, limit, total, onChange }: { offset: number; limit: number; total: number; onChange: (offset: number) => void }) {
+  if (total <= limit && offset === 0) return null;
+  const from = total === 0 ? 0 : offset + 1;
+  const to = Math.min(offset + limit, total);
+  return (
+    <nav className="pager" aria-label="Страницы">
+      <button type="button" className="btn btn--sm" disabled={offset === 0} onClick={() => onChange(Math.max(0, offset - limit))}>← Назад</button>
+      <span className="muted small">{from}–{to} из {total}</span>
+      <button type="button" className="btn btn--sm" disabled={to >= total} onClick={() => onChange(offset + limit)}>Вперёд →</button>
+    </nav>
+  );
+}

@@ -200,7 +200,7 @@ function normalizeDistribution(r: unknown): { bins: HistogramBin[]; samples: num
   return { bins: samples.length ? histogram(samples) : [], samples };
 }
 
-function normalizeCascade(r: unknown): CascadeStep[] {
+export function normalizeCascade(r: unknown): CascadeStep[] {
   const raw = pick(r, 'cascade', 'cascade_steps', 'timeline', 'steps');
   if (Array.isArray(raw)) {
     return asArray(raw).map((s, i) => ({

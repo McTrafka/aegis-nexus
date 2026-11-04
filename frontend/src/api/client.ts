@@ -1,0 +1,270 @@
+// Типизированный клиент API v11.1. Одна функция = одна операция OpenAPI.
+//
+// Правила:
+//  - тела запросов собираются только из полей схемы (pickFields) — backend работает
+//    с extra=forbid и отклоняет неизвестные поля;
+//  - If-Match передаётся во все операции, где он объявлен в контракте;
+//  - Idempotency-Key — в POST /simulation-runs;
+//  - query-параметры — только объявленные (limit/offset/format).
+
+import { endpoints as E } from './endpoints';
+import { apiRequest, type ApiResponse } from './http';
+import type {
+  ComparisonCreate,
+  ComponentCreate,
+  ComponentPage,
+  ComponentRead,
+  ComponentUpdate,
+  ControlSetPage,
+  DatasetCreate,
+  DatasetPage,
+  DatasetRead,
+  DependencyCreate,
+  DependencyPage,
+  DependencyRead,
+  DependencyUpdate,
+  LoginRequest,
+  MlModelPage,
+  MlModelRead,
+  ModelCreate,
+  ModelPage,
+  ModelRead,
+  ModelUpdate,
+  ModelValidationReport,
+  ModelVersionCreate,
+  PageQuery,
+  ParameterSetPage,
+  PredictionCreate,
+  PredictionRead,
+  PublicationDecision,
+  ReadyResponse,
+  RunAccepted,
+  RunCreate,
+  RunPage,
+  RunRead,
+  ScenarioVersionPage,
+  TrainCreate,
+  UntypedObject,
+  UserSummary,
+  VersionResponse,
+} from './types';
+
+/** Копирует только перечисленные поля схемы и отбрасывает undefined. */
+export function pickFields<T extends object>(src: T, keys: readonly (keyof T)[]): T {
+  const out = {} as T;
+  for (const k of keys) {
+    const v = src[k];
+    if (v !== undefined) out[k] = v;
+  }
+  return out;
+}
+
+const page = (q?: PageQuery) => ({ limit: q?.limit, offset: q?.offset });
+const data = <T>(p: Promise<ApiResponse<T>>) => p.then((r) => r.data);
+
+export type ExportFormat = 'json' | 'csv';
+
+export interface DownloadedFile {
+  blob: Blob;
+  filename: string | null;
+}
+
+function filenameFrom(headers: Headers): string | null {
+  const cd = headers.get('Content-Disposition');
+  if (!cd) return null;
+  const star = /filename\*=UTF-8''([^;]+)/i.exec(cd);
+  if (star) {
+    try {
+      return decodeURIComponent(star[1]);
+    } catch {
+      return star[1];
+    }
+  }
+  const plain = /filename="?([^";]+)"?/i.exec(cd);
+  return plain ? plain[1] : null;
+}
+
+const toFile = (p: Promise<ApiResponse<Blob>>): Promise<DownloadedFile> =>
+  p.then((r) => ({ blob: r.data, filename: filenameFrom(r.headers) }));
+
+export const api = {
+  auth: {
+    login: (body: LoginRequest) =>
+      apiRequest<null>(E.auth.login, { method: 'POST', json: pickFields(body, ['username', 'password']) }).then(() => undefined),
+    me: (signal?: AbortSignal) => data(apiRequest<UserSummary>(E.auth.me, { signal })),
+    logout: () => apiRequest<null>(E.auth.logout, { method: 'POST' }).then(() => undefined),
+  },
+
+  system: {
+    ready: (signal?: AbortSignal) => data(apiRequest<ReadyResponse>(E.system.ready, { signal })),
+    version: (signal?: AbortSignal) => data(apiRequest<VersionResponse>(E.system.version, { signal })),
+  },
+
+  models: {
+    list: (q?: PageQuery, signal?: AbortSignal) => data(apiRequest<ModelPage>(E.models.list, { query: page(q), signal })),
+    /** Возвращает и ETag — он нужен для PATCH / lifecycle / изменения состава. */
+    get: (id: string, signal?: AbortSignal) => apiRequest<ModelRead>(E.models.one(id), { signal }),
+    create: (body: ModelCreate) =>
+      data(apiRequest<ModelRead>(E.models.list, { method: 'POST', json: pickFields(body, ['name', 'description']) })),
+    update: (id: string, body: ModelUpdate, etag: string | null) =>
+      apiRequest<ModelRead>(E.models.one(id), { method: 'PATCH', json: pickFields(body, ['name', 'description']), ifMatch: etag }),
+    validate: (id: string) => data(apiRequest<ModelValidationReport>(E.models.validate(id), { method: 'POST' })),
+    submit: (id: string, etag: string | null) => apiRequest<ModelRead>(E.models.submit(id), { method: 'POST', ifMatch: etag }),
+    publish: (id: string, etag: string | null) => apiRequest<ModelRead>(E.models.publish(id), { method: 'POST', ifMatch: etag }),
+    archive: (id: string, etag: string | null) => apiRequest<ModelRead>(E.models.archive(id), { method: 'POST', ifMatch: etag }),
+    createVersion: (id: string, body: ModelVersionCreate, etag: string | null) =>
+      apiRequest<ModelRead>(E.models.versions(id), { method: 'POST', json: pickFields(body, ['name', 'description']), ifMatch: etag }),
+  },
+
+  components: {
+    list: (modelId: string, q?: PageQuery, signal?: AbortSignal) =>
+      data(apiRequest<ComponentPage>(E.models.components(modelId), { query: page(q), signal })),
+    create: (modelId: string, body: ComponentCreate, etag: string | null) =>
+      data(
+        apiRequest<ComponentRead>(E.models.components(modelId), {
+          method: 'POST',
+          json: pickFields(body, ['external_key', 'name', 'component_type', 'criticality', 'capacity']),
+          ifMatch: etag,
+        }),
+      ),
+    update: (modelId: string, componentId: string, body: ComponentUpdate, etag: string | null) =>
+      data(
+        apiRequest<ComponentRead>(E.models.component(modelId, componentId), {
+          method: 'PATCH',
+          json: pickFields(body, ['external_key', 'name', 'component_type', 'criticality', 'capacity']),
+          ifMatch: etag,
+        }),
+      ),
+    remove: (modelId: string, componentId: string, etag: string | null) =>
+      apiRequest<null>(E.models.component(modelId, componentId), { method: 'DELETE', ifMatch: etag }).then(() => undefined),
+  },
+
+  dependencies: {
+    list: (modelId: string, q?: PageQuery, signal?: AbortSignal) =>
+      data(apiRequest<DependencyPage>(E.models.dependencies(modelId), { query: page(q), signal })),
+    create: (modelId: string, body: DependencyCreate, etag: string | null) =>
+      data(
+        apiRequest<DependencyRead>(E.models.dependencies(modelId), {
+          method: 'POST',
+          json: pickFields(body, ['provider_id', 'dependent_id', 'dependency_type', 'weight', 'propagation_probability', 'delay_steps']),
+          ifMatch: etag,
+        }),
+      ),
+    update: (modelId: string, dependencyId: string, body: DependencyUpdate, etag: string | null) =>
+      data(
+        apiRequest<DependencyRead>(E.models.dependency(modelId, dependencyId), {
+          method: 'PATCH',
+          json: pickFields(body, ['provider_id', 'dependent_id', 'dependency_type', 'weight', 'propagation_probability', 'delay_steps']),
+          ifMatch: etag,
+        }),
+      ),
+    remove: (modelId: string, dependencyId: string, etag: string | null) =>
+      apiRequest<null>(E.models.dependency(modelId, dependencyId), { method: 'DELETE', ifMatch: etag }).then(() => undefined),
+  },
+
+  scenarios: {
+    list: (q?: PageQuery, signal?: AbortSignal) => data(apiRequest<ScenarioVersionPage>(E.scenarios.list, { query: page(q), signal })),
+  },
+  parameterSets: {
+    list: (q?: PageQuery, signal?: AbortSignal) => data(apiRequest<ParameterSetPage>(E.parameterSets.list, { query: page(q), signal })),
+  },
+  controlSets: {
+    list: (q?: PageQuery, signal?: AbortSignal) => data(apiRequest<ControlSetPage>(E.controlSets.list, { query: page(q), signal })),
+  },
+
+  runs: {
+    list: (q?: PageQuery, signal?: AbortSignal) => data(apiRequest<RunPage>(E.runs.list, { query: page(q), signal })),
+    get: (id: string, signal?: AbortSignal) => data(apiRequest<RunRead>(E.runs.one(id), { signal })),
+    create: (body: RunCreate, idempotencyKey: string) =>
+      data(
+        apiRequest<RunAccepted>(E.runs.list, {
+          method: 'POST',
+          json: pickFields(body, ['scenario_version_id', 'parameter_set_version_id', 'control_set_id', 'master_seed', 'iterations', 'include_trace']),
+          idempotencyKey,
+        }),
+      ),
+    cancel: (id: string) => data(apiRequest<RunRead>(E.runs.cancel(id), { method: 'POST' })),
+    result: (id: string, signal?: AbortSignal) => data(apiRequest<UntypedObject>(E.runs.result(id), { signal })),
+    cascadeTrace: (id: string, signal?: AbortSignal) => data(apiRequest<UntypedObject>(E.runs.cascadeTrace(id), { signal })),
+    export: (id: string, format: ExportFormat) =>
+      toFile(apiRequest<Blob>(E.runs.export(id), { query: { format }, responseType: 'blob' })),
+    approve: (id: string, body: PublicationDecision) =>
+      data(apiRequest<UntypedObject>(E.runs.approve(id), { method: 'POST', json: pickFields(body, ['decision_note']) })),
+  },
+
+  comparisons: {
+    create: (body: ComparisonCreate) =>
+      data(apiRequest<UntypedObject>(E.comparisons.create, { method: 'POST', json: pickFields(body, ['baseline_run_id', 'treated_run_id']) })),
+    export: (body: ComparisonCreate, format: ExportFormat) =>
+      toFile(
+        apiRequest<Blob>(E.comparisons.export, {
+          method: 'POST',
+          query: { format },
+          json: pickFields(body, ['baseline_run_id', 'treated_run_id']),
+          responseType: 'blob',
+        }),
+      ),
+  },
+
+  ml: {
+    capabilities: (signal?: AbortSignal) => data(apiRequest<UntypedObject>(E.ml.capabilities, { signal })),
+    datasets: (limit?: number, signal?: AbortSignal) => data(apiRequest<DatasetPage>(E.ml.datasets, { query: { limit }, signal })),
+    createDataset: (body: DatasetCreate) =>
+      data(apiRequest<DatasetRead>(E.ml.datasets, { method: 'POST', json: pickFields(body, ['name', 'max_runs']) })),
+    models: (limit?: number, signal?: AbortSignal) => data(apiRequest<MlModelPage>(E.ml.models, { query: { limit }, signal })),
+    train: (body: TrainCreate) =>
+      data(apiRequest<MlModelRead>(E.ml.train, { method: 'POST', json: pickFields(body, ['dataset_id', 'name', 'alpha']) })),
+    publish: (id: string) => data(apiRequest<MlModelRead>(E.ml.publish(id), { method: 'POST' })),
+    predict: (modelId: string, body: PredictionCreate) =>
+      data(apiRequest<PredictionRead>(E.ml.predictions(modelId), { method: 'POST', json: pickFields(body, ['run_id']) })),
+  },
+};
+
+/**
+ * Перечень используемых операций (для docs/API_ENDPOINTS.md и contract-теста).
+ * Contract-тест проверяет, что каждая операция есть в OpenAPI и реально вызывается клиентом.
+ */
+export const USED_OPERATIONS: ReadonlyArray<{ method: string; path: string; purpose: string; headers?: string[] }> = [
+  { method: 'POST', path: '/api/v1/auth/login', purpose: 'Вход' },
+  { method: 'GET', path: '/api/v1/auth/me', purpose: 'Текущий пользователь и роли' },
+  { method: 'POST', path: '/api/v1/auth/logout', purpose: 'Выход' },
+  { method: 'GET', path: '/api/v1/health/ready', purpose: 'Состояние API (единственный источник)' },
+  { method: 'GET', path: '/api/v1/version', purpose: 'Версия backend в подвале меню' },
+  { method: 'GET', path: '/api/v1/models', purpose: 'Список моделей' },
+  { method: 'POST', path: '/api/v1/models', purpose: 'Создание draft (только метаданные)' },
+  { method: 'GET', path: '/api/v1/models/{model_id}', purpose: 'Модель + ETag' },
+  { method: 'PATCH', path: '/api/v1/models/{model_id}', purpose: 'Изменение метаданных draft', headers: ['If-Match'] },
+  { method: 'POST', path: '/api/v1/models/{model_id}/validate', purpose: 'Валидация' },
+  { method: 'POST', path: '/api/v1/models/{model_id}/submit', purpose: 'Submit', headers: ['If-Match'] },
+  { method: 'POST', path: '/api/v1/models/{model_id}/publish', purpose: 'Publish', headers: ['If-Match'] },
+  { method: 'POST', path: '/api/v1/models/{model_id}/archive', purpose: 'Archive', headers: ['If-Match'] },
+  { method: 'POST', path: '/api/v1/models/{model_id}/versions', purpose: 'Следующая версия', headers: ['If-Match'] },
+  { method: 'GET', path: '/api/v1/models/{model_id}/components', purpose: 'Компоненты модели' },
+  { method: 'POST', path: '/api/v1/models/{model_id}/components', purpose: 'Добавление компонента', headers: ['If-Match'] },
+  { method: 'PATCH', path: '/api/v1/models/{model_id}/components/{component_id}', purpose: 'Изменение компонента', headers: ['If-Match'] },
+  { method: 'DELETE', path: '/api/v1/models/{model_id}/components/{component_id}', purpose: 'Удаление компонента', headers: ['If-Match'] },
+  { method: 'GET', path: '/api/v1/models/{model_id}/dependencies', purpose: 'Зависимости модели' },
+  { method: 'POST', path: '/api/v1/models/{model_id}/dependencies', purpose: 'Добавление зависимости', headers: ['If-Match'] },
+  { method: 'PATCH', path: '/api/v1/models/{model_id}/dependencies/{dependency_id}', purpose: 'Изменение зависимости', headers: ['If-Match'] },
+  { method: 'DELETE', path: '/api/v1/models/{model_id}/dependencies/{dependency_id}', purpose: 'Удаление зависимости', headers: ['If-Match'] },
+  { method: 'GET', path: '/api/v1/scenarios', purpose: 'Версии сценариев' },
+  { method: 'GET', path: '/api/v1/parameter-sets', purpose: 'Parameter sets' },
+  { method: 'GET', path: '/api/v1/control-sets', purpose: 'Control Sets' },
+  { method: 'GET', path: '/api/v1/simulation-runs', purpose: 'Список запусков' },
+  { method: 'POST', path: '/api/v1/simulation-runs', purpose: 'Создание запуска', headers: ['Idempotency-Key'] },
+  { method: 'GET', path: '/api/v1/simulation-runs/{run_id}', purpose: 'Статус и прогресс запуска' },
+  { method: 'POST', path: '/api/v1/simulation-runs/{run_id}/cancel', purpose: 'Отмена запуска' },
+  { method: 'GET', path: '/api/v1/simulation-runs/{run_id}/result', purpose: 'Результат' },
+  { method: 'GET', path: '/api/v1/simulation-runs/{run_id}/cascade-trace', purpose: 'Каскад событий' },
+  { method: 'GET', path: '/api/v1/simulation-runs/{run_id}/export', purpose: 'Экспорт JSON/CSV' },
+  { method: 'POST', path: '/api/v1/simulation-runs/{run_id}/publication/approve', purpose: 'Утверждение публикации результата' },
+  { method: 'POST', path: '/api/v1/simulation-comparisons', purpose: 'Сравнение Baseline/Treated' },
+  { method: 'POST', path: '/api/v1/simulation-comparisons/export', purpose: 'Экспорт сравнения JSON/CSV' },
+  { method: 'GET', path: '/api/v1/ml-capabilities', purpose: 'ML capabilities' },
+  { method: 'GET', path: '/api/v1/ml/datasets', purpose: 'ML-датасеты' },
+  { method: 'POST', path: '/api/v1/ml/datasets', purpose: 'Создание датасета' },
+  { method: 'GET', path: '/api/v1/ml/models', purpose: 'ML-модели' },
+  { method: 'POST', path: '/api/v1/ml/models/train', purpose: 'Локальное обучение' },
+  { method: 'POST', path: '/api/v1/ml/models/{model_id}/publish', purpose: 'Публикация ML-модели' },
+  { method: 'POST', path: '/api/v1/ml/models/{model_id}/predictions', purpose: 'Inference' },
+];

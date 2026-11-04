@@ -1,7 +1,7 @@
 {
   "name": "aegis-nexus-frontend",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "engines": {
     "node": ">=20"
@@ -11,6 +11,7 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview --port 4173 --strictPort",
     "typecheck": "tsc -b --noEmit",
+    "gen:api": "node scripts/generate-api-types.mjs contract/openapi-v11.1.json src/api/schema.d.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "e2e": "playwright test",

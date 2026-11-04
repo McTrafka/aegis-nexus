@@ -1,17 +1,47 @@
-// ЕДИНСТВЕННОЕ место, где описаны пути API.
-//
-// Маршруты из ТЗ (auth, ml) зафиксированы как есть. Остальные пути выведены
-// по REST-конвенциям, т.к. OpenAPI при разработке был недоступен, и помечены `ASSUMED`.
-// Перед приёмкой сверьте их с /api/openapi.json и поправьте здесь — экраны менять не придётся.
+// Пути API строго по contract/openapi-v11.1.json (AEGIS NEXUS API 0.11.1-working).
+// Каждый путь проверяется contract-тестом (src/api/contract.test.ts): метод и шаблон
+// должны существовать в OpenAPI. Новые пути добавлять только после появления в контракте.
 
 const enc = encodeURIComponent;
 
 export const endpoints = {
-  // --- из ТЗ ---
   auth: {
     login: '/auth/login',
     me: '/auth/me',
     logout: '/auth/logout',
+  },
+  system: {
+    ready: '/health/ready',
+    version: '/version',
+  },
+  models: {
+    list: '/models',
+    one: (id: string) => `/models/${enc(id)}`,
+    validate: (id: string) => `/models/${enc(id)}/validate`,
+    submit: (id: string) => `/models/${enc(id)}/submit`,
+    publish: (id: string) => `/models/${enc(id)}/publish`,
+    archive: (id: string) => `/models/${enc(id)}/archive`,
+    versions: (id: string) => `/models/${enc(id)}/versions`,
+    components: (id: string) => `/models/${enc(id)}/components`,
+    component: (id: string, cid: string) => `/models/${enc(id)}/components/${enc(cid)}`,
+    dependencies: (id: string) => `/models/${enc(id)}/dependencies`,
+    dependency: (id: string, did: string) => `/models/${enc(id)}/dependencies/${enc(did)}`,
+  },
+  scenarios: { list: '/scenarios' },
+  parameterSets: { list: '/parameter-sets' },
+  controlSets: { list: '/control-sets' },
+  runs: {
+    list: '/simulation-runs',
+    one: (id: string) => `/simulation-runs/${enc(id)}`,
+    cancel: (id: string) => `/simulation-runs/${enc(id)}/cancel`,
+    result: (id: string) => `/simulation-runs/${enc(id)}/result`,
+    export: (id: string) => `/simulation-runs/${enc(id)}/export`,
+    cascadeTrace: (id: string) => `/simulation-runs/${enc(id)}/cascade-trace`,
+    approve: (id: string) => `/simulation-runs/${enc(id)}/publication/approve`,
+  },
+  comparisons: {
+    create: '/simulation-comparisons',
+    export: '/simulation-comparisons/export',
   },
   ml: {
     capabilities: '/ml-capabilities',
@@ -20,28 +50,5 @@ export const endpoints = {
     train: '/ml/models/train',
     publish: (id: string) => `/ml/models/${enc(id)}/publish`,
     predictions: (id: string) => `/ml/models/${enc(id)}/predictions`,
-  },
-
-  // --- ASSUMED ---
-  health: '/health/ready',
-  models: {
-    list: '/models',
-    one: (id: string) => `/models/${enc(id)}`,
-    components: (id: string) => `/models/${enc(id)}/components`,
-    dependencies: (id: string) => `/models/${enc(id)}/dependencies`,
-    validate: (id: string) => `/models/${enc(id)}/validate`,
-    submit: (id: string) => `/models/${enc(id)}/submit`,
-    publish: (id: string) => `/models/${enc(id)}/publish`,
-    archive: (id: string) => `/models/${enc(id)}/archive`,
-    nextVersion: (id: string) => `/models/${enc(id)}/versions`,
-  },
-  scenarios: { list: '/scenarios', one: (id: string) => `/scenarios/${enc(id)}` },
-  parameterSets: { list: '/parameter-sets', one: (id: string) => `/parameter-sets/${enc(id)}` },
-  controlSets: { list: '/control-sets', one: (id: string) => `/control-sets/${enc(id)}` },
-  runs: {
-    list: '/simulation-runs',
-    one: (id: string) => `/simulation-runs/${enc(id)}`,
-    cancel: (id: string) => `/simulation-runs/${enc(id)}/cancel`,
-    result: (id: string) => `/simulation-runs/${enc(id)}/result`,
   },
 } as const;

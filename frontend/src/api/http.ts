@@ -7,7 +7,8 @@
 import { config } from '../config';
 import { ApiError, toProblem } from './problem';
 
-export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+// PUT не используется: в контракте v11.1 нет PUT-операций.
+export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'DELETE';
 
 export interface RequestOptions {
   method?: HttpMethod;
@@ -149,18 +150,6 @@ export async function apiRequest<T = unknown>(path: string, opts: RequestOptions
   }
   return { data: data as T, status: res.status, etag, headers: res.headers };
 }
-
-/** Короткие помощники, возвращающие только тело. */
-export const http = {
-  get: <T>(path: string, query?: RequestOptions['query'], signal?: AbortSignal) =>
-    apiRequest<T>(path, { query, signal }).then((r) => r.data),
-  post: <T>(path: string, json?: unknown, extra: Omit<RequestOptions, 'method' | 'json'> = {}) =>
-    apiRequest<T>(path, { ...extra, method: 'POST', json }).then((r) => r.data),
-  put: <T>(path: string, json?: unknown, extra: Omit<RequestOptions, 'method' | 'json'> = {}) =>
-    apiRequest<T>(path, { ...extra, method: 'PUT', json }).then((r) => r.data),
-  patch: <T>(path: string, json?: unknown, extra: Omit<RequestOptions, 'method' | 'json'> = {}) =>
-    apiRequest<T>(path, { ...extra, method: 'PATCH', json }).then((r) => r.data),
-};
 
 /** Уникальный ключ идемпотентности для создающих запросов. */
 export function newIdempotencyKey(): string {

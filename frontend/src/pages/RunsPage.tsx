@@ -1,42 +1,44 @@
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { isRunActive, useRuns } from '../api/queries';
-import type { RunStatus, SimulationRun } from '../api/types';
+import { isRunActive, PAGE_MAX, useRuns } from '../api/queries';
+import { useLabels } from '../api/useLabels';
+import { RUN_STATUSES, type RunRead } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import { DataTable, type Column } from '../components/DataTable';
-import { Card, DateTime, Id, PageHeader, ProgressBar, StatusBadge } from '../components/ui';
+import { Card, DateTime, Id, PageHeader, Pager, ProgressBar, StatusBadge } from '../components/ui';
 import { formatNumber } from '../lib/format';
-
-const STATUSES: RunStatus[] = ['queued', 'running', 'cancel_requested', 'completed', 'failed', 'cancelled'];
-
-export function runProgress(r: SimulationRun): number | null {
-  if (typeof r.progress_percent === 'number') return r.progress_percent;
-  if (typeof r.progress === 'number') return r.progress <= 1 ? r.progress * 100 : r.progress;
-  if (typeof r.completed_iterations === 'number' && typeof r.iterations === 'number' && r.iterations > 0) {
-    return (r.completed_iterations / r.iterations) * 100;
-  }
-  return null;
-}
 
 export function RunsPage() {
   const [params, setParams] = useSearchParams();
-  const status = (params.get('status') ?? '') as RunStatus | '';
-  const q = useRuns(status);
+  const status = params.get('status') ?? '';
+  const offset = Math.max(0, Number(params.get('offset')) || 0);
+  const q = useRuns(offset);
+  const labels = useLabels();
   const { can } = useAuth();
   const navigate = useNavigate();
 
-  const cols: Column<SimulationRun>[] = [
+  const setParam = (k: string, v: string) => {
+    const next = new URLSearchParams(params);
+    if (v) next.set(k, v);
+    else next.delete(k);
+    setParams(next, { replace: true });
+  };
+  // Фильтра по статусу в контракте нет — фильтруем загруженную страницу
+  const rows = q.data?.items.filter((r) => !status || r.status === status);
+
+  const cols: Column<RunRead>[] = [
     { key: 'id', header: 'Запуск', render: (r) => <Id value={r.id} /> },
     { key: 'status', header: 'Статус', render: (r) => <StatusBadge status={r.status} /> },
     {
       key: 'progress',
       header: 'Прогресс',
-      render: (r) => (isRunActive(r.status) ? <ProgressBar value={runProgress(r)} /> : r.status === 'completed' ? '100 %' : '—'),
+      render: (r) => (isRunActive(r.status) ? <ProgressBar value={r.progress_percent} label={`Прогресс ${r.phase}`} /> : `${r.progress_percent} %`),
     },
-    { key: 'mode', header: 'Режим', render: (r) => r.mode ?? '—' },
+    { key: 'mode', header: 'Режим', render: (r) => r.mode },
     { key: 'type', header: 'Тип', render: (r) => (r.control_set_id ? <span className="tag tag--treated">Treated</span> : <span className="tag">Baseline</span>) },
-    { key: 'seed', header: 'Seed', render: (r) => <span className="mono">{r.master_seed ?? '—'}</span> },
-    { key: 'iter', header: 'Итерации', align: 'right', render: (r) => formatNumber(r.iterations, 0) },
-    { key: 'impact', header: 'Impact', align: 'right', render: (r) => formatNumber(r.impact_score) },
+    { key: 'scenario', header: 'Сценарий', render: (r) => labels.scenario(r.scenario_version_id) },
+    { key: 'params', header: 'Parameter set', render: (r) => labels.parameterSet(r.parameter_set_version_id) },
+    { key: 'seed', header: 'Seed', render: (r) => <span className="mono">{r.master_seed}</span> },
+    { key: 'iter', header: 'Итерации', align: 'right', render: (r) => (r.iteration_count === null ? '—' : `${formatNumber(r.iterations_completed ?? 0, 0)} / ${formatNumber(r.iteration_count, 0)}`) },
     { key: 'created', header: 'Создан', render: (r) => <DateTime value={r.created_at} /> },
     { key: 'open', header: '', render: (r) => <Link to={`/runs/${r.id}`} className="btn btn--sm btn--ghost">Открыть</Link> },
   ];
@@ -56,23 +58,24 @@ export function RunsPage() {
       <Card>
         <div className="toolbar">
           <label htmlFor="run-status">Статус</label>
-          <select id="run-status" value={status} onChange={(e) => setParams(e.target.value ? { status: e.target.value } : {}, { replace: true })}>
+          <select id="run-status" value={status} onChange={(e) => setParam('status', e.target.value)}>
             <option value="">Все</option>
-            {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+            {RUN_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
           </select>
-          {q.data && <span className="muted small">Найдено: {q.data.total ?? q.data.items.length}</span>}
+          {q.data && <span className="muted small">Всего запусков: {q.data.total}</span>}
         </div>
         <DataTable
           caption="Запуски симуляции"
           columns={cols}
-          rows={q.data?.items}
+          rows={rows}
           rowKey={(r) => r.id}
           loading={q.isFetching}
           error={q.error}
           onRetry={() => q.refetch()}
-          empty="Запусков нет"
+          empty={status ? `Нет запусков со статусом ${status} на этой странице` : 'Запусков нет'}
           onRowClick={(r) => navigate(`/runs/${r.id}`)}
         />
+        {q.data && <Pager offset={offset} limit={PAGE_MAX} total={q.data.total} onChange={(o) => setParam('offset', o ? String(o) : '')} />}
       </Card>
     </>
   );
