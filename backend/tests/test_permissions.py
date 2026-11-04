@@ -26,3 +26,12 @@ def test_modeler_forbidden_permissions() -> None:
 def test_admin_has_every_permission() -> None:
     for permission in Permission:
         assert has_permission({Role.ADMIN}, permission)
+
+
+def test_analyst_can_train_and_infer_but_not_publish_ml() -> None:
+    roles = {Role.ANALYST}
+    assert has_permission(roles, Permission.ML_DATASET_MANAGE)
+    assert has_permission(roles, Permission.ML_MODEL_TRAIN)
+    assert has_permission(roles, Permission.ML_INFERENCE)
+    assert has_permission(roles, Permission.ML_READ)
+    assert not has_permission(roles, Permission.ML_MODEL_PUBLISH)

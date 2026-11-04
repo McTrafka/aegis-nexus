@@ -20,7 +20,7 @@ def test_version() -> None:
     assert response.status_code == 200
     body = response.json()
     assert body["name"] == "AEGIS NEXUS API"
-    assert body["version"] == "0.10.0-working"
+    assert body["version"] == "0.11.0-working"
     assert body["document_status"] == "IN REVIEW"
 
 
@@ -79,6 +79,15 @@ def test_simulation_contract_is_registered() -> None:
         item["name"] == "Idempotency-Key" and item["required"]
         for item in run_parameters
     )
+
+
+def test_synthetic_ml_contract_is_registered() -> None:
+    paths = app.openapi()["paths"]
+    assert "/api/v1/ml-capabilities" in paths
+    assert set(paths["/api/v1/ml/datasets"]) >= {"get", "post"}
+    assert "/api/v1/ml/models/train" in paths
+    assert "/api/v1/ml/models/{model_id}/publish" in paths
+    assert "/api/v1/ml/models/{model_id}/predictions" in paths
 
 
 def test_api_contract_and_ui_are_available() -> None:

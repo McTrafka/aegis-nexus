@@ -1,0 +1,4 @@
+.metric-grid{grid-template-columns:repeat(5,1fr)}
+.ml-grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.ml-grid h3{margin:0 0 10px;color:#bcd0cc;font-size:14px}
+@media(max-width:1050px){.metric-grid{grid-template-columns:repeat(2,1fr)}.ml-grid{grid-template-columns:1fr}}

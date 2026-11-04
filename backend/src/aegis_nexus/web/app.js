@@ -1,6 +1,6 @@
 "use strict";
 
-const state = { runs: [], models: [], selectedRunId: null, comparison: null };
+const state = { runs: [], models: [], datasets: [], mlModels: [], selectedRunId: null, comparison: null };
 const byId = (id) => document.getElementById(id);
 
 function csrfToken() {
@@ -114,6 +114,23 @@ function renderRuns() {
   });
 }
 
+function renderMl() {
+  const datasetsBody = byId("datasetsBody");
+  const modelsBody = byId("mlModelsBody");
+  clear(datasetsBody);
+  clear(modelsBody);
+  state.datasets.forEach((dataset) => {
+    const row = document.createElement("tr");
+    row.append(cell(dataset.name), cell(dataset.version_no), cell(dataset.row_count), cell(dataset.feature_schema_version, "mono"));
+    datasetsBody.appendChild(row);
+  });
+  state.mlModels.forEach((model) => {
+    const row = document.createElement("tr");
+    row.append(cell(model.name), cell(model.version_no), statusCell(model.status), cell(model.metrics?.mae ?? "—"));
+    modelsBody.appendChild(row);
+  });
+}
+
 function summaryCards(target, values) {
   const root = byId(target);
   clear(root);
@@ -129,20 +146,28 @@ function summaryCards(target, values) {
 }
 
 async function loadDashboard() {
-  const [models, runs, version] = await Promise.all([
+  const [models, runs, version, datasets, mlModels, mlCapabilities] = await Promise.all([
     api("/api/v1/models?limit=100"),
     api("/api/v1/simulation-runs?limit=50"),
     api("/api/v1/version"),
+    api("/api/v1/ml/datasets?limit=50"),
+    api("/api/v1/ml/models?limit=50"),
+    api("/api/v1/ml-capabilities"),
   ]);
   state.models = models.items;
   state.runs = runs.items;
+  state.datasets = datasets.items;
+  state.mlModels = mlModels.items;
   byId("modelCount").textContent = models.total;
   byId("runCount").textContent = runs.total;
   byId("completedCount").textContent = state.runs.filter((run) => run.status === "completed").length;
   byId("treatedCount").textContent = state.runs.filter((run) => run.control_set_id).length;
+  byId("mlModelCount").textContent = mlModels.total;
+  byId("mlCapability").textContent = mlCapabilities.cloud_services ? "cloud" : "local only";
   byId("apiVersion").textContent = `API ${version.version}`;
   renderModels();
   renderRuns();
+  renderMl();
 }
 
 async function showResult(runId) {

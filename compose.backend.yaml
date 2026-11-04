@@ -3,15 +3,13 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    image: aegis-nexus-api:0.10.0-working
+    image: aegis-nexus-api:0.11.0-working
     container_name: aegis-api
-    ports:
-      - "192.168.1.192:8000:8000"
     init: true
     restart: unless-stopped
     environment:
       AEGIS_APP_NAME: AEGIS NEXUS API
-      AEGIS_APP_VERSION: 0.10.0-working
+      AEGIS_APP_VERSION: 0.11.0-working
       AEGIS_DOCUMENT_STATUS: IN REVIEW
       AEGIS_ENVIRONMENT: demo
       AEGIS_DB_HOST: postgres
@@ -40,6 +38,8 @@ services:
     networks:
       - aegis-internal
       - aegis-edge
+    ports:
+      - "192.168.1.192:8000:8000"
     volumes:
       - /opt/aegis-nexus/import:/var/lib/aegis-nexus/import:Z
     read_only: true
@@ -68,7 +68,7 @@ secrets:
   app_db_password:
     file: ./secrets/app_db_password
 
-
 networks:
   aegis-edge:
     driver: bridge
+

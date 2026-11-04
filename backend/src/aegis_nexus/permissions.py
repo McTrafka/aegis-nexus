@@ -37,6 +37,11 @@ class Permission(StrEnum):
     COMPARISON_CREATE = "comparison:create"
     COMPARISON_READ = "comparison:read"
     RESULT_EXPORT = "result:export"
+    ML_DATASET_MANAGE = "ml_dataset:manage"
+    ML_MODEL_TRAIN = "ml_model:train"
+    ML_MODEL_PUBLISH = "ml_model:publish"
+    ML_INFERENCE = "ml:inference"
+    ML_READ = "ml:read"
     AUDIT_READ_EXPORT = "audit:read_export"
     BACKUP_RUN_VERIFY = "backup:run_verify"
 
@@ -77,6 +82,10 @@ _ANALYST_PERMISSIONS = frozenset(
         Permission.COMPARISON_CREATE,
         Permission.COMPARISON_READ,
         Permission.RESULT_EXPORT,
+        Permission.ML_DATASET_MANAGE,
+        Permission.ML_MODEL_TRAIN,
+        Permission.ML_INFERENCE,
+        Permission.ML_READ,
     }
 )
 
@@ -90,6 +99,7 @@ _VIEWER_PERMISSIONS = frozenset(
         Permission.RESULT_READ,
         Permission.COMPARISON_READ,
         Permission.RESULT_EXPORT,
+        Permission.ML_READ,
     }
 )
 

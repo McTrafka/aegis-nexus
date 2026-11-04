@@ -132,9 +132,12 @@ def simulation_capabilities() -> dict[str, object]:
                 "persistent": False,
             },
             "ml": {
-                "inference": False,
+                "inference": True,
+                "training": True,
+                "local_execution": True,
+                "cloud_services": False,
                 "synthetic_only": True,
-                "feature_schema_version": ML_FEATURE_SCHEMA_VERSION,
+                "feature_schema_version": "ML-FEATURES-2.0",
             },
         },
     }

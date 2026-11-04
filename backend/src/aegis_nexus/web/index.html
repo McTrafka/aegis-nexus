@@ -6,6 +6,7 @@
   <meta name="color-scheme" content="dark">
   <title>AEGIS NEXUS</title>
   <link rel="stylesheet" href="/ui/styles.css">
+  <link rel="stylesheet" href="/ui/ml.css">
 </head>
 <body>
   <div class="ambient ambient-a"></div>
@@ -34,6 +35,7 @@
         <a href="#models">Модели</a>
         <a href="#runs">Запуски</a>
         <a href="#comparison">Сравнение</a>
+        <a href="#ml">Synthetic ML</a>
         <a href="/api/docs" target="_blank" rel="noreferrer">API</a>
       </nav>
       <div class="sidebar-foot"><span class="status-dot"></span><span id="apiVersion">API</span></div>
@@ -50,6 +52,7 @@
         <article><span>Запуски</span><strong id="runCount">—</strong><small>всего</small></article>
         <article><span>Завершено</span><strong id="completedCount">—</strong><small>результаты готовы</small></article>
         <article><span>С контролями</span><strong id="treatedCount">—</strong><small>treated runs</small></article>
+        <article><span>ML-модели</span><strong id="mlModelCount">—</strong><small>локальные версии</small></article>
       </section>
 
       <section id="models" class="panel">
@@ -81,6 +84,15 @@
           <div class="actions export-actions"><button id="exportComparisonJson" class="ghost">Экспорт JSON</button><button id="exportComparisonCsv" class="ghost">Экспорт CSV</button></div>
           <details><summary>Полный документ</summary><pre id="comparisonDocument"></pre></details>
         </div>
+      </section>
+
+      <section id="ml" class="panel">
+        <div class="panel-head"><div><p class="eyebrow">LOCAL · SYNTHETIC ONLY</p><h2>ML Registry</h2></div><span id="mlCapability" class="chip warning">локальный контур</span></div>
+        <div class="ml-grid">
+          <div><h3>Датасеты</h3><div class="table-wrap"><table><thead><tr><th>Название</th><th>Версия</th><th>Строк</th><th>Схема</th></tr></thead><tbody id="datasetsBody"></tbody></table></div></div>
+          <div><h3>Модели</h3><div class="table-wrap"><table><thead><tr><th>Название</th><th>Версия</th><th>Статус</th><th>MAE</th></tr></thead><tbody id="mlModelsBody"></tbody></table></div></div>
+        </div>
+        <p class="muted">Обучение и inference выполняются внутри AEGIS NEXUS. Источник данных — только синтетические результаты симуляций.</p>
       </section>
     </div>
   </div>
