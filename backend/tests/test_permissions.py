@@ -35,3 +35,16 @@ def test_analyst_can_train_and_infer_but_not_publish_ml() -> None:
     assert has_permission(roles, Permission.ML_INFERENCE)
     assert has_permission(roles, Permission.ML_READ)
     assert not has_permission(roles, Permission.ML_MODEL_PUBLISH)
+
+
+def test_risk_permissions_follow_operating_roles() -> None:
+    analyst = {Role.ANALYST}
+    assert has_permission(analyst, Permission.RISK_READ)
+    assert has_permission(analyst, Permission.RISK_MANAGE)
+    assert has_permission(analyst, Permission.RISK_ASSESS)
+    assert has_permission(analyst, Permission.RISK_RESPONSE_MANAGE)
+
+    assert has_permission({Role.MODELER}, Permission.RISK_READ)
+    assert not has_permission({Role.MODELER}, Permission.RISK_MANAGE)
+    assert has_permission({Role.VIEWER}, Permission.RISK_READ)
+    assert not has_permission({Role.VIEWER}, Permission.RISK_ASSESS)

@@ -1,4 +1,4 @@
-// Типизированный клиент API 0.12.0. Одна функция = одна операция OpenAPI.
+// Типизированный клиент API 0.13.0. Одна функция = одна операция OpenAPI.
 //
 // Правила:
 //  - тела запросов собираются только из полей схемы (pickFields) — backend работает
@@ -38,6 +38,18 @@ import type {
   PredictionRead,
   PublicationDecision,
   ReadyResponse,
+  RiskCreate,
+  RiskDashboard,
+  RiskPage,
+  RiskRead,
+  RiskUpdate,
+  AssessmentCreate,
+  AssessmentPage,
+  AssessmentRead,
+  ActionCreate,
+  ActionPage,
+  ActionRead,
+  ActionUpdate,
   RunAccepted,
   RunCreate,
   RunPage,
@@ -218,6 +230,36 @@ export const api = {
     predict: (modelId: string, body: PredictionCreate) =>
       data(apiRequest<PredictionRead>(E.ml.predictions(modelId), { method: 'POST', json: pickFields(body, ['run_id']) })),
   },
+
+  risks: {
+    list: (q?: PageQuery, signal?: AbortSignal) => data(apiRequest<RiskPage>(E.risks.list, { query: page(q), signal })),
+    dashboard: (signal?: AbortSignal) => data(apiRequest<RiskDashboard>(E.risks.dashboard, { signal })),
+    get: (id: string, signal?: AbortSignal) => apiRequest<RiskRead>(E.risks.one(id), { signal }),
+    create: (body: RiskCreate) => data(apiRequest<RiskRead>(E.risks.list, {
+      method: 'POST',
+      json: pickFields(body, ['code', 'title', 'description', 'category', 'owner_user_id', 'model_id', 'source_run_id', 'asset_ids']),
+    })),
+    update: (id: string, body: RiskUpdate, etag: string | null) => apiRequest<RiskRead>(E.risks.one(id), {
+      method: 'PATCH',
+      json: pickFields(body, ['title', 'description', 'category', 'status', 'owner_user_id']),
+      ifMatch: etag,
+    }),
+    assessments: (id: string, signal?: AbortSignal) => data(apiRequest<AssessmentPage>(E.risks.assessments(id), { signal })),
+    assess: (id: string, body: AssessmentCreate) => data(apiRequest<AssessmentRead>(E.risks.assessments(id), {
+      method: 'POST',
+      json: pickFields(body, ['likelihood', 'impact', 'residual_likelihood', 'residual_impact', 'rationale']),
+    })),
+    actions: (id: string, signal?: AbortSignal) => data(apiRequest<ActionPage>(E.risks.actions(id), { signal })),
+    createAction: (id: string, body: ActionCreate) => data(apiRequest<ActionRead>(E.risks.actions(id), {
+      method: 'POST',
+      json: pickFields(body, ['action_type', 'title', 'description', 'owner_user_id', 'due_date']),
+    })),
+    updateAction: (id: string, body: ActionUpdate, etag: string | null) => apiRequest<ActionRead>(E.risks.action(id), {
+      method: 'PATCH',
+      json: pickFields(body, ['title', 'description', 'owner_user_id', 'due_date', 'status', 'evidence']),
+      ifMatch: etag,
+    }),
+  },
 };
 
 /**
@@ -267,4 +309,14 @@ export const USED_OPERATIONS: ReadonlyArray<{ method: string; path: string; purp
   { method: 'POST', path: '/api/v1/ml/models/train', purpose: 'Локальное обучение' },
   { method: 'POST', path: '/api/v1/ml/models/{model_id}/publish', purpose: 'Публикация ML-модели' },
   { method: 'POST', path: '/api/v1/ml/models/{model_id}/predictions', purpose: 'Inference' },
+  { method: 'GET', path: '/api/v1/risks', purpose: 'Реестр рисков' },
+  { method: 'POST', path: '/api/v1/risks', purpose: 'Создание риска' },
+  { method: 'GET', path: '/api/v1/risks/{risk_id}', purpose: 'Карточка риска' },
+  { method: 'PATCH', path: '/api/v1/risks/{risk_id}', purpose: 'Изменение риска', headers: ['If-Match'] },
+  { method: 'GET', path: '/api/v1/risks/{risk_id}/assessments', purpose: 'История оценок риска' },
+  { method: 'POST', path: '/api/v1/risks/{risk_id}/assessments', purpose: 'Оценка 5x5' },
+  { method: 'GET', path: '/api/v1/risks/{risk_id}/actions', purpose: 'План реагирования' },
+  { method: 'POST', path: '/api/v1/risks/{risk_id}/actions', purpose: 'Создание меры' },
+  { method: 'PATCH', path: '/api/v1/risk-actions/{action_id}', purpose: 'Исполнение меры', headers: ['If-Match'] },
+  { method: 'GET', path: '/api/v1/risk-dashboard', purpose: 'KPI рисков и мер' },
 ];

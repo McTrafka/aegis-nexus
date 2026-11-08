@@ -1,13 +1,76 @@
 // АВТОГЕНЕРИРУЕМЫЙ ФАЙЛ — не редактировать вручную.
-// Источник: AEGIS NEXUS API 0.12.0-working (OpenAPI 3.1.0)
+// Источник: AEGIS NEXUS API 0.13.0-working (OpenAPI 3.1.0)
 // Обновление: npm run gen:api
 
 export interface components {
   schemas: {
+    ActionCreate: {
+      action_type: "mitigate" | "transfer" | "accept" | "avoid";
+      title: string;
+      description?: string | null;
+      owner_user_id?: string | null;
+      due_date?: string | null;
+    };
+    ActionPage: {
+      items: (components["schemas"]["ActionRead"])[];
+      total: number;
+    };
+    ActionRead: {
+      id: string;
+      risk_id: string;
+      action_type: string;
+      title: string;
+      description: string | null;
+      owner_user_id: string | null;
+      due_date: string | null;
+      status: string;
+      evidence: string | null;
+      version_no: number;
+      created_by: string;
+      created_at: string;
+      updated_at: string;
+      completed_at: string | null;
+    };
+    ActionUpdate: {
+      title?: string | null;
+      description?: string | null;
+      owner_user_id?: string | null;
+      due_date?: string | null;
+      status?: "planned" | "in_progress" | "completed" | "cancelled" | null;
+      evidence?: string | null;
+    };
     ApiContractResponse: {
       version: string;
       status: string;
       openapi_url: string;
+    };
+    AssessmentCreate: {
+      likelihood: number;
+      impact: number;
+      residual_likelihood?: number | null;
+      residual_impact?: number | null;
+      rationale?: string | null;
+    };
+    AssessmentPage: {
+      items: (components["schemas"]["AssessmentRead"])[];
+      total: number;
+    };
+    AssessmentRead: {
+      id: string;
+      risk_id: string;
+      method_version: string;
+      likelihood: number;
+      impact: number;
+      inherent_score: number;
+      inherent_band: string;
+      residual_likelihood: number | null;
+      residual_impact: number | null;
+      residual_score: number | null;
+      residual_band: string | null;
+      rationale: string | null;
+      checksum: string;
+      assessed_by: string;
+      assessed_at: string;
     };
     Body_upload_import_api_v1_imports_post: {
       files: (string)[];
@@ -275,6 +338,64 @@ export interface components {
     ReadyResponse: {
       status: string;
       database: string;
+    };
+    RiskCreate: {
+      code: string;
+      title: string;
+      description?: string | null;
+      category: "cyber" | "availability" | "confidentiality" | "integrity" | "third_party" | "compliance" | "operational";
+      owner_user_id?: string | null;
+      model_id?: string | null;
+      source_run_id?: string | null;
+      asset_ids?: (string)[];
+    };
+    RiskDashboard: {
+      total: number;
+      by_status: {
+        [key: string]: number;
+      };
+      by_band: {
+        [key: string]: number;
+      };
+      overdue_actions: number;
+      open_actions: number;
+    };
+    RiskPage: {
+      items: (components["schemas"]["RiskRead"])[];
+      total: number;
+      limit: number;
+      offset: number;
+    };
+    RiskRead: {
+      id: string;
+      organization_id: string;
+      code: string;
+      title: string;
+      description: string | null;
+      category: string;
+      status: string;
+      owner_user_id: string | null;
+      model_id: string | null;
+      source_run_id: string | null;
+      version_no: number;
+      asset_ids: (string)[];
+      latest_inherent_score: number | null;
+      latest_inherent_band: string | null;
+      latest_residual_score: number | null;
+      latest_residual_band: string | null;
+      assessment_count: number;
+      action_count: number;
+      open_action_count: number;
+      created_by: string;
+      created_at: string;
+      updated_at: string;
+    };
+    RiskUpdate: {
+      title?: string | null;
+      description?: string | null;
+      category?: "cyber" | "availability" | "confidentiality" | "integrity" | "third_party" | "compliance" | "operational" | null;
+      status?: "identified" | "assessed" | "treatment_planned" | "accepted" | "closed" | null;
+      owner_user_id?: string | null;
     };
     Role: "Admin" | "Modeler" | "Analyst" | "Viewer";
     RunAccepted: {

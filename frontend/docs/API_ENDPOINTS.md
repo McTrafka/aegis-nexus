@@ -1,6 +1,17 @@
 # API endpoints, используемые frontend
 
-**Контракт:** AEGIS NEXUS API `0.12.0-working` (OpenAPI 3.1.0), файл `contract/openapi-0.12.0-working.json` (= `backend/src/aegis_nexus/openapi-v1.2.json` из V12)
+**Контракт:** AEGIS NEXUS API `0.13.0-working` (OpenAPI 3.1.0), файл `contract/openapi-0.13.0-working.json` (= `backend/src/aegis_nexus/openapi-v1.3.json` из V13)
+
+## Risk & Response V13
+
+| Метод | Путь | Назначение |
+|---|---|---|
+| GET, POST | `/api/v1/risks` | Реестр и создание риска |
+| GET, PATCH | `/api/v1/risks/{risk_id}` | Карточка и optimistic update |
+| GET, POST | `/api/v1/risks/{risk_id}/assessments` | История и 5×5 оценка |
+| GET, POST | `/api/v1/risks/{risk_id}/actions` | План и новая мера |
+| PATCH | `/api/v1/risk-actions/{action_id}` | Статус, срок и доказательство |
+| GET | `/api/v1/risk-dashboard` | KPI реестра и мер |
 **SHA-256 контракта:** `a133cba2e65779d271396243510665fa0074d7d193d35f1cf2e0feb94bf57c49`
 **Используется операций:** 42 из 61
 

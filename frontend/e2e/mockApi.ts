@@ -1,8 +1,8 @@
 // Подмена API для Playwright (в production-сборку не попадает).
-// Каждый запрос UI проверяется против OpenAPI 0.12.0-working, каждая фикстура — против схемы ответа.
+// Каждый запрос UI проверяется против OpenAPI 0.13.0-working, каждая фикстура — против схемы ответа.
 
 import type { Page, Route } from '@playwright/test';
-import specJson from '../contract/openapi-0.12.0-working.json';
+import specJson from '../contract/openapi-0.13.0-working.json';
 import { validateRequest, validateValue, type OpenApiDoc } from '../src/api/openapiValidator';
 
 const spec = specJson as unknown as OpenApiDoc;
@@ -136,7 +136,7 @@ export async function mockApi(pg: Page, opts: { loggedIn?: boolean } = {}) {
     }
     if (p === '/auth/logout') { loggedIn = false; return route.fulfill({ status: 204 }); }
     if (p === '/health/ready') return json(route, fx('ReadyResponse', { status: 'ready', database: 'ok' }));
-    if (p === '/version') return json(route, fx('VersionResponse', { name: 'aegis', version: '0.12.0-working', document_status: 'working', environment: 'test', checked_at: T0 }));
+    if (p === '/version') return json(route, fx('VersionResponse', { name: 'aegis', version: '0.13.0-working', document_status: 'working', environment: 'test', checked_at: T0 }));
     if (p === '/models') return json(route, page('aegis_nexus__routers__infrastructure__ModelPage', [model, model2]));
     if (p === `/models/${M}`) return json(route, model, 200, { ETag: '"m-v3"' });
     if (p === `/models/${M2}`) return json(route, model2, 200, { ETag: '"m2-v1"' });

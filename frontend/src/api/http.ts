@@ -7,7 +7,7 @@
 import { config } from '../config';
 import { ApiError, toProblem } from './problem';
 
-// PUT не используется: в контракте 0.12.0 нет PUT-операций.
+// PUT не используется: в контракте 0.13.0 нет PUT-операций.
 export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'DELETE';
 
 export interface RequestOptions {

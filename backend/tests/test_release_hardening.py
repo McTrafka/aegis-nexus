@@ -34,7 +34,7 @@ def test_untrusted_oversized_correlation_id_is_replaced() -> None:
 
 def test_openapi_matches_release_version_and_contract_paths() -> None:
     document = app.openapi()
-    assert document["info"]["version"] == "0.12.0-working"
+    assert document["info"]["version"] == "0.13.0-working"
     for path in (
         "/api/v1/models",
         "/api/v1/scenarios",
@@ -42,5 +42,7 @@ def test_openapi_matches_release_version_and_contract_paths() -> None:
         "/api/v1/control-sets",
         "/api/v1/simulation-runs",
         "/api/v1/ml/models/{model_id}/predictions",
+        "/api/v1/risks",
+        "/api/v1/risk-dashboard",
     ):
         assert path in document["paths"]

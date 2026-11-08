@@ -20,7 +20,7 @@ def test_version() -> None:
     assert response.status_code == 200
     body = response.json()
     assert body["name"] == "AEGIS NEXUS API"
-    assert body["version"] == "0.12.0-working"
+    assert body["version"] == "0.13.0-working"
     assert body["document_status"] == "IN REVIEW"
 
 
@@ -88,6 +88,16 @@ def test_synthetic_ml_contract_is_registered() -> None:
     assert "/api/v1/ml/models/train" in paths
     assert "/api/v1/ml/models/{model_id}/publish" in paths
     assert "/api/v1/ml/models/{model_id}/predictions" in paths
+
+
+def test_risk_response_contract_is_registered() -> None:
+    paths = app.openapi()["paths"]
+    assert set(paths["/api/v1/risks"]) >= {"get", "post"}
+    assert set(paths["/api/v1/risks/{risk_id}"]) >= {"get", "patch"}
+    assert set(paths["/api/v1/risks/{risk_id}/assessments"]) >= {"get", "post"}
+    assert set(paths["/api/v1/risks/{risk_id}/actions"]) >= {"get", "post"}
+    assert set(paths["/api/v1/risk-actions/{action_id}"]) >= {"patch"}
+    assert set(paths["/api/v1/risk-dashboard"]) >= {"get"}
 
 
 def test_api_contract_and_ui_are_available() -> None:

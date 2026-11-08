@@ -1,8 +1,8 @@
 // Contract-тесты: каждый запрос клиента проверяется на точный метод, URL, payload и
-// заголовки, а также автоматически валидируется против contract/openapi-0.12.0-working.json.
+// заголовки, а также автоматически валидируется против contract/openapi-0.13.0-working.json.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import specJson from '../../contract/openapi-0.12.0-working.json';
+import specJson from '../../contract/openapi-0.13.0-working.json';
 import generatedTypes from './schema.d.ts?raw';
 import { contractVersionModule, openapiToTs } from '../../scripts/openapi-to-ts.mjs';
 import versionModule from './contractVersion.ts?raw';
@@ -23,6 +23,8 @@ const PV = '66666666-6666-4666-8666-666666666666'; // parameter set version
 const CS = '77777777-7777-4777-8777-777777777777'; // control set
 const DS = '88888888-8888-4888-8888-888888888888'; // dataset
 const ML = '99999999-9999-4999-8999-999999999999'; // ml model
+const RK = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'; // risk
+const RA = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'; // response action
 
 let recorded: RecordedRequest[] = [];
 const exercised = new Set<string>();
@@ -58,7 +60,7 @@ describe('сгенерированные типы актуальны', () => {
     expect(versionModule).toBe(contractVersionModule(spec));
   });
   it('версия контракта', () => {
-    expect(spec.info.version).toBe('0.12.0-working');
+    expect(spec.info.version).toBe('0.13.0-working');
   });
 });
 
@@ -259,6 +261,38 @@ describe('synthetic ML', () => {
   it('predict: run_id', async () => {
     const r = await call(() => api.ml.predict(ML, { run_id: R }));
     expect([r.method, r.url, r.body]).toEqual(['POST', `/api/v1/ml/models/${ML}/predictions`, { run_id: R }]);
+  });
+});
+
+describe('risks and response', () => {
+  it('list / dashboard / get', async () => {
+    expect((await call(() => api.risks.list({ limit: 200, offset: 0 }))).url).toBe('/api/v1/risks?limit=200&offset=0');
+    recorded = [];
+    expect((await call(() => api.risks.dashboard())).url).toBe('/api/v1/risk-dashboard');
+    recorded = [];
+    expect((await call(() => api.risks.get(RK))).url).toBe(`/api/v1/risks/${RK}`);
+  });
+  it('create / update risk', async () => {
+    const r = await call(() => api.risks.create({ code: 'RISK-001', title: 'Core outage', category: 'availability', asset_ids: [C] }));
+    expect([r.method, r.url, r.body]).toEqual(['POST', '/api/v1/risks', { code: 'RISK-001', title: 'Core outage', category: 'availability', asset_ids: [C] }]);
+    recorded = [];
+    const u = await call(() => api.risks.update(RK, { status: 'assessed' }, 'e1'));
+    expect([u.method, u.url, u.body, u.headers.get('If-Match')]).toEqual(['PATCH', `/api/v1/risks/${RK}`, { status: 'assessed' }, '"e1"']);
+  });
+  it('assessments list / create', async () => {
+    expect((await call(() => api.risks.assessments(RK))).url).toBe(`/api/v1/risks/${RK}/assessments`);
+    recorded = [];
+    const r = await call(() => api.risks.assess(RK, { likelihood: 5, impact: 4, residual_likelihood: 2, residual_impact: 3 }));
+    expect([r.method, r.body]).toEqual(['POST', { likelihood: 5, impact: 4, residual_likelihood: 2, residual_impact: 3 }]);
+  });
+  it('actions list / create / update', async () => {
+    expect((await call(() => api.risks.actions(RK))).url).toBe(`/api/v1/risks/${RK}/actions`);
+    recorded = [];
+    const c = await call(() => api.risks.createAction(RK, { action_type: 'mitigate', title: 'Enable failover', due_date: '2026-12-01' }));
+    expect([c.method, c.body]).toEqual(['POST', { action_type: 'mitigate', title: 'Enable failover', due_date: '2026-12-01' }]);
+    recorded = [];
+    const u = await call(() => api.risks.updateAction(RA, { status: 'completed', evidence: 'change-42' }, 'e1'));
+    expect([u.method, u.url, u.body, u.headers.get('If-Match')]).toEqual(['PATCH', `/api/v1/risk-actions/${RA}`, { status: 'completed', evidence: 'change-42' }, '"e1"']);
   });
 });
 

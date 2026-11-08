@@ -13,6 +13,7 @@ from aegis_nexus.routers.infrastructure import router as infrastructure_router
 from aegis_nexus.routers.imports import router as imports_router
 from aegis_nexus.routers.ml import router as ml_router
 from aegis_nexus.routers.operations import router as operations_router
+from aegis_nexus.routers.risks import router as risks_router
 from aegis_nexus.routers.simulation import router as simulation_router
 from aegis_nexus.settings import get_settings
 
@@ -36,6 +37,7 @@ def create_app() -> FastAPI:
     application.include_router(controls_router, prefix="/api/v1")
     application.include_router(comparisons_router, prefix="/api/v1")
     application.include_router(ml_router, prefix="/api/v1")
+    application.include_router(risks_router, prefix="/api/v1")
 
     web_root = Path(__file__).with_name("web")
     application.mount("/ui", StaticFiles(directory=web_root, html=True), name="ui")

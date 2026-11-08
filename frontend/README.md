@@ -1,7 +1,7 @@
 # AEGIS NEXUS — операторский frontend
 
 **Версия:** 0.3.0 · **ТЗ:** «Aegis Nexus — техническое задание v2.0» (5 ноября 2026) ·
-**Контракт:** AEGIS NEXUS API `0.12.0-working` (`contract/openapi-0.12.0-working.json`,
+**Контракт:** AEGIS NEXUS API `0.13.0-working` (`contract/openapi-0.13.0-working.json`,
 SHA-256 `a133cba2e65779d271396243510665fa0074d7d193d35f1cf2e0feb94bf57c49`)
 
 ## Интерфейс по ТЗ v2.0
@@ -11,7 +11,7 @@ SHA-256 `a133cba2e65779d271396243510665fa0074d7d193d35f1cf2e0feb94bf57c49`)
 приглушённый янтарный, коралловый только для высокого риска и отказа; сетка 8 px, радиусы 12–16 px,
 интерактивная область ≥ 40×40 px, не более четырёх KPI и одна основная кнопка на экран, статус всегда дублируется текстом.
 
-| Страница | Работает на API 0.12.0 | Пустое состояние «нет в API» |
+| Страница | Работает на API 0.13.0 | Пустое состояние «нет в API» |
 |---|---|---|
 | Обзор | «Требуют решения»: запуски с ошибкой и модели на проверке (≤ 3, со ссылкой на объект) | индекс 0–100 и динамика, критические риски, инциденты, готовность, контур, сигналы, состояние защиты |
 | Инфраструктура | активы = компоненты модели, KPI «всего/критические», карта зависимостей, паспорт, «зависит от / влияет на», последствия отказа, добавление актива в draft, реестр моделей | зоны, владелец, статус, уязвимости, дата проверки, меры защиты |
@@ -38,7 +38,7 @@ npm run build     # tsc -b + vite build → dist/
 | `npm run dev` | dev-сервер :5173, `/api` → `VITE_DEV_API_TARGET` |
 | `npm run preview` | раздача `dist/` на :4173 с тем же прокси |
 | `npm run typecheck` | только проверка типов |
-| `npm run gen:api` | перегенерировать `src/api/schema.d.ts` из `contract/openapi-0.12.0-working.json` |
+| `npm run gen:api` | перегенерировать `src/api/schema.d.ts` из `contract/openapi-0.13.0-working.json` |
 | `npm run e2e:install` / `npm run e2e` | Playwright smoke по чек-листу приёмки |
 
 Деплой — без изменений: `docker build -t aegis-nexus-frontend:working .`, контейнер слушает 8080,
@@ -47,7 +47,7 @@ npm run build     # tsc -b + vite build → dist/
 
 ## Работа с контрактом (обязательный порядок)
 
-1. **Единственный источник контрактов** — `contract/openapi-0.12.0-working.json`. Новый контракт кладётся рядом,
+1. **Единственный источник контрактов** — `contract/openapi-0.13.0-working.json`. Новый контракт кладётся рядом,
    путь меняется в `package.json` (`gen:api`) и в тестах.
 2. **Типы генерируются** командой `npm run gen:api` (генератор `scripts/openapi-to-ts.mjs`, без внешних
    зависимостей; формат совместим с `openapi-typescript`: `components['schemas']['RunCreate']`).
@@ -67,7 +67,7 @@ npm run build     # tsc -b + vite build → dist/
 ## Архитектура
 
 ```
-contract/openapi-0.12.0-working.json   контракт (источник истины)
+contract/openapi-0.13.0-working.json   контракт (источник истины)
 scripts/                      генератор типов
 src/api/
   schema.d.ts                 АВТОГЕНЕРАЦИЯ из OpenAPI

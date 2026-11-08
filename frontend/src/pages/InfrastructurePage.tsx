@@ -1,5 +1,5 @@
 // Инфраструктура компании (ТЗ v2.0, раздел 5).
-// Активы = компоненты модели, связи = зависимости (API 0.12.0). Зон, владельцев,
+// Активы = компоненты модели, связи = зависимости (API 0.13.0). Зон, владельцев,
 // статусов, уязвимостей и проверок в контракте нет — показываются как пустые состояния.
 
 import { useMemo, useState, type KeyboardEvent } from 'react';
@@ -165,7 +165,7 @@ function Passport({ asset, deps, byId }: { asset: ComponentRead | null; deps: De
       {impacted.size > 0 && (
         <p className="small muted">Пострадают: {[...impacted].slice(0, 6).map((id) => byId.get(id)?.name ?? id.slice(0, 8)).join(', ')}{impacted.size > 6 ? ` и ещё ${impacted.size - 6}` : ''}</p>
       )}
-      <NotInApi title="Нет в паспорте API 0.12.0" needs={['владелец (INF 02)', 'статус «Под контролем» и др.', 'уязвимости', 'дата последней проверки', 'меры защиты', 'зона размещения']} />
+      <NotInApi title="Нет в паспорте API 0.13.0" needs={['владелец (INF 02)', 'статус «Под контролем» и др.', 'уязвимости', 'дата последней проверки', 'меры защиты', 'зона размещения']} />
     </>
   );
 }
@@ -256,7 +256,7 @@ export function InfrastructurePage() {
               ) : (
                 <Topology components={components} deps={dependencies} selected={asset?.id ?? null} onSelect={(id) => set('asset', id)} />
               )}
-              <p className="small muted">Зоны (Интернет, DMZ, корпоративная сеть, облако, филиалы) в API 0.12.0 отсутствуют — схема строится по направлению зависимостей.</p>
+              <p className="small muted">Зоны (Интернет, DMZ, корпоративная сеть, облако, филиалы) в API 0.13.0 отсутствуют — схема строится по направлению зависимостей.</p>
             </Card>
             <Card title="Паспорт актива">
               <Passport asset={asset} deps={dependencies} byId={byId} />

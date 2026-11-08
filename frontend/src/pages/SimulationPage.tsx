@@ -1,4 +1,4 @@
-// Стимуляция кибератак (ТЗ v2.0, раздел 6) поверх API 0.12.0:
+// Стимуляция кибератак (ТЗ v2.0, раздел 6) поверх API 0.13.0:
 // сценарии = опубликованные версии сценариев, запуск = POST /simulation-runs,
 // цепочка = каскад событий последнего завершённого запуска сценария (/cascade-trace).
 
@@ -55,7 +55,7 @@ function Chain({ run }: { run: RunRead | undefined }) {
       </div>
       <p className="small muted">
         Запуск <Link to={`/simulation/runs/${run.id}`}>{run.id.slice(0, 8)}</Link> · <DateTime value={run.finished_at ?? run.updated_at} />
-        {steps.length > shown.length && ` · показаны первые ${shown.length} шагов из ${steps.length}`}. Этапы kill chain (разведка → доступ → закрепление → распространение → воздействие) в API 0.12.0 не передаются.
+        {steps.length > shown.length && ` · показаны первые ${shown.length} шагов из ${steps.length}`}. Этапы kill chain (разведка → доступ → закрепление → распространение → воздействие) в API 0.13.0 не передаются.
       </p>
     </>
   );
@@ -169,7 +169,7 @@ export function SimulationPage() {
           ) : (
             <EmptyState>Опубликованных сценариев нет</EmptyState>
           )}
-          <p className="small muted">Тип сценария (фишинг, ransomware, латеральное перемещение, DDoS) и его шаги в API 0.12.0 не передаются — показано название версии.</p>
+          <p className="small muted">Тип сценария (фишинг, ransomware, латеральное перемещение, DDoS) и его шаги в API 0.13.0 не передаются — показано название версии.</p>
         </Card>
 
         <Card title="Параметры стимуляции">
@@ -229,7 +229,7 @@ export function SimulationPage() {
 
       <Card title="Последние запуски" actions={<Link to="/simulation/runs" className="btn btn--sm btn--ghost">Все запуски</Link>}>
         <DataTable columns={runCols} rows={runs.data ? recent : undefined} rowKey={(r) => r.id} loading={runs.isLoading} error={runs.error} onRetry={() => runs.refetch()} empty="Запусков пока нет" onRowClick={(r) => navigate(`/simulation/runs/${r.id}`)} />
-        <p className="small muted">Результат в процентах и выявленные пробелы защиты в API 0.12.0 не передаются; impact score и каскад — на странице запуска.</p>
+        <p className="small muted">Результат в процентах и выявленные пробелы защиты в API 0.13.0 не передаются; impact score и каскад — на странице запуска.</p>
       </Card>
     </>
   );

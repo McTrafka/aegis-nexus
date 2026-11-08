@@ -61,8 +61,22 @@ export type MlModelPage = S['aegis_nexus__routers__ml__ModelPage'];
 export type PredictionCreate = S['PredictionCreate'];
 export type PredictionRead = S['PredictionRead'];
 
+// --- risks and response ---
+export type RiskCreate = S['RiskCreate'];
+export type RiskUpdate = S['RiskUpdate'];
+export type RiskRead = S['RiskRead'];
+export type RiskPage = S['RiskPage'];
+export type RiskDashboard = S['RiskDashboard'];
+export type AssessmentCreate = S['AssessmentCreate'];
+export type AssessmentRead = S['AssessmentRead'];
+export type AssessmentPage = S['AssessmentPage'];
+export type ActionCreate = S['ActionCreate'];
+export type ActionUpdate = S['ActionUpdate'];
+export type ActionRead = S['ActionRead'];
+export type ActionPage = S['ActionPage'];
+
 /**
- * Ответы, которые в OpenAPI 0.12.0-working описаны как `object` без схемы:
+ * Ответы, которые в OpenAPI 0.13.0-working описаны как `object` без схемы:
  * result, cascade-trace, simulation-comparisons, ml-capabilities,
  * simulation-capabilities, publication/approve. Читаются через нормализаторы (src/lib).
  */

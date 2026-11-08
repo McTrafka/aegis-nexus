@@ -1,4 +1,4 @@
-// Пути API строго по contract/openapi-0.12.0-working.json (AEGIS NEXUS API 0.12.0-working).
+// Пути API строго по contract/openapi-0.13.0-working.json (AEGIS NEXUS API 0.13.0-working).
 // Каждый путь проверяется contract-тестом (src/api/contract.test.ts): метод и шаблон
 // должны существовать в OpenAPI. Новые пути добавлять только после появления в контракте.
 
@@ -50,5 +50,13 @@ export const endpoints = {
     train: '/ml/models/train',
     publish: (id: string) => `/ml/models/${enc(id)}/publish`,
     predictions: (id: string) => `/ml/models/${enc(id)}/predictions`,
+  },
+  risks: {
+    list: '/risks',
+    one: (id: string) => `/risks/${enc(id)}`,
+    assessments: (id: string) => `/risks/${enc(id)}/assessments`,
+    actions: (id: string) => `/risks/${enc(id)}/actions`,
+    action: (id: string) => `/risk-actions/${enc(id)}`,
+    dashboard: '/risk-dashboard',
   },
 } as const;

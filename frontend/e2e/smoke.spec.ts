@@ -87,7 +87,7 @@ test('чек-лист приёмки: от входа до выхода', async 
 
   // Настройки
   await pg.getByRole('link', { name: 'Настройки' }).click();
-  await expect(pg.getByText('0.12.0-working').first()).toBeVisible();
+  await expect(pg.getByText('0.13.0-working').first()).toBeVisible();
 
   // выход
   await pg.getByLabel(/^Пользователь/).click();

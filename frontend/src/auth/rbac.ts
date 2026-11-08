@@ -24,7 +24,7 @@ export type Permission =
   | 'ml.predict'
   | 'result.approve';
 
-// Матрица выведена из ролей ТЗ (п. 4). В OpenAPI 0.12.0-working права по операциям не описаны —
+// Матрица выведена из ролей ТЗ (п. 4). В OpenAPI 0.13.0-working права по операциям не описаны —
 // UserSummary содержит только roles. Сервер остаётся окончательной точкой проверки (403).
 const MATRIX: Record<RoleName, Permission[] | '*'> = {
   Admin: '*',

@@ -40,6 +40,8 @@ export const qk = {
   mlCaps: ['ml', 'capabilities'] as const,
   mlDatasets: ['ml', 'datasets'] as const,
   mlModels: ['ml', 'models'] as const,
+  risks: ['risks'] as const,
+  riskDashboard: ['risks', 'dashboard'] as const,
 };
 
 const ACTIVE = new Set(['queued', 'running', 'cancel_requested']);
@@ -252,6 +254,17 @@ export const useMlCapabilities = () =>
 export const useMlDatasets = () => useQuery({ queryKey: qk.mlDatasets, queryFn: ({ signal }) => api.ml.datasets(PAGE_MAX, signal) });
 
 export const useMlModels = () => useQuery({ queryKey: qk.mlModels, queryFn: ({ signal }) => api.ml.models(PAGE_MAX, signal) });
+
+// ---------- risks and response ----------
+export const useRisks = () => useQuery({
+  queryKey: qk.risks,
+  queryFn: ({ signal }) => api.risks.list({ limit: PAGE_MAX }, signal),
+});
+
+export const useRiskDashboard = () => useQuery({
+  queryKey: qk.riskDashboard,
+  queryFn: ({ signal }) => api.risks.dashboard(signal),
+});
 
 export function useCreateDataset() {
   const qc = useQueryClient();

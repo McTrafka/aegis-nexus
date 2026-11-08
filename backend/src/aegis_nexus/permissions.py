@@ -42,6 +42,10 @@ class Permission(StrEnum):
     ML_MODEL_PUBLISH = "ml_model:publish"
     ML_INFERENCE = "ml:inference"
     ML_READ = "ml:read"
+    RISK_READ = "risk:read"
+    RISK_MANAGE = "risk:manage"
+    RISK_ASSESS = "risk:assess"
+    RISK_RESPONSE_MANAGE = "risk_response:manage"
     AUDIT_READ_EXPORT = "audit:read_export"
     BACKUP_RUN_VERIFY = "backup:run_verify"
 
@@ -62,6 +66,7 @@ _MODELER_PERMISSIONS = frozenset(
         Permission.IMPORT_PREVIEW,
         Permission.IMPORT_COMMIT,
         Permission.IMPORT_REPORT_READ,
+        Permission.RISK_READ,
     }
 )
 
@@ -86,6 +91,10 @@ _ANALYST_PERMISSIONS = frozenset(
         Permission.ML_MODEL_TRAIN,
         Permission.ML_INFERENCE,
         Permission.ML_READ,
+        Permission.RISK_READ,
+        Permission.RISK_MANAGE,
+        Permission.RISK_ASSESS,
+        Permission.RISK_RESPONSE_MANAGE,
     }
 )
 
@@ -100,6 +109,7 @@ _VIEWER_PERMISSIONS = frozenset(
         Permission.COMPARISON_READ,
         Permission.RESULT_EXPORT,
         Permission.ML_READ,
+        Permission.RISK_READ,
     }
 )
 
