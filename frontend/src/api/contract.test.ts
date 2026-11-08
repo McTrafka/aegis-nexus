@@ -1,10 +1,11 @@
 // Contract-тесты: каждый запрос клиента проверяется на точный метод, URL, payload и
-// заголовки, а также автоматически валидируется против contract/openapi-v11.1.json.
+// заголовки, а также автоматически валидируется против contract/openapi-0.12.0-working.json.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import specJson from '../../contract/openapi-v11.1.json';
+import specJson from '../../contract/openapi-0.12.0-working.json';
 import generatedTypes from './schema.d.ts?raw';
-import { openapiToTs } from '../../scripts/openapi-to-ts.mjs';
+import { contractVersionModule, openapiToTs } from '../../scripts/openapi-to-ts.mjs';
+import versionModule from './contractVersion.ts?raw';
 import { api, pickFields, USED_OPERATIONS } from './client';
 import { findOperation, validateRequest, type OpenApiDoc, type RecordedRequest } from './openapiValidator';
 import type { RunCreate } from './types';
@@ -54,9 +55,10 @@ async function call(fn: () => Promise<unknown>): Promise<RecordedRequest & { tem
 describe('сгенерированные типы актуальны', () => {
   it('src/api/schema.d.ts совпадает с выводом генератора', () => {
     expect(generatedTypes).toBe(openapiToTs(spec));
+    expect(versionModule).toBe(contractVersionModule(spec));
   });
   it('версия контракта', () => {
-    expect(spec.info.version).toBe('0.11.1-working');
+    expect(spec.info.version).toBe('0.12.0-working');
   });
 });
 

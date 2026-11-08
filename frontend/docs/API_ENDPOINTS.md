@@ -1,7 +1,7 @@
 # API endpoints, используемые frontend
 
-**Контракт:** AEGIS NEXUS API `0.11.1-working` (OpenAPI 3.1.0), файл `contract/openapi-v11.1.json`
-**SHA-256 контракта:** `2b37d933c53ac1a70e4a32908015c9595323fb0319506144bf95221c761ab067`
+**Контракт:** AEGIS NEXUS API `0.12.0-working` (OpenAPI 3.1.0), файл `contract/openapi-0.12.0-working.json` (= `backend/src/aegis_nexus/openapi-v1.2.json` из V12)
+**SHA-256 контракта:** `a133cba2e65779d271396243510665fa0074d7d193d35f1cf2e0feb94bf57c49`
 **Используется операций:** 42 из 61
 
 Все пути — с префиксом `/api/v1` на том же origin. Запросы выполняются с `credentials: "same-origin"`;

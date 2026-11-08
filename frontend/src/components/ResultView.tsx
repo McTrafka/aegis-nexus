@@ -1,13 +1,13 @@
 import type { ReactNode } from 'react';
 import type { CascadeStep, ComponentState, NormalizedResult, ServiceImpact } from '../lib/result';
 import { flatten } from '../lib/csv';
-import { formatDuration, formatNumber, formatPercent } from '../lib/format';
+import { formatDuration, formatNumber, formatPercent, shortId } from '../lib/format';
 import { AvailabilityChart, CascadeChart, ContributionChart, DistributionChart } from './Charts';
 import { DataTable, type Column } from './DataTable';
 import { Card, Checksum, KeyValue, Notice, Stat, StatusBadge } from './ui';
 
 const compCols: Column<ComponentState>[] = [
-  { key: 'name', header: 'Компонент', render: (c) => <>{c.name} <span className="muted mono small">{c.id !== c.name ? c.id : ''}</span></> },
+  { key: 'name', header: 'Компонент', render: (c) => <>{c.name} {c.id !== c.name && <span className="muted mono small" title={c.id}>{shortId(c.id)}</span>}</> },
   { key: 'state', header: 'Состояние', render: (c) => <StatusBadge status={c.state} /> },
   { key: 'pf', header: 'P(отказ)', align: 'right', render: (c) => formatPercent(c.failureProbability, 2, true) },
   { key: 'contrib', header: 'Вклад в риск', align: 'right', render: (c) => formatNumber(c.contribution, 3) },

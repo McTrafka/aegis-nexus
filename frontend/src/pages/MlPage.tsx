@@ -9,7 +9,7 @@ import type { DatasetRead, MlModelRead } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import { DataTable, type Column } from '../components/DataTable';
 import { ErrorPanel } from '../components/ErrorPanel';
-import { Card, Checksum, ConfirmDialog, DateTime, Field, Id, KeyValue, Modal, Notice, PageHeader, Spinner, StatusBadge, SyntheticBanner } from '../components/ui';
+import { Card, Checksum, ConfirmDialog, DateTime, Field, Id, KeyValue, Modal, Notice, Spinner, StatusBadge, SyntheticBanner } from '../components/ui';
 import { useToast } from '../components/Toast';
 import { flatten } from '../lib/csv';
 import { formatNumber } from '../lib/format';
@@ -145,7 +145,7 @@ function PredictPanel({ models }: { models: MlModelRead[] }) {
             </Field>
           </div>
           <div className="form__actions">
-            <button className="btn btn--primary" type="button" disabled={!modelId || !runId || predict.isPending} onClick={() => predict.mutate({ modelId, runId })}>
+            <button className="btn" type="button" disabled={!modelId || !runId || predict.isPending} onClick={() => predict.mutate({ modelId, runId })}>
               {predict.isPending ? <Spinner inline label="Расчёт…" /> : 'Получить prediction'}
             </button>
           </div>
@@ -179,7 +179,8 @@ function PredictPanel({ models }: { models: MlModelRead[] }) {
   );
 }
 
-export function MlPage() {
+/** Synthetic ML — блок страницы «Риски и реагирование». */
+export function MlSection() {
   const caps = useMlCapabilities();
   const datasets = useMlDatasets();
   const models = useMlModels();
@@ -227,7 +228,7 @@ export function MlPage() {
 
   return (
     <>
-      <PageHeader title="Synthetic ML" subtitle="Локальное обучение на синтетических результатах симуляций" />
+      <h2 className="section-title" id="ml">Synthetic ML — прогноз воздействия</h2>
       <SyntheticBanner />
 
       <div className="grid-2">
@@ -248,7 +249,7 @@ export function MlPage() {
         <PredictPanel models={models.data?.items ?? []} />
       </div>
 
-      <Card title="Датасеты" actions={can('ml.dataset.create') && <button className="btn btn--sm btn--primary" onClick={() => setDsOpen(true)}>Создать датасет</button>}>
+      <Card title="Датасеты" actions={can('ml.dataset.create') && <button className="btn btn--sm" onClick={() => setDsOpen(true)}>Создать датасет</button>}>
         <DataTable columns={dsCols} rows={datasets.data?.items} rowKey={(d) => d.id} loading={datasets.isFetching} error={datasets.error} onRetry={() => datasets.refetch()} empty="Датасетов нет" />
       </Card>
 
@@ -256,7 +257,7 @@ export function MlPage() {
         title="ML-модели"
         actions={
           can('ml.train') && (
-            <button className="btn btn--sm btn--primary" disabled={!datasets.data?.items.length} title={!datasets.data?.items.length ? 'Сначала создайте датасет' : undefined} onClick={() => setTrainOpen(true)}>
+            <button className="btn btn--sm" disabled={!datasets.data?.items.length} title={!datasets.data?.items.length ? 'Сначала создайте датасет' : undefined} onClick={() => setTrainOpen(true)}>
               Обучить модель
             </button>
           )

@@ -75,8 +75,6 @@ export function openapiToTs(doc) {
   out.push(`// Источник: ${doc?.info?.title ?? 'OpenAPI'} ${doc?.info?.version ?? ''} (OpenAPI ${doc?.openapi ?? '?'})`);
   out.push('// Обновление: npm run gen:api');
   out.push('');
-  out.push(`export const OPENAPI_VERSION = ${lit(doc?.info?.version ?? '')};`);
-  out.push('');
   out.push('export interface components {');
   out.push('  schemas: {');
   for (const name of Object.keys(schemas).sort()) {
@@ -88,4 +86,13 @@ export function openapiToTs(doc) {
   out.push('}');
   out.push('');
   return out.join('\n');
+}
+
+/** Модуль с версией контракта для рантайма (в .d.ts значения не попадают в сборку). */
+export function contractVersionModule(doc) {
+  return [
+    '// АВТОГЕНЕРИРУЕМЫЙ ФАЙЛ — не редактировать вручную. Обновление: npm run gen:api',
+    `export const OPENAPI_VERSION = ${lit(doc?.info?.version ?? '')};`,
+    '',
+  ].join('\n');
 }

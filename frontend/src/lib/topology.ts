@@ -1,0 +1,126 @@
+// Раскладка графа активов (компоненты + зависимости) по слоям сверху вниз.
+// Слой = длина самого длинного пути от поставщиков (provider → dependent).
+// Зон в API 0.12.0 нет, поэтому группировка — по глубине зависимостей.
+
+export interface TopoNodeIn {
+  id: string;
+  label: string;
+  sub: string;
+  critical: boolean;
+}
+
+export interface TopoEdgeIn {
+  id: string;
+  from: string; // provider
+  to: string; // dependent
+}
+
+export interface TopoNode extends TopoNodeIn {
+  x: number;
+  y: number;
+  layer: number;
+}
+
+export interface TopoLayout {
+  nodes: TopoNode[];
+  edges: Array<TopoEdgeIn & { x1: number; y1: number; x2: number; y2: number }>;
+  width: number;
+  height: number;
+  hasCycle: boolean;
+}
+
+export const NODE_W = 176;
+export const NODE_H = 56;
+const GAP_X = 24;
+const GAP_Y = 64;
+const PAD = 24;
+
+export function layoutTopology(nodesIn: TopoNodeIn[], edgesIn: TopoEdgeIn[]): TopoLayout {
+  const ids = new Set(nodesIn.map((n) => n.id));
+  const edges = edgesIn.filter((e) => ids.has(e.from) && ids.has(e.to) && e.from !== e.to);
+  const incoming = new Map<string, string[]>();
+  for (const n of nodesIn) incoming.set(n.id, []);
+  for (const e of edges) incoming.get(e.to)!.push(e.from);
+
+  // Longest-path layering с защитой от циклов (итераций не больше числа узлов)
+  const layer = new Map<string, number>(nodesIn.map((n) => [n.id, 0]));
+  let hasCycle = false;
+  for (let i = 0; i <= nodesIn.length; i++) {
+    let changed = false;
+    for (const e of edges) {
+      const want = layer.get(e.from)! + 1;
+      if (want > layer.get(e.to)!) {
+        layer.set(e.to, want);
+        changed = true;
+      }
+    }
+    if (!changed) break;
+    if (i === nodesIn.length) hasCycle = true;
+  }
+  if (hasCycle) {
+    // При цикле ограничиваем глубину, чтобы схема оставалась читаемой
+    for (const [k, v] of layer) layer.set(k, Math.min(v, nodesIn.length));
+  }
+
+  // Плотная нумерация слоёв
+  const distinct = [...new Set(layer.values())].sort((a, b) => a - b);
+  const dense = new Map(distinct.map((v, i) => [v, i]));
+  const rows: TopoNodeIn[][] = distinct.map(() => []);
+  for (const n of nodesIn) rows[dense.get(layer.get(n.id)!)!].push(n);
+  // Внутри слоя: критические первыми, затем по имени — стабильный порядок
+  for (const r of rows) r.sort((a, b) => Number(b.critical) - Number(a.critical) || a.label.localeCompare(b.label, 'ru'));
+
+  const maxRow = Math.max(1, ...rows.map((r) => r.length));
+  const width = PAD * 2 + maxRow * NODE_W + (maxRow - 1) * GAP_X;
+  const height = PAD * 2 + rows.length * NODE_H + Math.max(0, rows.length - 1) * GAP_Y;
+
+  const pos = new Map<string, TopoNode>();
+  rows.forEach((r, li) => {
+    const rowW = r.length * NODE_W + (r.length - 1) * GAP_X;
+    const x0 = (width - rowW) / 2;
+    r.forEach((n, i) => pos.set(n.id, { ...n, layer: li, x: x0 + i * (NODE_W + GAP_X), y: PAD + li * (NODE_H + GAP_Y) }));
+  });
+
+  return {
+    nodes: [...pos.values()],
+    edges: edges.map((e) => {
+      const a = pos.get(e.from)!;
+      const b = pos.get(e.to)!;
+      const down = b.y > a.y;
+      return {
+        ...e,
+        x1: a.x + NODE_W / 2,
+        y1: down ? a.y + NODE_H : a.y,
+        x2: b.x + NODE_W / 2,
+        y2: down ? b.y : b.y + NODE_H,
+      };
+    }),
+    width: Math.max(width, 320),
+    height: Math.max(height, NODE_H + PAD * 2),
+    hasCycle,
+  };
+}
+
+/** «Зависит от» и «Влияет на» для выбранного актива (INF 03). */
+export function directLinks<T extends { provider_id: string; dependent_id: string }>(assetId: string, deps: T[]) {
+  return {
+    dependsOn: deps.filter((d) => d.dependent_id === assetId),
+    affects: deps.filter((d) => d.provider_id === assetId),
+  };
+}
+
+/** Активы, которые пострадают при отказе выбранного (транзитивно по направлению зависимостей). */
+export function impactedBy<T extends { provider_id: string; dependent_id: string }>(assetId: string, deps: T[]): Set<string> {
+  const out = new Set<string>();
+  const stack = [assetId];
+  while (stack.length) {
+    const cur = stack.pop()!;
+    for (const d of deps) {
+      if (d.provider_id === cur && !out.has(d.dependent_id) && d.dependent_id !== assetId) {
+        out.add(d.dependent_id);
+        stack.push(d.dependent_id);
+      }
+    }
+  }
+  return out;
+}

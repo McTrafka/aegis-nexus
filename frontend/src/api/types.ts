@@ -62,7 +62,7 @@ export type PredictionCreate = S['PredictionCreate'];
 export type PredictionRead = S['PredictionRead'];
 
 /**
- * Ответы, которые в OpenAPI v11.1 описаны как `object` без схемы:
+ * Ответы, которые в OpenAPI 0.12.0-working описаны как `object` без схемы:
  * result, cascade-trace, simulation-comparisons, ml-capabilities,
  * simulation-capabilities, publication/approve. Читаются через нормализаторы (src/lib).
  */

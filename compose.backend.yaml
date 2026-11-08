@@ -68,7 +68,7 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
-    image: aegis-nexus-frontend:0.2.0
+    image: aegis-nexus-frontend:0.3.0
     container_name: aegis-frontend
     init: true
     restart: unless-stopped

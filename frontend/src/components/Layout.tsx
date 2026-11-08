@@ -2,16 +2,15 @@ import { NavLink, Outlet, useNavigate } from 'react-router';
 import { useAuth } from '../auth/AuthProvider';
 import { useReady, useVersion } from '../api/queries';
 import { readyState } from '../lib/health';
+import { Icon, type IconName } from './Icon';
 
-const NAV: Array<{ to: string; label: string; end?: boolean; group?: string }> = [
-  { to: '/', label: 'Обзор', end: true },
-  { to: '/models', label: 'Инфраструктурные модели', group: 'Моделирование' },
-  { to: '/scenarios', label: 'Сценарии' },
-  { to: '/parameters', label: 'Параметры симуляции' },
-  { to: '/controls', label: 'Защитные контроли' },
-  { to: '/runs', label: 'Запуски', group: 'Анализ' },
-  { to: '/compare', label: 'Baseline / Treated' },
-  { to: '/ml', label: 'Synthetic ML', group: 'ML' },
+// Основная навигация ТЗ v2.0, п. 3.1
+const NAV: Array<{ to: string; label: string; icon: IconName; end?: boolean }> = [
+  { to: '/', label: 'Обзор', icon: 'home', end: true },
+  { to: '/infrastructure', label: 'Инфраструктура', icon: 'layers' },
+  { to: '/simulation', label: 'Стимуляция атак', icon: 'target' },
+  { to: '/risks', label: 'Риски и реагирование', icon: 'shield' },
+  { to: '/settings', label: 'Настройки', icon: 'settings' },
 ];
 
 function ApiHealth() {
@@ -19,12 +18,19 @@ function ApiHealth() {
   const version = useVersion();
   const st = readyState(ready);
   return (
-    <div className="api-health" title={ready.data ? `database: ${ready.data.database}` : undefined}>
-      <span className={`dot dot--${st.tone}`} aria-hidden="true" />
-      <span>API: {st.text}</span>
-      {version.data && <span className="muted small">v{version.data.version}</span>}
-    </div>
+    <>
+      <div className="api-health" title={ready.data ? `database: ${ready.data.database}` : undefined}>
+        <span className={`dot dot--${st.tone}`} aria-hidden="true" />
+        <span>API: {st.text}</span>
+      </div>
+      {version.data && <div className="muted small">backend {version.data.version}</div>}
+    </>
   );
+}
+
+function initials(name: string) {
+  const parts = name.split(/[\s._-]+/).filter(Boolean);
+  return ((parts[0]?.[0] ?? '') + (parts[1]?.[0] ?? '')).toUpperCase() || '?';
 }
 
 export function Layout() {
@@ -37,20 +43,15 @@ export function Layout() {
       <a href="#main" className="skip-link">К содержимому</a>
       <aside className="sidebar" aria-label="Основная навигация">
         <div className="brand">
-          <img src="/favicon.svg" alt="" width={28} height={28} />
-          <div>
-            <div className="brand__name">AEGIS NEXUS</div>
-            <div className="brand__sub">Cyber-risk simulation</div>
-          </div>
+          <img src="/favicon.svg" alt="" width={36} height={36} />
+          <span className="brand__name">Aegis Nexus</span>
         </div>
-        <nav>
+        <nav className="nav">
           {NAV.map((n) => (
-            <div key={n.to}>
-              {n.group && <div className="nav-group">{n.group}</div>}
-              <NavLink to={n.to} end={n.end} className={({ isActive }) => `nav-link ${isActive ? 'nav-link--active' : ''}`}>
-                {n.label}
-              </NavLink>
-            </div>
+            <NavLink key={n.to} to={n.to} end={n.end} className={({ isActive }) => `nav-link ${isActive ? 'nav-link--active' : ''}`}>
+              <Icon name={n.icon} size={22} />
+              {n.label}
+            </NavLink>
           ))}
         </nav>
         <div className="sidebar__foot">
@@ -60,20 +61,28 @@ export function Layout() {
       <div className="main-col">
         <header className="topbar">
           <div className="topbar__spacer" />
-          <div className="user-chip">
-            <div className="user-chip__name">{name}</div>
-            <div className="user-chip__roles">{roles.length ? roles.join(', ') : 'нет ролей'}</div>
-          </div>
-          <button
-            type="button"
-            className="btn btn--ghost btn--sm"
-            onClick={async () => {
-              await logout().catch(() => undefined);
-              navigate('/login', { replace: true });
-            }}
-          >
-            Выйти
-          </button>
+          <details className="user-menu">
+            <summary aria-label={`Пользователь ${name}`}>
+              <span className="avatar" aria-hidden="true">{initials(name)}</span>
+              <Icon name="chevronDown" size={18} />
+            </summary>
+            <div className="user-menu__panel">
+              <div>
+                <div className="user-menu__name">{name}</div>
+                <div className="muted small">{roles.length ? roles.join(', ') : 'нет ролей'}</div>
+              </div>
+              <button
+                type="button"
+                className="btn btn--block"
+                onClick={async () => {
+                  await logout().catch(() => undefined);
+                  navigate('/login', { replace: true });
+                }}
+              >
+                Выйти
+              </button>
+            </div>
+          </details>
         </header>
         <main id="main" className="content" tabIndex={-1}>
           <Outlet />

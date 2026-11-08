@@ -1,4 +1,4 @@
-// Просмотр справочников по GET-коллекциям v11.1. Редакторы сценариев, parameter sets
+// Просмотр справочников по GET-коллекциям 0.12.0. Редакторы сценариев, parameter sets
 // и контролей (POST-операции контракта) — следующий спринт.
 
 import { useControlSets, useParameterSets, useScenarios } from '../api/queries';
@@ -75,7 +75,7 @@ export function ControlSetsPage() {
   return (
     <>
       <PageHeader title="Защитные контроли" subtitle="Control Sets (GET /control-sets)" />
-      <Notice tone="info">Редактор контролей и Control Set — следующий спринт. В контракте v11.1 нет GET-коллекции protective-controls, поэтому здесь показаны только Control Sets.</Notice>
+      <Notice tone="info">Редактор контролей и Control Set — следующий спринт. В контракте 0.12.0 нет GET-коллекции protective-controls, поэтому здесь показаны только Control Sets.</Notice>
       <Card>
         <DataTable columns={cols} rows={q.data?.items} rowKey={(x) => x.id} loading={q.isFetching} error={q.error} onRetry={() => q.refetch()} empty="Control Sets нет" />
         {q.data && q.data.total > q.data.items.length && <p className="small muted">Показаны {q.data.items.length} из {q.data.total}.</p>}

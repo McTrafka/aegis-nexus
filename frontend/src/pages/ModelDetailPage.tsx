@@ -104,7 +104,7 @@ function MetaEditor({ model, etag }: { model: ModelRead; etag: string | null }) 
       </Field>
       <div className="form__actions">
         <span className="muted small">If-Match: <code>{etag ?? 'нет ETag'}</code></span>
-        <button type="submit" className="btn btn--primary" disabled={update.isPending || !formState.isDirty}>
+        <button type="submit" className="btn" disabled={update.isPending || !formState.isDirty}>
           {update.isPending ? <Spinner inline label="Сохранение…" /> : 'Сохранить (PATCH)'}
         </button>
       </div>
@@ -113,7 +113,7 @@ function MetaEditor({ model, etag }: { model: ModelRead; etag: string | null }) 
   );
 }
 
-function ComponentEditor({ modelId, etag, initial, onDone }: { modelId: string; etag: string | null; initial?: ComponentRead; onDone: () => void }) {
+export function ComponentEditor({ modelId, etag, initial, onDone }: { modelId: string; etag: string | null; initial?: ComponentRead; onDone: () => void }) {
   const m = useComponentMutations(modelId);
   const mut = initial ? m.update : m.create;
   const { register, handleSubmit, formState } = useForm<ComponentForm>({
@@ -307,7 +307,7 @@ export function ModelDetailPage() {
         onSuccess: (res) => {
           close();
           toast(`${def.label}: выполнено`);
-          if (def.action === 'version' && res.data.id !== id) navigate(`/models/${res.data.id}`);
+          if (def.action === 'version' && res.data.id !== id) navigate(`/infrastructure/models/${res.data.id}`);
         },
         onError: close,
       },
@@ -359,7 +359,7 @@ export function ModelDetailPage() {
     <>
       <PageHeader
         title={model.name}
-        subtitle={<><Link to="/models">Модели</Link> / v{model.version_no}</>}
+        subtitle={<><Link to="/infrastructure/models">Модели</Link> / v{model.version_no}</>}
         actions={
           <>
             {can('model.validate') && (
@@ -423,9 +423,9 @@ export function ModelDetailPage() {
         actions={
           editable &&
           (tab === 'components' ? (
-            <button className="btn btn--sm btn--primary" onClick={() => setDialog({ kind: 'component' })}>Добавить компонент</button>
+            <button className="btn btn--sm" onClick={() => setDialog({ kind: "component" })}>Добавить компонент</button>
           ) : (
-            <button className="btn btn--sm btn--primary" disabled={components.length < 2} onClick={() => setDialog({ kind: 'dependency' })}>Добавить зависимость</button>
+            <button className="btn btn--sm" disabled={components.length < 2} onClick={() => setDialog({ kind: 'dependency' })}>Добавить зависимость</button>
           ))
         }
         title={

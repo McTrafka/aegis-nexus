@@ -21,23 +21,23 @@ import { formatNumber, formatPercent } from '../lib/format';
 import { EmptyState } from './ui';
 
 export const PALETTE = {
-  teal: '#2dd4bf',
-  green: '#4ade80',
-  blue: '#60a5fa',
-  amber: '#fbbf24',
-  red: '#f87171',
-  critical: '#e11d48',
-  grid: '#1f3036',
-  axis: '#7d9aa1',
-  baseline: '#94a3b8',
-  treated: '#2dd4bf',
+  teal: '#53e6c2',
+  green: '#53e6c2',
+  blue: '#8fc9e8',
+  amber: '#d9a84e',
+  red: '#f2766b',
+  critical: '#f2766b',
+  grid: 'rgba(143, 201, 232, 0.12)',
+  axis: '#7f9eab',
+  baseline: '#8fc9e8',
+  treated: '#53e6c2',
 };
 
 const axisProps = { stroke: PALETTE.axis, tick: { fill: PALETTE.axis, fontSize: 12 }, tickLine: false };
 const tooltipProps = {
-  contentStyle: { background: '#0f1d22', border: '1px solid #24414a', borderRadius: 8, color: '#e2f1f0' },
-  labelStyle: { color: '#9fc3c2' },
-  cursor: { fill: 'rgba(45,212,191,0.08)' },
+  contentStyle: { background: '#082936', border: '1px solid rgba(143,201,232,0.26)', borderRadius: 10, color: '#e8f4f7' },
+  labelStyle: { color: '#b6cfd9' },
+  cursor: { fill: 'rgba(83,230,194,0.08)' },
 };
 
 function ChartFrame({ height = 260, children, label }: { height?: number; children: ReactElement; label: string }) {

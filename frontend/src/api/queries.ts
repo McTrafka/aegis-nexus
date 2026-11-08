@@ -69,15 +69,15 @@ export function useModels(offset = 0) {
 }
 
 export function useModel(id: string) {
-  return useQuery({ queryKey: qk.model(id), queryFn: ({ signal }) => api.models.get(id, signal) });
+  return useQuery({ queryKey: qk.model(id), queryFn: ({ signal }) => api.models.get(id, signal), enabled: !!id });
 }
 
 export function useComponents(modelId: string) {
-  return useQuery({ queryKey: qk.components(modelId), queryFn: ({ signal }) => api.components.list(modelId, { limit: PAGE_MAX }, signal) });
+  return useQuery({ queryKey: qk.components(modelId), queryFn: ({ signal }) => api.components.list(modelId, { limit: PAGE_MAX }, signal), enabled: !!modelId });
 }
 
 export function useDependencies(modelId: string) {
-  return useQuery({ queryKey: qk.dependencies(modelId), queryFn: ({ signal }) => api.dependencies.list(modelId, { limit: PAGE_MAX }, signal) });
+  return useQuery({ queryKey: qk.dependencies(modelId), queryFn: ({ signal }) => api.dependencies.list(modelId, { limit: PAGE_MAX }, signal), enabled: !!modelId });
 }
 
 function useInvalidateModel(id: string) {

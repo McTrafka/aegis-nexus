@@ -1,4 +1,4 @@
-// Пути API строго по contract/openapi-v11.1.json (AEGIS NEXUS API 0.11.1-working).
+// Пути API строго по contract/openapi-0.12.0-working.json (AEGIS NEXUS API 0.12.0-working).
 // Каждый путь проверяется contract-тестом (src/api/contract.test.ts): метод и шаблон
 // должны существовать в OpenAPI. Новые пути добавлять только после появления в контракте.
 
