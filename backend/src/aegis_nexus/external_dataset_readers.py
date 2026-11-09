@@ -8,7 +8,6 @@ from typing import Any, Iterator
 from aegis_nexus.external_dataset_validation import DatasetValidationError
 
 
-MAX_CSV_FIELD_SIZE = 1_000_000
 MAX_JSON_PROFILE_BYTES = 25 * 1024 * 1024
 
 
@@ -22,8 +21,6 @@ def _object(value: Any, *, location: str) -> dict[str, Any]:
 
 
 def read_csv_records(path: Path) -> Iterator[dict[str, Any]]:
-    previous_limit = csv.field_size_limit()
-    csv.field_size_limit(MAX_CSV_FIELD_SIZE)
     try:
         with path.open("r", encoding="utf-8-sig", newline="") as source:
             reader = csv.DictReader(source)
@@ -59,8 +56,6 @@ def read_csv_records(path: Path) -> Iterator[dict[str, Any]]:
             "schema.csv_invalid",
             f"CSV parsing failed: {str(exc)[:500]}",
         ) from exc
-    finally:
-        csv.field_size_limit(previous_limit)
 
 
 def read_ndjson_records(path: Path) -> Iterator[dict[str, Any]]:
