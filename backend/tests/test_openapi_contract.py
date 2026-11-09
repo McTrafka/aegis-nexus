@@ -23,3 +23,16 @@ def test_v13_runtime_snapshot_matches_application() -> None:
     assert expected["info"]["version"] == "0.13.0-working"
     assert "/api/v1/risks" in expected["paths"]
     assert "/api/v1/risk-dashboard" in expected["paths"]
+
+
+def test_v14_quarantine_upload_contract_is_additive() -> None:
+    current = app.openapi()
+    upload = current["paths"]["/api/v1/ml/external-datasets/uploads"]["post"]
+    detail = current["paths"][
+        "/api/v1/ml/external-datasets/uploads/{asset_id}"
+    ]["get"]
+    assert upload["responses"]["201"]["content"]["application/json"]["schema"] == {
+        "$ref": "#/components/schemas/ExternalDatasetAssetRead"
+    }
+    assert upload["requestBody"]["content"]["multipart/form-data"]
+    assert detail["parameters"][0]["schema"]["format"] == "uuid"
