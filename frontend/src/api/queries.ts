@@ -364,3 +364,9 @@ export function usePublishControlSet() {
     onSuccess: () => qc.invalidateQueries({ queryKey: qk.controlSets }),
   });
 }
+
+// ---------- system status ----------
+export const useLive = () => useQuery({ queryKey: ['system', 'live'] as const, queryFn: ({ signal }) => api.system.live(signal), refetchInterval: 30_000, retry: 0 });
+export const useApiContract = () => useQuery({ queryKey: ['system', 'contract'] as const, queryFn: ({ signal }) => api.system.apiContract(signal), staleTime: 10 * 60_000, retry: 0 });
+export const useSimulationCapabilities = () =>
+  useQuery({ queryKey: ['system', 'simulation-capabilities'] as const, queryFn: ({ signal }) => api.system.simulationCapabilities(signal), staleTime: 10 * 60_000, retry: 0 });

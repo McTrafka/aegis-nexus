@@ -85,6 +85,13 @@ describe('auth / system', () => {
     const r = await call(() => api.system.ready());
     expect([r.method, r.url]).toEqual(['GET', '/api/v1/health/ready']);
   });
+  it('live / api-contract / simulation-capabilities', async () => {
+    expect((await call(() => api.system.live())).url).toBe('/api/v1/health/live');
+    recorded = [];
+    expect((await call(() => api.system.apiContract())).url).toBe('/api/v1/api-contract');
+    recorded = [];
+    expect((await call(() => api.system.simulationCapabilities())).url).toBe('/api/v1/simulation-capabilities');
+  });
   it('version', async () => {
     expect((await call(() => api.system.version())).url).toBe('/api/v1/version');
   });

@@ -3,11 +3,13 @@
 
 import { OPENAPI_VERSION } from '../api/contractVersion';
 import { USED_OPERATIONS } from '../api/client';
-import { useReady, useVersion } from '../api/queries';
+import { useApiContract, useLive, useMlCapabilities, useReady, useSimulationCapabilities, useVersion } from '../api/queries';
+import { ErrorPanel } from '../components/ErrorPanel';
+import { flatten } from '../lib/csv';
 import { useAuth } from '../auth/AuthProvider';
 import { NotInApi } from '../components/blocks';
 import { Icon, type IconName } from '../components/Icon';
-import { Card, KeyValue, PageHeader, StatusBadge } from '../components/ui';
+import { Card, KeyValue, Notice, PageHeader, Spinner, StatusBadge } from '../components/ui';
 import { readyState } from '../lib/health';
 
 const SECTIONS: Array<{ icon: IconName; title: string; needs: string[] }> = [
@@ -23,6 +25,10 @@ export function SettingsPage() {
   const { user, roles } = useAuth();
   const ready = useReady();
   const version = useVersion();
+  const live = useLive();
+  const contract = useApiContract();
+  const simCaps = useSimulationCapabilities();
+  const mlCaps = useMlCapabilities();
   const st = readyState(ready);
 
   return (
@@ -40,15 +46,33 @@ export function SettingsPage() {
           />
         </Card>
         <Card title="Система">
+          {contract.data && contract.data.version !== OPENAPI_VERSION && (
+            <Notice tone="warn">Frontend собран по контракту {OPENAPI_VERSION}, backend отдаёт {contract.data.version}. Обновите frontend.</Notice>
+          )}
           <KeyValue
             items={[
-              ['API', <span className={`health-value--${st.tone}`}>{st.text}</span>],
+              ['API (ready)', <span className={`health-value--${st.tone}`}>{st.text}</span>],
+              ['Процесс API (live)', live.isLoading ? <Spinner inline label="" /> : live.error ? <StatusBadge status="down" /> : <StatusBadge status={live.data?.status ?? 'unknown'} />],
               ['База данных', ready.data ? <StatusBadge status={ready.data.database} /> : '—'],
               ['Версия backend', version.data ? `${version.data.version} · ${version.data.environment}` : '—'],
+              ['Контракт backend', contract.data ? `${contract.data.version} · ${contract.data.status}` : '—'],
               ['Контракт frontend', OPENAPI_VERSION],
               ['Используемых операций API', USED_OPERATIONS.length],
             ]}
           />
+        </Card>
+      </div>
+
+      <div className="grid-2">
+        <Card title="Возможности симулятора">
+          {simCaps.isLoading ? <Spinner /> : simCaps.error ? <ErrorPanel error={simCaps.error} compact onRetry={() => simCaps.refetch()} /> : (
+            <KeyValue items={flatten(simCaps.data ?? {}).slice(0, 30).map(([k, v]) => [<code key={k}>{k}</code>, v === null || v === undefined ? '—' : String(v)])} />
+          )}
+        </Card>
+        <Card title="Synthetic ML">
+          {mlCaps.isLoading ? <Spinner /> : mlCaps.error ? <ErrorPanel error={mlCaps.error} compact onRetry={() => mlCaps.refetch()} /> : (
+            <KeyValue items={flatten(mlCaps.data ?? {}).slice(0, 30).map(([k, v]) => [<code key={k}>{k}</code>, v === null || v === undefined ? '—' : String(v)])} />
+          )}
         </Card>
       </div>
 
