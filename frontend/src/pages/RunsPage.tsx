@@ -51,7 +51,7 @@ export function RunsPage() {
         actions={
           <>
             <Link to="/simulation/compare" className="btn">Сравнить Baseline/Treated</Link>
-            {can('run.create') && <Link to="/simulation" className="btn btn--primary">Новый запуск</Link>}
+            {can('POST /api/v1/simulation-runs') && <Link to="/simulation" className="btn btn--primary">Новый запуск</Link>}
           </>
         }
       />

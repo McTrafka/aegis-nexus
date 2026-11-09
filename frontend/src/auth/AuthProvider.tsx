@@ -4,7 +4,7 @@ import { api } from '../api/client';
 import { setUnauthorizedHandler } from '../api/http';
 import { isApiError } from '../api/problem';
 import type { RoleName, UserSummary } from '../api/types';
-import { can as canFn, userRoles, type Permission } from './rbac';
+import { can as canFn, userRoles, type Operation } from './rbac';
 
 type AuthState = 'loading' | 'authenticated' | 'anonymous';
 
@@ -14,7 +14,8 @@ interface AuthContextValue {
   roles: RoleName[];
   /** Причина перехода на экран входа (например, истёкшая сессия). */
   reason: 'expired' | null;
-  can: (p: Permission) => boolean;
+  /** Право на операцию API по матрице backend (contract/permissions.json). */
+  can: (op: Operation) => boolean;
   login: (username: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;

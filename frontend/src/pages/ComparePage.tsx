@@ -88,7 +88,7 @@ export function ComparePage() {
       <PageHeader
         title="Сравнение Baseline / Treated"
         subtitle="POST /simulation-comparisons — оценка эффекта защитных контролей"
-        actions={both && server.data && can('result.export') && <ServerExport mutation={exporter} fileBase={`aegis-compare-${baselineId.slice(0, 8)}-${treatedId.slice(0, 8)}`} />}
+        actions={both && server.data && can('POST /api/v1/simulation-comparisons/export') && <ServerExport mutation={exporter} fileBase={`aegis-compare-${baselineId.slice(0, 8)}-${treatedId.slice(0, 8)}`} />}
       />
 
       <Card>

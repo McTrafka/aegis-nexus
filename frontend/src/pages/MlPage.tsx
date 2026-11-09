@@ -126,7 +126,7 @@ function PredictPanel({ models }: { models: MlModelRead[] }) {
 
   return (
     <Card title="Inference для simulation run">
-      {!can('ml.predict') ? (
+      {!can('POST /api/v1/ml/models/{model_id}/predictions') ? (
         <Notice tone="warn">У вашей роли нет разрешения на inference.</Notice>
       ) : (
         <>
@@ -220,7 +220,7 @@ export function MlSection() {
       key: 'act',
       header: '',
       render: (m) =>
-        can('ml.publish') && m.status === 'draft' ? (
+        can('POST /api/v1/ml/models/{model_id}/publish') && m.status === 'draft' ? (
           <button type="button" className="btn btn--sm" onClick={() => setToPublish(m)}>Publish</button>
         ) : null,
     },
@@ -249,14 +249,14 @@ export function MlSection() {
         <PredictPanel models={models.data?.items ?? []} />
       </div>
 
-      <Card title="Датасеты" actions={can('ml.dataset.create') && <button className="btn btn--sm" onClick={() => setDsOpen(true)}>Создать датасет</button>}>
+      <Card title="Датасеты" actions={can('POST /api/v1/ml/datasets') && <button className="btn btn--sm" onClick={() => setDsOpen(true)}>Создать датасет</button>}>
         <DataTable columns={dsCols} rows={datasets.data?.items} rowKey={(d) => d.id} loading={datasets.isFetching} error={datasets.error} onRetry={() => datasets.refetch()} empty="Датасетов нет" />
       </Card>
 
       <Card
         title="ML-модели"
         actions={
-          can('ml.train') && (
+          can('POST /api/v1/ml/models/train') && (
             <button className="btn btn--sm" disabled={!datasets.data?.items.length} title={!datasets.data?.items.length ? 'Сначала создайте датасет' : undefined} onClick={() => setTrainOpen(true)}>
               Обучить модель
             </button>
