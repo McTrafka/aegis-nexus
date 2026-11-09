@@ -48,3 +48,20 @@ def test_risk_permissions_follow_operating_roles() -> None:
     assert not has_permission({Role.MODELER}, Permission.RISK_MANAGE)
     assert has_permission({Role.VIEWER}, Permission.RISK_READ)
     assert not has_permission({Role.VIEWER}, Permission.RISK_ASSESS)
+
+
+def test_external_dataset_governance_separates_operating_roles() -> None:
+    analyst = {Role.ANALYST}
+    assert has_permission(analyst, Permission.ML_EXTERNAL_DATASET_UPLOAD)
+    assert has_permission(analyst, Permission.ML_EXTERNAL_DATASET_VALIDATE)
+    assert has_permission(analyst, Permission.ML_EXTERNAL_DATASET_READ)
+    assert not has_permission(analyst, Permission.ML_EXTERNAL_DATASET_APPROVE)
+
+    viewer = {Role.VIEWER}
+    assert has_permission(viewer, Permission.ML_EXTERNAL_DATASET_READ)
+    assert not has_permission(viewer, Permission.ML_EXTERNAL_DATASET_UPLOAD)
+    assert not has_permission(viewer, Permission.ML_EXTERNAL_DATASET_VALIDATE)
+    assert not has_permission(viewer, Permission.ML_EXTERNAL_DATASET_APPROVE)
+
+    admin = {Role.ADMIN}
+    assert has_permission(admin, Permission.ML_EXTERNAL_DATASET_APPROVE)

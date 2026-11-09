@@ -21,13 +21,14 @@ Migration files are forward-only after deployment. Never rename or rewrite an ap
 - `0002_simulation`: scenarios, recovery, controls, simulation runs, traces and results.
 - `0002_ml_foundation.sql`: historical V11 ML migration. Its filename is retained for compatibility.
 - `0003_risk_response.sql`: risk register, assessments and response actions.
-- `0004_migration_registry_repair.sql`: records the historical ML and risk migrations and establishes the next forward-only sequence.
+- `0004_migration_registry_repair.sql`: records the historical ML and risk migrations and establishes the forward-only sequence.
+- `0005_external_ml_dataset_foundation.sql`: governed external-dataset assets, profiling, findings, provenance, approvals and training runs.
 
-New migrations must use the next unused numeric prefix; the next feature migration is `0005`.
+New migrations must use the next unused numeric prefix; after V14 foundation the next feature migration is `0006`.
 
 ## ML boundary
 
-Current ML is **local, synthetic-only and experimental**. It must not be presented as training on real banking data or as suitable for production decisions. A separate governed ingestion pipeline is required before using an external dataset.
+Current ML is **local, synthetic-only and experimental**. It must not be presented as training on real banking data or as suitable for production decisions. A governed external-dataset persistence foundation is defined in migration `0005`. External files remain ineligible for training until the V14 upload, validation, profiling and approval API is implemented and an immutable dataset version is approved.
 
 ## Development workflow
 

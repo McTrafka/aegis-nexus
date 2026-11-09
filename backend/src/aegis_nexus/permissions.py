@@ -42,6 +42,10 @@ class Permission(StrEnum):
     ML_MODEL_PUBLISH = "ml_model:publish"
     ML_INFERENCE = "ml:inference"
     ML_READ = "ml:read"
+    ML_EXTERNAL_DATASET_UPLOAD = "ml_external_dataset:upload"
+    ML_EXTERNAL_DATASET_VALIDATE = "ml_external_dataset:validate"
+    ML_EXTERNAL_DATASET_APPROVE = "ml_external_dataset:approve"
+    ML_EXTERNAL_DATASET_READ = "ml_external_dataset:read"
     RISK_READ = "risk:read"
     RISK_MANAGE = "risk:manage"
     RISK_ASSESS = "risk:assess"
@@ -91,6 +95,9 @@ _ANALYST_PERMISSIONS = frozenset(
         Permission.ML_MODEL_TRAIN,
         Permission.ML_INFERENCE,
         Permission.ML_READ,
+        Permission.ML_EXTERNAL_DATASET_UPLOAD,
+        Permission.ML_EXTERNAL_DATASET_VALIDATE,
+        Permission.ML_EXTERNAL_DATASET_READ,
         Permission.RISK_READ,
         Permission.RISK_MANAGE,
         Permission.RISK_ASSESS,
@@ -109,6 +116,7 @@ _VIEWER_PERMISSIONS = frozenset(
         Permission.COMPARISON_READ,
         Permission.RESULT_EXPORT,
         Permission.ML_READ,
+        Permission.ML_EXTERNAL_DATASET_READ,
         Permission.RISK_READ,
     }
 )
