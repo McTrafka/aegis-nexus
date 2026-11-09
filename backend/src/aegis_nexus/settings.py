@@ -39,6 +39,12 @@ class Settings(BaseSettings):
     import_root: Path = Path("/var/lib/aegis-nexus/import")
     import_max_bytes: int = Field(default=26214400, ge=1, le=26214400)
     import_max_issues: int = Field(default=1000, ge=10, le=5000)
+    ml_dataset_quarantine_root: Path = Path("/var/lib/aegis-nexus/ml-quarantine")
+    ml_dataset_max_bytes: int = Field(
+        default=104857600,
+        ge=1,
+        le=1073741824,
+    )
 
     def database_url(self) -> URL:
         try:
