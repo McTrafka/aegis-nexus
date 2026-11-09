@@ -131,7 +131,7 @@ def _client(username: str):
 
     from aegis_nexus.main import app
 
-    client = TestClient(app)
+    client = TestClient(app, client=("127.0.0.1", 50000))
     response = client.post("/api/v1/auth/login", json={"username": username, "password": PASSWORD})
     assert response.status_code == 204, response.text
     from aegis_nexus.settings import get_settings

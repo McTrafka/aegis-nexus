@@ -19,6 +19,11 @@ import type {
   DatasetCreate,
   DatasetPage,
   DatasetRead,
+  ExternalDatasetAssetRead,
+  ExternalDatasetValidationJobCreate,
+  ExternalDatasetValidationJobDetail,
+  ExternalDatasetValidationJobRead,
+  ExternalDatasetVersionRead,
   DependencyCreate,
   DependencyPage,
   DependencyRead,
@@ -231,6 +236,21 @@ export const api = {
       data(apiRequest<PredictionRead>(E.ml.predictions(modelId), { method: 'POST', json: pickFields(body, ['run_id']) })),
   },
 
+  externalDatasets: {
+    asset: (id: string, signal?: AbortSignal) =>
+      data(apiRequest<ExternalDatasetAssetRead>(E.externalDatasets.asset(id), { signal })),
+    // 202 — новое задание, 200 — повтор возвращает существующее (идемпотентно).
+    startValidation: (assetId: string, body: ExternalDatasetValidationJobCreate) =>
+      data(apiRequest<ExternalDatasetValidationJobRead>(E.externalDatasets.validationJobs(assetId), { method: 'POST', json: pickFields(body, ['dataset_name']) })),
+    validationJobs: (assetId: string, signal?: AbortSignal) =>
+      data(apiRequest<ExternalDatasetValidationJobRead[]>(E.externalDatasets.validationJobs(assetId), { signal })),
+    validationJob: (id: string, signal?: AbortSignal) =>
+      data(apiRequest<ExternalDatasetValidationJobDetail>(E.externalDatasets.validationJob(id), { signal })),
+    profiles: (assetId: string, signal?: AbortSignal) =>
+      data(apiRequest<ExternalDatasetVersionRead[]>(E.externalDatasets.profiles(assetId), { signal })),
+    version: (id: string, signal?: AbortSignal) =>
+      data(apiRequest<ExternalDatasetVersionRead>(E.externalDatasets.version(id), { signal })),
+  },
   risks: {
     list: (q?: PageQuery, signal?: AbortSignal) => data(apiRequest<RiskPage>(E.risks.list, { query: page(q), signal })),
     dashboard: (signal?: AbortSignal) => data(apiRequest<RiskDashboard>(E.risks.dashboard, { signal })),
@@ -309,6 +329,12 @@ export const USED_OPERATIONS: ReadonlyArray<{ method: string; path: string; purp
   { method: 'POST', path: '/api/v1/ml/models/train', purpose: 'Локальное обучение' },
   { method: 'POST', path: '/api/v1/ml/models/{model_id}/publish', purpose: 'Публикация ML-модели' },
   { method: 'POST', path: '/api/v1/ml/models/{model_id}/predictions', purpose: 'Inference' },
+  { method: 'GET', path: '/api/v1/ml/external-datasets/uploads/{asset_id}', purpose: 'Внешний датасет в карантине' },
+  { method: 'POST', path: '/api/v1/ml/external-datasets/uploads/{asset_id}/validation-jobs', purpose: 'Запуск проверки и профилирования' },
+  { method: 'GET', path: '/api/v1/ml/external-datasets/uploads/{asset_id}/validation-jobs', purpose: 'Задания проверки датасета' },
+  { method: 'GET', path: '/api/v1/ml/external-datasets/validation-jobs/{job_id}', purpose: 'Статус и отчёт проверки' },
+  { method: 'GET', path: '/api/v1/ml/external-datasets/uploads/{asset_id}/profiles', purpose: 'Версии профиля датасета' },
+  { method: 'GET', path: '/api/v1/ml/external-datasets/versions/{version_id}', purpose: 'Отчёт версии датасета' },
   { method: 'GET', path: '/api/v1/risks', purpose: 'Реестр рисков' },
   { method: 'POST', path: '/api/v1/risks', purpose: 'Создание риска' },
   { method: 'GET', path: '/api/v1/risks/{risk_id}', purpose: 'Карточка риска' },

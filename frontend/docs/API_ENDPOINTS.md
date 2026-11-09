@@ -2,6 +2,19 @@
 
 **Контракт:** AEGIS NEXUS API `0.13.0-working` (OpenAPI 3.1.0), файл `contract/openapi-0.13.0-working.json` (= `backend/src/aegis_nexus/openapi-v1.3.json` из V13)
 
+## External datasets V14.3.2 (клиент и contract-тесты; UI пока не подключён)
+
+| Метод | Путь | Назначение |
+|---|---|---|
+| GET | `/api/v1/ml/external-datasets/uploads/{asset_id}` | Актив в карантине и его статус |
+| POST | `/api/v1/ml/external-datasets/uploads/{asset_id}/validation-jobs` | Запуск проверки (202 новое / 200 существующее задание), тело `{dataset_name}` |
+| GET | `/api/v1/ml/external-datasets/uploads/{asset_id}/validation-jobs` | Задания проверки актива |
+| GET | `/api/v1/ml/external-datasets/validation-jobs/{job_id}` | Статус задания и сохранённый отчёт |
+| GET | `/api/v1/ml/external-datasets/uploads/{asset_id}/profiles` | Версии профиля |
+| GET | `/api/v1/ml/external-datasets/versions/{version_id}` | Отчёт версии |
+
+`training_eligible` во всех ответах — константа `false`.
+
 ## Risk & Response V13
 
 | Метод | Путь | Назначение |
