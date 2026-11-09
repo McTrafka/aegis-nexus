@@ -137,3 +137,18 @@ jobs:
 
       - name: Build frontend image
         run: docker build --pull -t aegis-nexus-frontend:ci frontend
+
+
+  security:
+    name: Security · secret scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
