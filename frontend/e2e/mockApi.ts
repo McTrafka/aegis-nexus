@@ -2,10 +2,12 @@
 // Каждый запрос UI проверяется против OpenAPI 0.13.0-working, каждая фикстура — против схемы ответа.
 
 import type { Page, Route } from '@playwright/test';
-import specJson from '../contract/openapi-0.13.0-working.json';
+import { readFileSync } from 'node:fs';
 import { validateRequest, validateValue, type OpenApiDoc } from '../src/api/openapiValidator';
 
-const spec = specJson as unknown as OpenApiDoc;
+// Playwright загружает e2e как ESM: импорт JSON без import attributes в Node 22 запрещён,
+// поэтому контракт читается из файла.
+const spec = JSON.parse(readFileSync(new URL('../contract/openapi-0.13.0-working.json', import.meta.url), 'utf8')) as OpenApiDoc;
 const T0 = '2026-11-04T08:00:00Z';
 const ORG = '00000000-0000-4000-8000-000000000000';
 const U = '00000000-0000-4000-8000-0000000000aa';
