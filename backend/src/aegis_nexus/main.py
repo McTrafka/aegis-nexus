@@ -9,6 +9,7 @@ from aegis_nexus.problem import ProblemException, problem_response
 from aegis_nexus.routers.authentication import router as authentication_router
 from aegis_nexus.routers.comparisons import router as comparisons_router
 from aegis_nexus.routers.controls import router as controls_router
+from aegis_nexus.routers.external_datasets import router as external_datasets_router
 from aegis_nexus.routers.infrastructure import router as infrastructure_router
 from aegis_nexus.routers.imports import router as imports_router
 from aegis_nexus.routers.ml import router as ml_router
@@ -37,6 +38,7 @@ def create_app() -> FastAPI:
     application.include_router(controls_router, prefix="/api/v1")
     application.include_router(comparisons_router, prefix="/api/v1")
     application.include_router(ml_router, prefix="/api/v1")
+    application.include_router(external_datasets_router, prefix="/api/v1")
     application.include_router(risks_router, prefix="/api/v1")
 
     web_root = Path(__file__).with_name("web")
