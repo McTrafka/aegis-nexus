@@ -226,6 +226,19 @@ export interface components {
       missing_ratio: number;
       distinct_count_lower_bound: number;
       distinct_count_capped: boolean;
+      type_counts: {
+        [key: string]: number;
+      };
+      expected_min: number | null;
+      expected_max: number | null;
+      out_of_range_count: number;
+    };
+    ExternalDatasetDetectorRuleRead: {
+      code: string;
+      finding_type: string;
+      severity: "info" | "warning" | "critical";
+      title: string;
+      acceptable: boolean;
     };
     ExternalDatasetFindingRead: {
       id: string;
@@ -235,14 +248,58 @@ export interface components {
       occurrence_count: number;
       status: "open" | "accepted" | "resolved" | "false_positive";
       code: string | null;
+      title: string | null;
+      acceptable: boolean;
+      blocking: boolean;
+      resolution: components["schemas"]["ExternalDatasetFindingResolutionRead"] | null;
+    };
+    ExternalDatasetFindingResolutionCreate: {
+      decision: "accepted" | "false_positive";
+      rationale: string;
+    };
+    ExternalDatasetFindingResolutionRead: {
+      decision: "accepted" | "false_positive";
+      rationale: string;
+      decided_by: string;
+      decided_at: string;
+    };
+    ExternalDatasetPolicyBlockerRead: {
+      reason: "policy.version_not_reviewable" | "policy.profile_missing" | "policy.provenance_missing" | "policy.retention_expired" | "policy.finding_unresolved" | "policy.finding_not_acceptable" | "policy.personal_data_undeclared";
+      finding_id: string | null;
+    };
+    ExternalDatasetPolicyRead: {
+      approvable: boolean;
+      blockers: (components["schemas"]["ExternalDatasetPolicyBlockerRead"])[];
+    };
+    ExternalDatasetProvenanceCreate: {
+      source_owner: string;
+      source_uri?: string | null;
+      lawful_basis: "consent" | "contract" | "legal_obligation" | "vital_interests" | "public_task" | "legitimate_interests" | "no_personal_data";
+      permitted_purposes: ("cyber_risk_modelling" | "model_training" | "model_validation" | "reporting" | "research")[];
+      license_or_terms: string;
+      contains_personal_data: boolean;
+      retention_until?: string | null;
+    };
+    ExternalDatasetProvenanceRead: {
+      source_owner: string;
+      source_uri: string | null;
+      lawful_basis: "consent" | "contract" | "legal_obligation" | "vital_interests" | "public_task" | "legitimate_interests" | "no_personal_data";
+      permitted_purposes: (string)[];
+      license_or_terms: string;
+      contains_personal_data: boolean;
+      retention_until: string | null;
+      recorded_by: string;
+      recorded_at: string;
     };
     ExternalDatasetValidationJobCreate: {
       dataset_name: string;
+      target_column?: string | null;
     };
     ExternalDatasetValidationJobDetail: {
       id: string;
       asset_id: string;
       dataset_name: string;
+      target_column: string | null;
       status: "queued" | "running" | "completed" | "error";
       profiler_version: string;
       max_rows: number;
@@ -259,6 +316,7 @@ export interface components {
       id: string;
       asset_id: string;
       dataset_name: string;
+      target_column: string | null;
       status: "queued" | "running" | "completed" | "error";
       profiler_version: string;
       max_rows: number;
@@ -276,17 +334,21 @@ export interface components {
       name: string;
       version_no: number;
       dataset_mode: "external";
-      status: "profiled" | "review_required" | "failed";
+      status: "profiled" | "review_required" | "failed" | "approved";
       training_eligible: false;
+      target_column: string | null;
       row_count: number | null;
       column_count: number | null;
       missing_cell_count: number | null;
       duplicate_row_count: number | null;
       profiler_version: string | null;
+      report_format: string | null;
+      detector_ruleset: string | null;
       profile_checksum: string | null;
       failure_code: string | null;
       created_at: string;
       profiled_at: string | null;
+      policy: components["schemas"]["ExternalDatasetPolicyRead"];
       columns: (components["schemas"]["ExternalDatasetColumnRead"])[];
       findings: (components["schemas"]["ExternalDatasetFindingRead"])[];
     };

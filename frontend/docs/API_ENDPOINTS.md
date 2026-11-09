@@ -13,7 +13,12 @@
 | GET | `/api/v1/ml/external-datasets/uploads/{asset_id}/profiles` | Версии профиля |
 | GET | `/api/v1/ml/external-datasets/versions/{version_id}` | Отчёт версии |
 
-`training_eligible` во всех ответах — константа `false`.
+| POST | `/api/v1/ml/external-datasets/versions/{version_id}/findings/{finding_id}/resolution` | Решение по находке (Admin) |
+| POST, GET | `/api/v1/ml/external-datasets/versions/{version_id}/provenance` | Provenance (однократная запись) |
+| GET | `/api/v1/ml/external-datasets/detector-rules` | Каталог эвристических правил |
+
+`training_eligible` во всех ответах — константа `false`. Отчёт версии содержит `policy` (`approvable`, `blockers`) —
+результат той же SQL-политики, что блокирует утверждение в БД.
 
 ## Risk & Response V13
 

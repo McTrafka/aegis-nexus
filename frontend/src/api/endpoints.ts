@@ -57,6 +57,10 @@ export const endpoints = {
     validationJob: (id: string) => `/ml/external-datasets/validation-jobs/${enc(id)}`,
     profiles: (assetId: string) => `/ml/external-datasets/uploads/${enc(assetId)}/profiles`,
     version: (id: string) => `/ml/external-datasets/versions/${enc(id)}`,
+    findingResolution: (versionId: string, findingId: string) =>
+      `/ml/external-datasets/versions/${enc(versionId)}/findings/${enc(findingId)}/resolution`,
+    provenance: (versionId: string) => `/ml/external-datasets/versions/${enc(versionId)}/provenance`,
+    detectorRules: '/ml/external-datasets/detector-rules',
   },
   risks: {
     list: '/risks',

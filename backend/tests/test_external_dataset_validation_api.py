@@ -536,7 +536,11 @@ def test_unsafe_dataset_cannot_be_approved(env, analyst, admin) -> None:
 def test_reviewed_dataset_becomes_approvable_and_then_immutable(env, analyst, admin) -> None:
     report = profiled_version(analyst, "governed-safe", governed_dataset(with_secret=False))
     report = resolve_all(admin, report)
-    assert {b["reason"] for b in report["policy"]["blockers"]} == {"policy.provenance_missing"}
+    # Without provenance the accepted personal-data findings are also undeclared.
+    assert {b["reason"] for b in report["policy"]["blockers"]} == {
+        "policy.provenance_missing",
+        "policy.personal_data_undeclared",
+    }
     created = analyst.post(f"{BASE}/versions/{report['id']}/provenance", json=PROVENANCE)
     assert created.status_code == 201, created.text
     assert created.json()["permitted_purposes"] == ["cyber_risk_modelling", "model_validation"]
