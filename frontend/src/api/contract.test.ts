@@ -402,6 +402,42 @@ describe('imports', () => {
   });
 });
 
+describe('scenario and parameter set editors', () => {
+  const SID = '12341234-1234-4234-8234-123412341234';
+  it('scenario create: seeds, recoveries, common-cause — только поля схемы', async () => {
+    const r = await call(() =>
+      api.scenarios.create({
+        name: 'Ransomware',
+        description: null,
+        model_id: M,
+        seeds: [{ component_id: C, initial_state: 'failed', start_step: 0, initial_failure_probability: 0.4, extra: 1 } as never],
+        recoveries: [{ component_id: C, recovery_start_delay_steps: 1, recovery_time_steps: 3 }],
+        common_cause_events: [{ external_key: 'power-outage', name: 'Power', start_step: 2, conditional_probability: null, shock_strength: 0.7, target_component_ids: [C, C2] }],
+      }),
+    );
+    expect([r.method, r.url]).toEqual(['POST', '/api/v1/scenarios']);
+    expect((r.body as { seeds: unknown[] }).seeds).toEqual([{ component_id: C, initial_state: 'failed', start_step: 0, initial_failure_probability: 0.4 }]);
+  });
+  it('scenario publish: If-Match', async () => {
+    const r = await call(() => api.scenarios.publish(SID, SV, '"s1"'));
+    expect([r.method, r.url, r.body]).toEqual(['POST', `/api/v1/scenarios/${SID}/versions/${SV}/publish`, undefined]);
+    expect(r.headers.get('If-Match')).toBe('"s1"');
+  });
+  it('parameter set create (monte_carlo) / publish', async () => {
+    const r = await call(() =>
+      api.parameterSets.create({ model_id: M, name: 'MC 500', mode: 'monte_carlo', max_steps: 12, step_duration_minutes: 30, monte_carlo_iterations: 500, parameters: { load_limit: 0.8 } }),
+    );
+    expect(r.body).toEqual({ model_id: M, name: 'MC 500', mode: 'monte_carlo', max_steps: 12, step_duration_minutes: 30, monte_carlo_iterations: 500, parameters: { load_limit: 0.8 } });
+    recorded = [];
+    const p = await call(() => api.parameterSets.publish(PV, 'p1'));
+    expect([p.method, p.url, p.headers.get('If-Match')]).toEqual(['POST', `/api/v1/parameter-sets/${PV}/publish`, '"p1"']);
+  });
+  it('iterations > 5000 отклоняются контрактом', () => {
+    const { errors } = validateRequest(spec, { method: 'POST', url: '/api/v1/parameter-sets', headers: new Headers(), body: { model_id: M, name: 'x', monte_carlo_iterations: 6000 } });
+    expect(errors.some((e) => e.includes('maximum 5000'))).toBe(true);
+  });
+});
+
 // Должен оставаться последним в файле: выполняется после всех contract-тестов выше.
 describe('покрытие', () => {
   it('для каждой используемой операции есть contract-тест', () => {

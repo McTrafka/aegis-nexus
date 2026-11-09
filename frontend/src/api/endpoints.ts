@@ -27,8 +27,11 @@ export const endpoints = {
     dependencies: (id: string) => `/models/${enc(id)}/dependencies`,
     dependency: (id: string, did: string) => `/models/${enc(id)}/dependencies/${enc(did)}`,
   },
-  scenarios: { list: '/scenarios' },
-  parameterSets: { list: '/parameter-sets' },
+  scenarios: {
+    list: '/scenarios',
+    publish: (scenarioId: string, versionId: string) => `/scenarios/${enc(scenarioId)}/versions/${enc(versionId)}/publish`,
+  },
+  parameterSets: { list: '/parameter-sets', publish: (id: string) => `/parameter-sets/${enc(id)}/publish` },
   controlSets: { list: '/control-sets' },
   runs: {
     list: '/simulation-runs',

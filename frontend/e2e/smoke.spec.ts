@@ -141,3 +141,33 @@ test('импорт: загрузка → проверка → предпросм
   expect(await pg.getByRole('link', { name: 'Открыть модель' }).getAttribute('href')).toBe(`/infrastructure/models/${IMPORTED_MODEL}`);
   expect(violations).toEqual([]);
 });
+
+test('сценарий и parameter set: создание draft и публикация по ETag', async ({ page: pg }) => {
+  const { violations } = await mockApi(pg, { loggedIn: true });
+  await pg.goto('/simulation/scenarios');
+  await pg.getByRole('button', { name: /Новый сценарий/ }).click();
+  const dlg = pg.getByRole('dialog');
+  await dlg.getByLabel('Модель (published)').selectOption(M);
+  await dlg.getByLabel('Название', { exact: true }).fill('Новый сценарий');
+  await dlg.getByLabel('Компонент отказа 1').selectOption({ label: 'ERP (erp)' });
+  await dlg.getByRole('button', { name: /Событие/ }).click();
+  await dlg.getByLabel('Ключ события 1').fill('power-outage');
+  await dlg.getByLabel('Название события 1').fill('Отключение питания');
+  await dlg.getByLabel('Целевые компоненты 1').selectOption([{ label: 'База данных (db)' }, { label: 'ERP (erp)' }]);
+  await dlg.getByRole('button', { name: 'Создать draft' }).click();
+  await expect(pg.getByText('Сценарий: Новый сценарий')).toBeVisible();
+  await pg.getByRole('button', { name: 'Опубликовать' }).click();
+  await expect(pg.getByText('Опубликовано').first()).toBeVisible();
+
+  await pg.goto('/simulation/parameters');
+  await pg.getByRole('button', { name: /Новый parameter set/ }).click();
+  const d2 = pg.getByRole('dialog');
+  await d2.getByLabel('Модель (published)').selectOption(M);
+  await d2.getByLabel('Название', { exact: true }).fill('MC 500');
+  await d2.getByLabel(/Итерации Monte Carlo/).fill('500');
+  await d2.getByRole('button', { name: 'Создать draft' }).click();
+  await expect(pg.getByText('Parameter set: MC 500')).toBeVisible();
+  await pg.getByRole('button', { name: 'Опубликовать' }).click();
+  await expect(pg.getByText('Опубликовано').first()).toBeVisible();
+  expect(violations).toEqual([]);
+});

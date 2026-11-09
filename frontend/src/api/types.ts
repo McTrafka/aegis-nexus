@@ -37,8 +37,13 @@ export type DependencyType = DependencyRead['dependency_type'];
 
 // --- scenarios / parameters / controls ---
 export type ScenarioVersionRead = S['ScenarioVersionRead'];
+export type ScenarioCreate = S['ScenarioCreate'];
+export type ScenarioSeedCreate = S['ScenarioSeedCreate'];
+export type ScenarioRecoveryCreate = S['ScenarioRecoveryCreate'];
+export type CommonCauseCreate = S['CommonCauseCreate'];
 export type ScenarioVersionPage = S['ScenarioVersionPage'];
 export type ParameterSetRead = S['ParameterSetRead'];
+export type ParameterSetCreate = S['ParameterSetCreate'];
 export type ParameterSetPage = S['ParameterSetPage'];
 export type ControlSetRead = S['ControlSetRead'];
 export type ControlSetPage = S['ControlSetPage'];
