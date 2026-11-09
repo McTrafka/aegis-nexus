@@ -57,14 +57,6 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements-resolved.txt -r requirements-dev.txt
 
-      - name: TEMP dump runtime OpenAPI (reverted before merge)
-        env:
-          PYTHONPATH: src
-        run: |
-          python -c "import json; from aegis_nexus.main import app; open('/tmp/openapi.json','w').write(json.dumps(app.openapi(), separators=(',',':'))+'\n')"
-          sha256sum /tmp/openapi.json
-          gzip -9 -c /tmp/openapi.json | base64 -w 4000 | sed 's/^/OADUMP:/'
-
       - name: pytest
         env:
           PYTHONPATH: src
