@@ -17,8 +17,6 @@ import sys
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT / "backend" / "src"))
 
-from fastapi.routing import APIRoute  # noqa: E402
-
 from aegis_nexus.main import app  # noqa: E402
 from aegis_nexus.permissions import ROLE_PERMISSIONS  # noqa: E402
 
@@ -38,12 +36,29 @@ def _route_permissions(dependant) -> set[str]:
 
 
 def build() -> dict:
+    documented = {
+        f"{method.upper()} {path}"
+        for path, item in app.openapi()["paths"].items()
+        for method in item
+        if method in {"get", "post", "put", "patch", "delete"}
+    }
     operations: dict[str, list[str]] = {}
-    for route in app.routes:
-        if not isinstance(route, APIRoute) or not route.include_in_schema:
+    # Обход всех маршрутов (включая вложенные роутеры); тип не проверяется — достаточно dependant/methods.
+    stack = list(app.routes)
+    while stack:
+        route = stack.pop()
+        stack.extend(getattr(route, "routes", None) or [])
+        dependant = getattr(route, "dependant", None)
+        methods = getattr(route, "methods", None)
+        if dependant is None or not methods:
             continue
-        for method in sorted(route.methods - {"HEAD", "OPTIONS"}):
-            operations[f"{method} {route.path}"] = sorted(_route_permissions(route.dependant))
+        for method in sorted(set(methods) - {"HEAD", "OPTIONS"}):
+            key = f"{method} {route.path}"
+            if key in documented:
+                operations[key] = sorted(set(operations.get(key, [])) | _route_permissions(dependant))
+    missing = documented - operations.keys()
+    if missing:
+        raise RuntimeError(f"routes not found for documented operations: {sorted(missing)[:5]}")
     return {
         "roles": {role.value: sorted(p.value for p in perms) for role, perms in ROLE_PERMISSIONS.items()},
         "operations": dict(sorted(operations.items())),
