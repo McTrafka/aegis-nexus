@@ -12,7 +12,10 @@ export const endpoints = {
   },
   system: {
     ready: '/health/ready',
+    live: '/health/live',
     version: '/version',
+    apiContract: '/api-contract',
+    simulationCapabilities: '/simulation-capabilities',
   },
   models: {
     list: '/models',

@@ -10,6 +10,8 @@
 import { endpoints as E } from './endpoints';
 import { apiRequest, type ApiResponse } from './http';
 import type {
+  ApiContractResponse,
+  LiveResponse,
   ComparisonCreate,
   ComponentCreate,
   ComponentPage,
@@ -131,6 +133,9 @@ export const api = {
   system: {
     ready: (signal?: AbortSignal) => data(apiRequest<ReadyResponse>(E.system.ready, { signal })),
     version: (signal?: AbortSignal) => data(apiRequest<VersionResponse>(E.system.version, { signal })),
+    live: (signal?: AbortSignal) => data(apiRequest<LiveResponse>(E.system.live, { signal })),
+    apiContract: (signal?: AbortSignal) => data(apiRequest<ApiContractResponse>(E.system.apiContract, { signal })),
+    simulationCapabilities: (signal?: AbortSignal) => data(apiRequest<UntypedObject>(E.system.simulationCapabilities, { signal })),
   },
 
   models: {
@@ -370,6 +375,9 @@ export const USED_OPERATIONS: ReadonlyArray<{ method: string; path: string; purp
   { method: 'POST', path: '/api/v1/auth/logout', purpose: 'Выход' },
   { method: 'GET', path: '/api/v1/health/ready', purpose: 'Состояние API (единственный источник)' },
   { method: 'GET', path: '/api/v1/version', purpose: 'Версия backend в подвале меню' },
+  { method: 'GET', path: '/api/v1/health/live', purpose: 'Liveness процесса API (Настройки → Система)' },
+  { method: 'GET', path: '/api/v1/api-contract', purpose: 'Версия и статус контракта backend' },
+  { method: 'GET', path: '/api/v1/simulation-capabilities', purpose: 'Возможности симулятора' },
   { method: 'GET', path: '/api/v1/models', purpose: 'Список моделей' },
   { method: 'POST', path: '/api/v1/models', purpose: 'Создание draft (только метаданные)' },
   { method: 'GET', path: '/api/v1/models/{model_id}', purpose: 'Модель + ETag' },

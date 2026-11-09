@@ -156,6 +156,9 @@ export async function mockApi(pg: Page, opts: { loggedIn?: boolean } = {}) {
     }
     if (p === '/auth/logout') { loggedIn = false; return route.fulfill({ status: 204 }); }
     if (p === '/health/ready') return json(route, fx('ReadyResponse', { status: 'ready', database: 'ok' }));
+    if (p === '/health/live') return json(route, fx('LiveResponse', { status: 'alive' }));
+    if (p === '/api-contract') return json(route, fx('ApiContractResponse', { version: spec.info.version, status: 'working', openapi_url: '/api/openapi.json' }));
+    if (p === '/simulation-capabilities') return json(route, { modes: ['deterministic', 'monte_carlo'], max_iterations: 5000, max_steps: 100 });
     if (p === '/version') return json(route, fx('VersionResponse', { name: 'aegis', version: '0.13.0-working', document_status: 'working', environment: 'test', checked_at: T0 }));
     if (p === '/models') return json(route, page('aegis_nexus__routers__infrastructure__ModelPage', [model, model2]));
     if (p === `/models/${M}`) return json(route, model, 200, { ETag: '"m-v3"' });
