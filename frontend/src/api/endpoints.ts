@@ -32,7 +32,16 @@ export const endpoints = {
     publish: (scenarioId: string, versionId: string) => `/scenarios/${enc(scenarioId)}/versions/${enc(versionId)}/publish`,
   },
   parameterSets: { list: '/parameter-sets', publish: (id: string) => `/parameter-sets/${enc(id)}/publish` },
-  controlSets: { list: '/control-sets' },
+  controlSets: {
+    list: '/control-sets',
+    one: (id: string) => `/control-sets/${enc(id)}`,
+    publish: (id: string) => `/control-sets/${enc(id)}/publish`,
+  },
+  protectiveControls: {
+    create: '/protective-controls',
+    one: (id: string) => `/protective-controls/${enc(id)}`,
+    publish: (id: string) => `/protective-controls/${enc(id)}/publish`,
+  },
   runs: {
     list: '/simulation-runs',
     one: (id: string) => `/simulation-runs/${enc(id)}`,

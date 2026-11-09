@@ -1,6 +1,6 @@
 // Сборка тел ScenarioCreate / ParameterSetCreate из полей формы с проверкой правил backend.
 
-import type { CommonCauseCreate, ParameterSetCreate, ScenarioCreate, ScenarioRecoveryCreate, ScenarioSeedCreate } from '../api/types';
+import type { CommonCauseCreate, ControlEffectCreate, ControlSetCreate, ParameterSetCreate, ScenarioCreate, ScenarioRecoveryCreate, ScenarioSeedCreate } from '../api/types';
 
 const KEY_RE = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/;
 const int = (v: string, min: number, max: number) => /^\d+$/.test(v.trim()) && Number(v) >= min && Number(v) <= max;
@@ -78,3 +78,31 @@ export function buildParameterSet(f: { model_id: string; name: string; mode: 'de
   return { body, errors };
 }
 
+
+// ---------- Control Set ----------
+export interface EffectRow {
+  control_id: string;
+  target_type: 'component' | 'dependency' | 'redundancy_group';
+  target_id: string;
+  parameter_name: 'failure_probability_multiplier' | 'propagation_probability_multiplier' | 'recovery_time_multiplier';
+  multiplier: string;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function buildControlSet(modelId: string, name: string, rows: EffectRow[]): { body: ControlSetCreate | null; errors: string[] } {
+  const errors: string[] = [];
+  if (!modelId) errors.push('Выберите опубликованную модель');
+  if (!name.trim() || name.trim().length > 200) errors.push('Название: от 1 до 200 символов');
+  const effects: ControlEffectCreate[] = [];
+  rows.forEach((r, i) => {
+    const n = i + 1;
+    if (!r.control_id) errors.push(`Эффект ${n}: выберите опубликованный контроль`);
+    if (!UUID.test(r.target_id.trim())) errors.push(`Эффект ${n}: выберите цель`);
+    const m = Number(r.multiplier);
+    if (r.multiplier.trim() === '' || !Number.isFinite(m) || m < 0 || m > 10) errors.push(`Эффект ${n}: множитель 0…10`);
+    effects.push({ protective_control_id: r.control_id, target_type: r.target_type, target_id: r.target_id.trim(), parameter_name: r.parameter_name, multiplier: m });
+  });
+  if (errors.length) return { body: null, errors };
+  return { body: { model_id: modelId, name: name.trim(), effects }, errors };
+}

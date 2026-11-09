@@ -15,7 +15,8 @@ import { SIM_NAV, SimulationPage } from './pages/SimulationPage';
 import { RunsPage } from './pages/RunsPage';
 import { RunDetailPage } from './pages/RunDetailPage';
 import { ComparePage } from './pages/ComparePage';
-import { ControlSetsPage, ParameterSetsPage, ScenariosPage } from './pages/CatalogPage';
+import { ParameterSetsPage, ScenariosPage } from './pages/CatalogPage';
+import { ControlsPage } from './pages/ControlsPage';
 import { RisksPage } from './pages/RisksPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { NotFoundPage } from './pages/NotFoundPage';
@@ -88,7 +89,7 @@ const router = createBrowserRouter([
               { path: 'simulation/compare', element: sim(<ComparePage />) },
               { path: 'simulation/scenarios', element: sim(<ScenariosPage />) },
               { path: 'simulation/parameters', element: sim(<ParameterSetsPage />) },
-              { path: 'simulation/controls', element: sim(<ControlSetsPage />) },
+              { path: 'simulation/controls', element: sim(<ControlsPage />) },
               { path: 'risks', element: <RisksPage /> },
               { path: 'settings', element: <SettingsPage /> },
               // совместимость со ссылками 0.2.0

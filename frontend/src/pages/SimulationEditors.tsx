@@ -5,10 +5,11 @@
 // до публикации или перезагрузки — дальше он доступен только после публикации (ожидает Backend).
 
 import { useMemo, useState } from 'react';
-import { useComponents, useCreateParameterSet, useCreateScenario, useModels, usePublishParameterSet, usePublishScenario } from '../api/queries';
+import { useComponents, useCreateParameterSet, useCreateScenario, useModels, usePublishControlSet, usePublishParameterSet, usePublishProtectiveControl, usePublishScenario } from '../api/queries';
 import type { ParameterSetRead, ScenarioVersionRead } from '../api/types';
 import { buildParameterSet, buildScenario, type CcRow, type RecRow, type SeedRow } from '../lib/editors';
 import { useAuth } from '../auth/AuthProvider';
+import type { Operation } from '../auth/rbac';
 import { ErrorPanel } from '../components/ErrorPanel';
 import { Icon } from '../components/Icon';
 import { Card, Checksum, Field, Id, KeyValue, Notice, Spinner, StatusBadge } from '../components/ui';
@@ -185,7 +186,7 @@ export function ParameterSetEditor({ onCreated }: { onCreated: (v: ParameterSetR
 }
 
 export interface Draft {
-  kind: 'scenario' | 'parameter_set';
+  kind: 'scenario' | 'parameter_set' | 'control' | 'control_set';
   id: string;
   scenarioId?: string;
   name: string;
@@ -195,50 +196,56 @@ export interface Draft {
   etag: string | null;
 }
 
-/** Карточка созданного draft с публикацией по ETag (If-Match). */
-export function DraftCard({ draft, onPublished }: { draft: Draft; onPublished: (d: Draft) => void }) {
+const KIND: Record<Draft['kind'], { title: string; idLabel: string; op: Operation; right: string }> = {
+  scenario: { title: 'Сценарий', idLabel: 'scenario_version_id', op: 'POST /api/v1/scenarios/{scenario_id}/versions/{version_id}/publish', right: 'scenario:publish' },
+  parameter_set: { title: 'Parameter set', idLabel: 'parameter_set_version_id', op: 'POST /api/v1/parameter-sets/{parameter_id}/publish', right: 'scenario:publish' },
+  control: { title: 'Защитный контроль', idLabel: 'protective_control_id', op: 'POST /api/v1/protective-controls/{control_id}/publish', right: 'control:publish' },
+  control_set: { title: 'Control Set', idLabel: 'control_set_id', op: 'POST /api/v1/control-sets/{control_set_id}/publish', right: 'control:publish' },
+};
+
+/** Карточка созданного draft с публикацией по ETag из ответа создания (If-Match). */
+export function DraftCard({ draft, onPublished, note }: { draft: Draft; onPublished: (d: Draft) => void; note?: string }) {
   const { can } = useAuth();
   const toast = useToast();
   const pubS = usePublishScenario();
   const pubP = usePublishParameterSet();
-  const pub = draft.kind === 'scenario' ? pubS : pubP;
-  const canPublish = draft.kind === 'scenario' ? can('POST /api/v1/scenarios/{scenario_id}/versions/{version_id}/publish') : can('POST /api/v1/parameter-sets/{parameter_id}/publish');
+  const pubC = usePublishProtectiveControl();
+  const pubCs = usePublishControlSet();
+  const k = KIND[draft.kind];
+  const pub = { scenario: pubS, parameter_set: pubP, control: pubC, control_set: pubCs }[draft.kind];
   const done = (r: { data: { status: string; checksum: string | null }; etag: string | null }) => {
     toast('Опубликовано');
     onPublished({ ...draft, status: r.data.status, checksum: r.data.checksum, etag: r.etag });
   };
+  const publish = () => {
+    if (draft.kind === 'scenario') pubS.mutate({ scenarioId: draft.scenarioId!, versionId: draft.id, etag: draft.etag }, { onSuccess: done });
+    else if (draft.kind === 'parameter_set') pubP.mutate({ id: draft.id, etag: draft.etag }, { onSuccess: done });
+    else if (draft.kind === 'control') pubC.mutate({ id: draft.id, etag: draft.etag }, { onSuccess: done });
+    else pubCs.mutate({ id: draft.id, etag: draft.etag }, { onSuccess: done });
+  };
   return (
-    <Card title={`${draft.kind === 'scenario' ? 'Сценарий' : 'Parameter set'}: ${draft.name}`}>
+    <Card title={`${k.title}: ${draft.name}`}>
       <KeyValue
         items={[
           ['Статус', <StatusBadge status={draft.status} />],
           ['Версия', `v${draft.version}`],
-          [draft.kind === 'scenario' ? 'scenario_version_id' : 'parameter_set_version_id', <Id value={draft.id} />],
+          [k.idLabel, <Id value={draft.id} />],
           ['Checksum', <Checksum value={draft.checksum} />],
           ['ETag', draft.etag ? <code>{draft.etag}</code> : '—'],
         ]}
       />
       {draft.status === 'draft' && (
         <>
-          <Notice tone="info">Черновики не возвращаются списком API (только опубликованные версии) — опубликуйте draft, чтобы он появился в каталоге и в запуске.</Notice>
+          <Notice tone="info">{note ?? 'Черновики не возвращаются списком API (только опубликованные версии) — опубликуйте draft, чтобы он появился в каталоге и в запуске.'}</Notice>
           <ErrorPanel error={pub.error} compact />
-          {canPublish ? (
+          {can(k.op) ? (
             <div className="form__actions">
-              <button
-                type="button"
-                className="btn"
-                disabled={pub.isPending}
-                onClick={() =>
-                  draft.kind === 'scenario'
-                    ? pubS.mutate({ scenarioId: draft.scenarioId!, versionId: draft.id, etag: draft.etag }, { onSuccess: done })
-                    : pubP.mutate({ id: draft.id, etag: draft.etag }, { onSuccess: done })
-                }
-              >
+              <button type="button" className="btn" disabled={pub.isPending} onClick={publish}>
                 {pub.isPending ? <Spinner inline label="Публикация…" /> : 'Опубликовать'}
               </button>
             </div>
           ) : (
-            <Notice tone="warn">Публикация требует права scenario:publish (роль Admin). Передайте ID администратору.</Notice>
+            <Notice tone="warn">Публикация требует права {k.right} (роль Admin). Передайте ID администратору.</Notice>
           )}
         </>
       )}

@@ -438,6 +438,46 @@ describe('scenario and parameter set editors', () => {
   });
 });
 
+describe('protective controls and control sets', () => {
+  const PC = '13131313-1313-4313-8313-131313131313';
+  it('protective control create / get / publish', async () => {
+    const r = await call(() => api.protectiveControls.create({ name: 'EDR', control_type: 'endpoint', description: 'EDR на серверах', status: 'x' } as never));
+    expect([r.method, r.url, r.body]).toEqual(['POST', '/api/v1/protective-controls', { name: 'EDR', control_type: 'endpoint', description: 'EDR на серверах' }]);
+    recorded = [];
+    expect((await call(() => api.protectiveControls.get(PC))).url).toBe(`/api/v1/protective-controls/${PC}`);
+    recorded = [];
+    const p = await call(() => api.protectiveControls.publish(PC, 'pc1'));
+    expect([p.method, p.url, p.headers.get('If-Match')]).toEqual(['POST', `/api/v1/protective-controls/${PC}/publish`, '"pc1"']);
+  });
+  it('control set create: эффекты только с полями схемы', async () => {
+    const r = await call(() =>
+      api.controlSets.create({
+        model_id: M,
+        name: 'EDR + backup',
+        effects: [
+          { protective_control_id: PC, target_type: 'component', target_id: C, parameter_name: 'failure_probability_multiplier', multiplier: 0.4, note: 'x' } as never,
+          { protective_control_id: PC, target_type: 'dependency', target_id: D, parameter_name: 'propagation_probability_multiplier', multiplier: 0.5 },
+        ],
+      }),
+    );
+    expect([r.method, r.url]).toEqual(['POST', '/api/v1/control-sets']);
+    expect((r.body as { effects: unknown[] }).effects[0]).toEqual({ protective_control_id: PC, target_type: 'component', target_id: C, parameter_name: 'failure_probability_multiplier', multiplier: 0.4 });
+  });
+  it('control set get / publish', async () => {
+    expect((await call(() => api.controlSets.get(CS))).url).toBe(`/api/v1/control-sets/${CS}`);
+    recorded = [];
+    const p = await call(() => api.controlSets.publish(CS, '"k1"'));
+    expect([p.method, p.url, p.headers.get('If-Match')]).toEqual(['POST', `/api/v1/control-sets/${CS}/publish`, '"k1"']);
+  });
+  it('множитель > 10 отклоняется контрактом', () => {
+    const { errors } = validateRequest(spec, {
+      method: 'POST', url: '/api/v1/control-sets', headers: new Headers(),
+      body: { model_id: M, name: 'x', effects: [{ protective_control_id: PC, target_type: 'component', target_id: C, parameter_name: 'recovery_time_multiplier', multiplier: 11 }] },
+    });
+    expect(errors.length > 0).toBe(true);
+  });
+});
+
 // Должен оставаться последним в файле: выполняется после всех contract-тестов выше.
 describe('покрытие', () => {
   it('для каждой используемой операции есть contract-тест', () => {

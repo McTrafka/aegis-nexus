@@ -5,6 +5,8 @@ import { config } from '../config';
 import { api, type ExportFormat } from './client';
 import type {
   ComparisonCreate,
+  ControlSetCreate,
+  ProtectiveControlCreate,
   ComponentCreate,
   ComponentUpdate,
   DatasetCreate,
@@ -336,5 +338,29 @@ export function usePublishParameterSet() {
   return useMutation({
     mutationFn: ({ id, etag }: { id: string; etag: string | null }) => api.parameterSets.publish(id, etag),
     onSuccess: () => qc.invalidateQueries({ queryKey: qk.parameterSets }),
+  });
+}
+
+// ---------- protective controls / control sets ----------
+export function useProtectiveControl(id: string) {
+  return useQuery({ queryKey: ['protective-control', id] as const, queryFn: ({ signal }) => api.protectiveControls.get(id, signal), enabled: !!id, retry: 0 });
+}
+export function useControlSet(id: string) {
+  return useQuery({ queryKey: ['control-set', id] as const, queryFn: ({ signal }) => api.controlSets.get(id, signal), enabled: !!id, retry: 0 });
+}
+export function useCreateProtectiveControl() {
+  return useMutation({ mutationFn: (body: ProtectiveControlCreate) => api.protectiveControls.create(body) });
+}
+export function usePublishProtectiveControl() {
+  return useMutation({ mutationFn: ({ id, etag }: { id: string; etag: string | null }) => api.protectiveControls.publish(id, etag) });
+}
+export function useCreateControlSet() {
+  return useMutation({ mutationFn: (body: ControlSetCreate) => api.controlSets.create(body) });
+}
+export function usePublishControlSet() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, etag }: { id: string; etag: string | null }) => api.controlSets.publish(id, etag),
+    onSuccess: () => qc.invalidateQueries({ queryKey: qk.controlSets }),
   });
 }

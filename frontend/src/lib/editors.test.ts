@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildParameterSet, buildScenario } from './editors';
+import { buildControlSet, buildParameterSet, buildScenario } from './editors';
 
 const C1 = '22222222-2222-4222-8222-222222222201';
 const C2 = '22222222-2222-4222-8222-222222222202';
@@ -35,4 +35,16 @@ describe('buildParameterSet', () => {
   it('deterministic — без итераций', () => expect(buildParameterSet({ ...base, mode: 'deterministic' }).body?.monte_carlo_iterations).toBeNull());
   it('итерации > 5000', () => expect(buildParameterSet({ ...base, iterations: '5001' }).errors[0]).toContain('1…5000'));
   it('parameters — только объект', () => expect(buildParameterSet({ ...base, parameters: '[1]' }).errors[0]).toContain('JSON-объект'));
+});
+
+describe('buildControlSet', () => {
+  const PC = '13131313-1313-4313-8313-131313131313';
+  it('собирает эффекты', () => {
+    const { body } = buildControlSet(M, 'EDR', [{ control_id: PC, target_type: 'component', target_id: C1, parameter_name: 'failure_probability_multiplier', multiplier: '0.4' }]);
+    expect(body).toEqual({ model_id: M, name: 'EDR', effects: [{ protective_control_id: PC, target_type: 'component', target_id: C1, parameter_name: 'failure_probability_multiplier', multiplier: 0.4 }] });
+  });
+  it('множитель 0…10 и цель обязательна', () => {
+    const r = buildControlSet(M, 'EDR', [{ control_id: PC, target_type: 'redundancy_group', target_id: 'abc', parameter_name: 'recovery_time_multiplier', multiplier: '12' }]);
+    expect(r.errors.length).toBe(2);
+  });
 });

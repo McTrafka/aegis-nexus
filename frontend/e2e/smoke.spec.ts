@@ -171,3 +171,29 @@ test('сценарий и parameter set: создание draft и публик�
   await expect(pg.getByText('Опубликовано').first()).toBeVisible();
   expect(violations).toEqual([]);
 });
+
+test('защитный контроль и Control Set: создание и публикация', async ({ page: pg }) => {
+  const { violations } = await mockApi(pg, { loggedIn: true });
+  await pg.goto('/simulation/controls');
+  await pg.getByRole('button', { name: /Новый контроль/ }).click();
+  const d1 = pg.getByRole('dialog');
+  await d1.getByLabel('Название', { exact: true }).fill('EDR');
+  await d1.getByLabel('Тип контроля').fill('endpoint');
+  await d1.getByRole('button', { name: 'Создать draft' }).click();
+  await expect(pg.getByText('Защитный контроль: EDR')).toBeVisible();
+  await pg.getByRole('button', { name: 'Опубликовать' }).click();
+  await expect(pg.getByText('Опубликовано').first()).toBeVisible();
+
+  await pg.getByRole('button', { name: /Новый Control Set/ }).click();
+  const d2 = pg.getByRole('dialog');
+  await d2.getByLabel('Модель (published)').selectOption(M);
+  await d2.getByLabel('Название набора').fill('EDR set');
+  await d2.getByRole('button', { name: /Эффект/ }).click();
+  await d2.getByLabel('Цель эффекта 1').selectOption({ label: 'ERP (erp)' });
+  await d2.getByLabel('Множитель 1').fill('0.4');
+  await d2.getByRole('button', { name: 'Создать draft' }).click();
+  await expect(pg.getByText('Control Set: EDR set')).toBeVisible();
+  await pg.getByRole('button', { name: 'Опубликовать' }).click();
+  await expect(pg.getByText('Опубликовано').first()).toBeVisible();
+  expect(violations).toEqual([]);
+});
