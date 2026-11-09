@@ -114,9 +114,19 @@ def profile_records(
     records: Iterable[dict[str, Any]],
     *,
     max_rows: int = MAX_PROFILE_ROWS,
+    distinct_budget: int | None = None,
 ) -> dict[str, Any]:
+    """Profile records.
+
+    ``distinct_budget`` bounds the total number of distinct-value fingerprints
+    kept across all columns; it is split evenly between columns. ``None`` keeps
+    the per-column limit of ``MAX_DISTINCT_TRACKED``.
+    """
     if not 1 <= max_rows <= MAX_PROFILE_ROWS:
         raise DatasetValidationError("profile.row_limit_invalid", "Invalid profiling row limit")
+    if distinct_budget is not None and distinct_budget < 1:
+        raise DatasetValidationError("profile.distinct_budget_invalid", "Invalid distinct budget")
+    distinct_limit = MAX_DISTINCT_TRACKED
 
     columns: list[str] | None = None
     type_counts: dict[str, Counter[str]] = {}
@@ -156,6 +166,8 @@ def profile_records(
                     "schema.duplicate_column",
                     "Dataset column names must be unique",
                 )
+            if distinct_budget is not None:
+                distinct_limit = max(1, min(MAX_DISTINCT_TRACKED, distinct_budget // len(columns)))
             type_counts = {column: Counter() for column in columns}
             distinct = {column: set() for column in columns}
         elif set(record_columns) != set(columns):
@@ -180,7 +192,7 @@ def profile_records(
                     "schema.cell_too_large",
                     f"Column {column} contains a value exceeding the safety limit",
                 )
-            if len(distinct[column]) < MAX_DISTINCT_TRACKED:
+            if len(distinct[column]) < distinct_limit:
                 distinct[column].add(_fingerprint(serialized))
 
             text_value = str(value)
@@ -235,7 +247,7 @@ def profile_records(
                 "missing_count": missing,
                 "missing_ratio": round(missing / row_count, 8),
                 "distinct_count_lower_bound": len(distinct[column]),
-                "distinct_count_capped": len(distinct[column]) == MAX_DISTINCT_TRACKED,
+                "distinct_count_capped": len(distinct[column]) >= distinct_limit,
             }
         )
 

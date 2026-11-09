@@ -115,3 +115,58 @@ def test_nul_in_column_name_fails_validation_instead_of_reaching_database(tmp_pa
     outcome = profile_quarantined_file(path, "ndjson")
     assert outcome.failure_code == "schema.column_name_invalid"
     assert "\x00" not in json.dumps(outcome.findings[0].location_document)
+
+
+def test_csv_literals_are_typed_but_identifiers_keep_text(tmp_path: Path) -> None:
+    path = store(tmp_path, "asset", "n,x,flag,code,phone\n1,0.5,true,007,+77011234567\n2,1.5,false,010,+77011234568\n")
+    outcome = profile_quarantined_file(path, "csv")
+    types = {column.source_name: column.inferred_type for column in outcome.columns}
+    assert types == {"n": "integer", "x": "number", "flag": "boolean", "code": "string", "phone": "string"}
+    assert ("personal_data", "phone") in {(f.finding_type, f.column_name) for f in outcome.findings}
+
+
+def test_missing_values_produce_findings_with_graded_severity(tmp_path: Path) -> None:
+    path = store(tmp_path, "asset", "a,b,c\n1,,\n2,x,\n")
+    outcome = profile_quarantined_file(path, "csv")
+    missing = {f.column_name: f for f in outcome.findings if f.finding_type == "missing_value"}
+    assert missing["b"].severity == "info" and missing["b"].occurrence_count == 1
+    assert missing["c"].severity == "warning" and missing["c"].occurrence_count == 2
+    assert outcome.status == "review_required"
+
+
+def test_info_only_findings_do_not_require_review(tmp_path: Path) -> None:
+    path = store(tmp_path, "asset", "a,b\n1,\n2,x\n")
+    outcome = profile_quarantined_file(path, "csv")
+    assert {f.severity for f in outcome.findings} == {"info"}
+    assert outcome.status == "profiled"
+
+
+def test_unkeyed_value_fingerprints_are_never_persisted(tmp_path: Path) -> None:
+    iin = "990101300123"
+    path = store(tmp_path, "asset", f'{{"client": "{iin}"}}\n')
+    plain = sha256(iin.encode()).hexdigest()
+
+    without_key = profile_quarantined_file(path, "ndjson")
+    assert all(f.value_fingerprint is None for f in without_key.findings)
+    assert plain not in json.dumps(without_key.summary)
+
+    keyed = profile_quarantined_file(path, "ndjson", fingerprint_key=b"k" * 32)
+    (finding,) = [f for f in keyed.findings if f.finding_type == "personal_data"]
+    assert finding.value_fingerprint and finding.value_fingerprint != plain
+    assert plain not in json.dumps(keyed.summary) and iin not in json.dumps(keyed.summary)
+
+
+def test_summary_checksum_is_recomputed_over_persisted_content(tmp_path: Path) -> None:
+    from aegis_nexus.external_dataset_profiling import _summary_checksum
+
+    path = store(tmp_path, "asset", '{"email": "a@b.kz"}\n')
+    outcome = profile_quarantined_file(path, "ndjson")
+    assert outcome.checksum == _summary_checksum(outcome.summary)
+
+
+def test_distinct_budget_caps_tracking(tmp_path: Path) -> None:
+    path = store(tmp_path, "asset", "a,b\n" + "".join(f"{i},{i}\n" for i in range(50)))
+    outcome = profile_quarantined_file(path, "csv", distinct_budget=20)
+    columns = {c["name"]: c for c in outcome.summary["columns"]}
+    assert columns["a"]["distinct_count_lower_bound"] == 10
+    assert columns["a"]["distinct_count_capped"] is True
