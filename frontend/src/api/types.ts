@@ -54,6 +54,11 @@ export type PublicationDecision = S['PublicationDecision'];
 // --- synthetic ML ---
 export type DatasetCreate = S['DatasetCreate'];
 export type DatasetRead = S['DatasetRead'];
+export type ExternalDatasetAssetRead = S['ExternalDatasetAssetRead'];
+export type ExternalDatasetValidationJobCreate = S['ExternalDatasetValidationJobCreate'];
+export type ExternalDatasetValidationJobRead = S['ExternalDatasetValidationJobRead'];
+export type ExternalDatasetValidationJobDetail = S['ExternalDatasetValidationJobDetail'];
+export type ExternalDatasetVersionRead = S['ExternalDatasetVersionRead'];
 export type DatasetPage = S['DatasetPage'];
 export type TrainCreate = S['TrainCreate'];
 export type MlModelRead = S['aegis_nexus__routers__ml__ModelRead'];

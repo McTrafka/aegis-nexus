@@ -10,9 +10,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from hashlib import sha256
+import hmac
+import json
+from math import isfinite
 from pathlib import Path
 import re
-from typing import Any
+from typing import Any, Iterable, Iterator
 
 from aegis_nexus.external_dataset_readers import records_for_asset
 from aegis_nexus.external_dataset_validation import (
@@ -28,6 +31,9 @@ _MAX_NAME_LENGTH = 255
 _NON_IDENTIFIER = re.compile(r"[^\w]+", re.UNICODE)
 _SENSITIVITY_RANK = {"none": 0, "personal": 1, "secret": 2}
 _FINDING_SENSITIVITY = {"personal_data": "personal", "secret": "secret"}
+_CSV_INTEGER = re.compile(r"-?(?:0|[1-9][0-9]{0,17})")
+_CSV_NUMBER = re.compile(r"-?(?:0|[1-9][0-9]*)\.[0-9]+(?:[eE][-+]?[0-9]+)?")
+_REVIEW_SEVERITIES = frozenset({"warning", "critical"})
 
 
 class QuarantineAccessError(ValueError):
@@ -141,6 +147,77 @@ def _column_sensitivity(findings: list[dict[str, Any]]) -> dict[str, str]:
     return sensitivity
 
 
+def _csv_value(value: Any) -> Any:
+    if not isinstance(value, str):
+        return value
+    if value == "":
+        return None
+    if _CSV_INTEGER.fullmatch(value):
+        return int(value)
+    if _CSV_NUMBER.fullmatch(value):
+        number = float(value)
+        return number if isfinite(number) else value
+    if value in {"true", "false"}:
+        return value == "true"
+    return value
+
+
+def typed_csv_records(records: Iterable[dict[str, Any]]) -> Iterator[dict[str, Any]]:
+    """Give CSV text cells the type they unambiguously denote.
+
+    Only canonical literals are converted, so values such as ``007`` or
+    ``+77011234567`` stay strings and personal-data detection, which works on
+    the textual form, is unaffected.
+    """
+    for record in records:
+        yield {key: _csv_value(value) for key, value in record.items()}
+
+
+def _summary_checksum(summary: dict[str, Any]) -> str:
+    body = {key: value for key, value in summary.items() if key != "checksum"}
+    return sha256(
+        json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+
+
+def finalize_summary(summary: dict[str, Any], *, fingerprint_key: bytes | None) -> dict[str, Any]:
+    """Make a core summary safe to persist and add missing-value findings.
+
+    The core fingerprints are unkeyed SHA-256 digests of the matched values;
+    for low-entropy personal data (IIN, phone numbers) they are reversible by
+    enumeration. They are replaced by an HMAC under a server-side key, or
+    dropped when no key is configured. The checksum is recomputed.
+    """
+    findings = []
+    for finding in summary["findings"]:
+        protected = dict(finding)
+        digest = finding.get("value_fingerprint")
+        if digest is None or fingerprint_key is None:
+            protected["value_fingerprint"] = None
+        else:
+            protected["value_fingerprint"] = hmac.new(
+                fingerprint_key, digest.encode("ascii"), "sha256"
+            ).hexdigest()
+        findings.append(protected)
+    for column in summary["columns"]:
+        missing = int(column["missing_count"])
+        if not missing:
+            continue
+        findings.append(
+            {
+                "finding_type": "missing_value",
+                "severity": "warning" if missing == summary["row_count"] else "info",
+                "column_name": column["name"],
+                "occurrence_count": missing,
+                "value_fingerprint": None,
+            }
+        )
+    result = {key: value for key, value in summary.items() if key != "checksum"}
+    result["findings"] = findings
+    result["checksum"] = _summary_checksum(result)
+    return result
+
+
 def outcome_from_summary(summary: dict[str, Any]) -> ProfileOutcome:
     findings = list(summary["findings"])
     sensitivity = _column_sensitivity(findings)
@@ -177,7 +254,8 @@ def outcome_from_summary(summary: dict[str, Any]) -> ProfileOutcome:
         )
         for finding in findings
     )
-    status = "review_required" if finding_rows else "profiled"
+    needs_review = any(finding.severity in _REVIEW_SEVERITIES for finding in finding_rows)
+    status = "review_required" if needs_review else "profiled"
     return ProfileOutcome(status=status, summary=summary, columns=columns, findings=finding_rows)
 
 
@@ -208,6 +286,8 @@ def profile_quarantined_file(
     asset_format: str,
     *,
     max_rows: int = MAX_PROFILE_ROWS,
+    distinct_budget: int | None = None,
+    fingerprint_key: bytes | None = None,
 ) -> ProfileOutcome:
     """Profile a verified quarantined file; validation errors become a failed outcome."""
     if asset_format not in PROFILE_READY_FORMATS:
@@ -216,7 +296,10 @@ def profile_quarantined_file(
             "Profiling for this quarantined format is not enabled yet",
         )
     try:
-        summary = profile_records(records_for_asset(path, asset_format), max_rows=max_rows)
-        return outcome_from_summary(summary)
+        records = records_for_asset(path, asset_format)
+        if asset_format == "csv":
+            records = typed_csv_records(records)
+        summary = profile_records(records, max_rows=max_rows, distinct_budget=distinct_budget)
+        return outcome_from_summary(finalize_summary(summary, fingerprint_key=fingerprint_key))
     except DatasetValidationError as error:
         return failed_outcome(error)

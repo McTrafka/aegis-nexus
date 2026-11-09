@@ -25,6 +25,9 @@ const DS = '88888888-8888-4888-8888-888888888888'; // dataset
 const ML = '99999999-9999-4999-8999-999999999999'; // ml model
 const RK = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'; // risk
 const RA = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'; // response action
+const XA = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'; // external dataset asset
+const XJ = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'; // validation job
+const XV = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'; // external dataset version
 
 let recorded: RecordedRequest[] = [];
 const exercised = new Set<string>();
@@ -261,6 +264,28 @@ describe('synthetic ML', () => {
   it('predict: run_id', async () => {
     const r = await call(() => api.ml.predict(ML, { run_id: R }));
     expect([r.method, r.url, r.body]).toEqual(['POST', `/api/v1/ml/models/${ML}/predictions`, { run_id: R }]);
+  });
+});
+
+describe('external datasets (V14.3.2)', () => {
+  it('startValidation: только dataset_name, CSRF', async () => {
+    const extra = { dataset_name: 'customers', training: true, status: 'approved' } as unknown as { dataset_name: string };
+    const r = await call(() => api.externalDatasets.startValidation(XA, extra));
+    expect([r.method, r.url, r.body]).toEqual(['POST', `/api/v1/ml/external-datasets/uploads/${XA}/validation-jobs`, { dataset_name: 'customers' }]);
+  });
+  it('чтение актива, заданий, отчёта и версий', async () => {
+    const cases: Array<[() => Promise<unknown>, string]> = [
+      [() => api.externalDatasets.asset(XA), `/api/v1/ml/external-datasets/uploads/${XA}`],
+      [() => api.externalDatasets.validationJobs(XA), `/api/v1/ml/external-datasets/uploads/${XA}/validation-jobs`],
+      [() => api.externalDatasets.validationJob(XJ), `/api/v1/ml/external-datasets/validation-jobs/${XJ}`],
+      [() => api.externalDatasets.profiles(XA), `/api/v1/ml/external-datasets/uploads/${XA}/profiles`],
+      [() => api.externalDatasets.version(XV), `/api/v1/ml/external-datasets/versions/${XV}`],
+    ];
+    for (const [fn, url] of cases) {
+      recorded = [];
+      const r = await call(fn);
+      expect([r.method, r.url, r.body]).toEqual(['GET', url, undefined]);
+    }
   });
 });
 

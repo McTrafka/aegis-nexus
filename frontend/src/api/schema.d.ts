@@ -211,7 +211,7 @@ export interface components {
       detected_media_type: string;
       byte_size: number;
       sha256: string;
-      status: "quarantined";
+      status: "quarantined" | "validating" | "profiled" | "review_required" | "failed";
       created_at: string;
     };
     ExternalDatasetColumnRead: {
@@ -236,8 +236,39 @@ export interface components {
       status: "open" | "accepted" | "resolved" | "false_positive";
       code: string | null;
     };
-    ExternalDatasetProfileCreate: {
-      name: string;
+    ExternalDatasetValidationJobCreate: {
+      dataset_name: string;
+    };
+    ExternalDatasetValidationJobDetail: {
+      id: string;
+      asset_id: string;
+      dataset_name: string;
+      status: "queued" | "running" | "completed" | "error";
+      profiler_version: string;
+      max_rows: number;
+      outcome: "profiled" | "review_required" | "failed" | null;
+      failure_code: string | null;
+      dataset_version_id: string | null;
+      training_eligible: false;
+      created_at: string;
+      started_at: string | null;
+      completed_at: string | null;
+      report: components["schemas"]["ExternalDatasetVersionRead"] | null;
+    };
+    ExternalDatasetValidationJobRead: {
+      id: string;
+      asset_id: string;
+      dataset_name: string;
+      status: "queued" | "running" | "completed" | "error";
+      profiler_version: string;
+      max_rows: number;
+      outcome: "profiled" | "review_required" | "failed" | null;
+      failure_code: string | null;
+      dataset_version_id: string | null;
+      training_eligible: false;
+      created_at: string;
+      started_at: string | null;
+      completed_at: string | null;
     };
     ExternalDatasetVersionRead: {
       id: string;

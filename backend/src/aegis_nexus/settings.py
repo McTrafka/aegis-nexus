@@ -45,6 +45,25 @@ class Settings(BaseSettings):
         ge=1,
         le=1073741824,
     )
+    # Profiling limits sized for the 512 MiB API container: 250k rows x 20 columns
+    # with a 500k distinct budget peaks at about +135 MiB (measured).
+    ml_profile_max_rows: int = Field(default=250_000, ge=1, le=1_000_000)
+    ml_profile_distinct_budget: int = Field(default=500_000, ge=1_000, le=5_000_000)
+    ml_profile_max_concurrent_jobs: int = Field(default=1, ge=1, le=4)
+    ml_profile_job_stale_minutes: int = Field(default=30, ge=5, le=1440)
+    # Optional HMAC key for finding fingerprints. Without it fingerprints are not stored.
+    ml_fingerprint_key_file: Path | None = None
+
+    def ml_fingerprint_key(self) -> bytes | None:
+        if self.ml_fingerprint_key_file is None:
+            return None
+        try:
+            key = self.ml_fingerprint_key_file.read_bytes().strip()
+        except OSError as exc:
+            raise RuntimeError("ML fingerprint key file is unavailable") from exc
+        if len(key) < 32:
+            raise RuntimeError("ML fingerprint key must contain at least 32 bytes")
+        return key
 
     def database_url(self) -> URL:
         try:
