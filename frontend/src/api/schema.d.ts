@@ -214,6 +214,51 @@ export interface components {
       status: "quarantined";
       created_at: string;
     };
+    ExternalDatasetColumnRead: {
+      ordinal_no: number;
+      source_name: string;
+      normalized_name: string;
+      inferred_type: "string" | "integer" | "number" | "boolean" | "date" | "datetime";
+      column_role: "feature" | "target" | "identifier" | "group" | "ignored";
+      nullable: boolean;
+      sensitivity: "none" | "personal" | "secret" | "restricted";
+      missing_count: number;
+      missing_ratio: number;
+      distinct_count_lower_bound: number;
+      distinct_count_capped: boolean;
+    };
+    ExternalDatasetFindingRead: {
+      id: string;
+      finding_type: "personal_data" | "secret" | "duplicate" | "missing_value" | "schema" | "quality" | "target_leakage";
+      severity: "info" | "warning" | "critical";
+      column_name: string | null;
+      occurrence_count: number;
+      status: "open" | "accepted" | "resolved" | "false_positive";
+      code: string | null;
+    };
+    ExternalDatasetProfileCreate: {
+      name: string;
+    };
+    ExternalDatasetVersionRead: {
+      id: string;
+      asset_id: string;
+      name: string;
+      version_no: number;
+      dataset_mode: "external";
+      status: "profiled" | "review_required" | "failed";
+      training_eligible: false;
+      row_count: number | null;
+      column_count: number | null;
+      missing_cell_count: number | null;
+      duplicate_row_count: number | null;
+      profiler_version: string | null;
+      profile_checksum: string | null;
+      failure_code: string | null;
+      created_at: string;
+      profiled_at: string | null;
+      columns: (components["schemas"]["ExternalDatasetColumnRead"])[];
+      findings: (components["schemas"]["ExternalDatasetFindingRead"])[];
+    };
     HTTPValidationError: {
       detail?: (components["schemas"]["ValidationError"])[];
     };
