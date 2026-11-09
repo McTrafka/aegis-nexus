@@ -72,6 +72,9 @@ export interface components {
       assessed_by: string;
       assessed_at: string;
     };
+    Body_upload_external_dataset_api_v1_ml_external_datasets_uploads_post: {
+      file: string;
+    };
     Body_upload_import_api_v1_imports_post: {
       files: (string)[];
     };
@@ -199,6 +202,17 @@ export interface components {
       weight?: number | string | null;
       propagation_probability?: number | string | null;
       delay_steps?: number | null;
+    };
+    ExternalDatasetAssetRead: {
+      id: string;
+      original_filename: string;
+      asset_format: "csv" | "json" | "ndjson" | "parquet" | "xlsx";
+      declared_media_type: string | null;
+      detected_media_type: string;
+      byte_size: number;
+      sha256: string;
+      status: "quarantined";
+      created_at: string;
     };
     HTTPValidationError: {
       detail?: (components["schemas"]["ValidationError"])[];
