@@ -213,7 +213,7 @@ export function SimulationPage() {
           <NotInApi title="Параметры ТЗ, которых нет в RunCreate" needs={['область охвата', 'длительность', 'выбранные активы', 'подтверждение запуска уполномоченным пользователем']} />
           {errors.scenario && <Notice tone="error">{errors.scenario}</Notice>}
           <ErrorPanel error={create.error} compact />
-          {can('run.create') ? (
+          {can('POST /api/v1/simulation-runs') ? (
             <button type="button" className="btn btn--primary btn--block" disabled={create.isPending || !scenario} onClick={launch}>
               {create.isPending ? <Spinner inline label="Запуск…" /> : <><Icon name="play" /> Запустить стимуляцию</>}
             </button>

@@ -3,7 +3,8 @@ import { readyState } from './health';
 import { ApiError } from '../api/problem';
 import { csvCell, toCsv } from './csv';
 import { shortChecksum, shortId } from './format';
-import { can, userRoles } from '../auth/rbac';
+import { can, knownOperations, userRoles } from '../auth/rbac';
+import spec from '../../contract/openapi-0.13.0-working.json';
 
 describe('csv', () => {
   it('экранирует кавычки, запятые и переводы строк', () => {
@@ -27,19 +28,38 @@ describe('format', () => {
   it('сокращает checksum', () => expect(shortChecksum('sha256:' + 'a'.repeat(64))).toBe('aaaaaaaaaaaa…aaaa'));
 });
 
-describe('rbac', () => {
+describe('rbac (зеркало backend)', () => {
+  const u = (...roles: Array<'Admin' | 'Modeler' | 'Analyst' | 'Viewer'>) => ({ id: '1', username: 'u', roles });
   it('роли из UserSummary.roles в каноническом порядке', () => {
-    expect(userRoles({ id: '1', username: 'u', roles: ['Viewer', 'Admin', 'Analyst'] })).toEqual(['Admin', 'Analyst', 'Viewer']);
+    expect(userRoles(u('Viewer', 'Admin', 'Analyst'))).toEqual(['Admin', 'Analyst', 'Viewer']);
   });
-  it('Viewer не может запускать симуляции', () => {
-    expect(can({ id: '1', username: 'u', roles: ['Viewer'] }, 'run.create')).toBe(false);
-    expect(can({ id: '1', username: 'u', roles: ['Viewer'] }, 'result.export')).toBe(true);
+  it('Viewer читает и экспортирует, но не запускает симуляции', () => {
+    expect(can(u('Viewer'), 'POST /api/v1/simulation-runs')).toBe(false);
+    expect(can(u('Viewer'), 'GET /api/v1/simulation-runs/{run_id}/export')).toBe(true);
+  });
+  it('Modeler редактирует модели и импортирует, но не запускает симуляции', () => {
+    expect(can(u('Modeler'), 'POST /api/v1/models')).toBe(true);
+    expect(can(u('Modeler'), 'POST /api/v1/imports')).toBe(true);
+    expect(can(u('Modeler'), 'POST /api/v1/simulation-runs')).toBe(false);
+  });
+  it('Analyst запускает симуляции и ведёт сценарии, но не меняет модели', () => {
+    expect(can(u('Analyst'), 'POST /api/v1/simulation-runs')).toBe(true);
+    expect(can(u('Analyst'), 'POST /api/v1/scenarios')).toBe(true);
+    expect(can(u('Analyst'), 'POST /api/v1/models')).toBe(false);
   });
   it('публикация модели — только Admin', () => {
-    expect(can({ id: '1', username: 'u', roles: ['Modeler'] }, 'model.publish')).toBe(false);
-    expect(can({ id: '1', username: 'u', roles: ['Admin'] }, 'model.publish')).toBe(true);
+    expect(can(u('Modeler'), 'POST /api/v1/models/{model_id}/publish')).toBe(false);
+    expect(can(u('Admin'), 'POST /api/v1/models/{model_id}/publish')).toBe(true);
   });
-  it('без пользователя — ничего', () => expect(can(null, 'result.export')).toBe(false));
+  it('без пользователя — ничего', () => expect(can(null, 'GET /api/v1/risks')).toBe(false));
+  it('операции без требований — только аутентификация', () => expect(can(u('Viewer'), 'GET /api/v1/models')).toBe(true));
+  it('матрица операций совпадает с OpenAPI', () => {
+    const contract = spec as unknown as { paths: Record<string, Record<string, unknown>> };
+    const ops = Object.entries(contract.paths).flatMap(([p, o]) =>
+      Object.keys(o).filter((m) => ['get', 'post', 'put', 'patch', 'delete'].includes(m)).map((m) => `${m.toUpperCase()} ${p}`),
+    );
+    expect([...ops].sort()).toEqual([...knownOperations()].sort());
+  });
 });
 
 describe('readyState (/health/ready)', () => {

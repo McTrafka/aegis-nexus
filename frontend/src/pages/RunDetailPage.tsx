@@ -31,7 +31,7 @@ export function RunDetailPage() {
   if (run.error || !run.data) return <ErrorPanel error={run.error} onRetry={() => run.refetch()} />;
   const r = run.data;
   const active = isRunActive(r.status);
-  const canCancel = can('run.cancel') && (r.status === 'queued' || r.status === 'running');
+  const canCancel = can('POST /api/v1/simulation-runs/{run_id}/cancel') && (r.status === 'queued' || r.status === 'running');
   const errorText = r.error ? String(r.error.detail ?? r.error.message ?? r.error.title ?? JSON.stringify(r.error)) : null;
 
   return (
@@ -44,7 +44,7 @@ export function RunDetailPage() {
             {completed && (
               <Link className="btn" to={r.control_set_id ? `/simulation/compare?treated=${r.id}` : `/simulation/compare?baseline=${r.id}`}>Сравнить</Link>
             )}
-            {completed && can('result.approve') && (
+            {completed && can('POST /api/v1/simulation-runs/{run_id}/publication/approve') && (
               <button type="button" className="btn" onClick={() => setConfirm('approve')}>Утвердить публикацию</button>
             )}
             {canCancel && (
@@ -95,7 +95,7 @@ export function RunDetailPage() {
             result={normalized}
             isTreated={!!r.control_set_id}
             cascade={steps}
-            exportSlot={can('result.export') && <ServerExport mutation={exporter} fileBase={`aegis-run-${r.id}`} />}
+            exportSlot={can('GET /api/v1/simulation-runs/{run_id}/export') && <ServerExport mutation={exporter} fileBase={`aegis-run-${r.id}`} />}
           />
         ) : null)}
 

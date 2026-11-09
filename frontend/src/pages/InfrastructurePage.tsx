@@ -190,7 +190,7 @@ export function InfrastructurePage() {
   const links = asset ? directLinks(asset.id, dependencies) : { dependsOn: [], affects: [] };
   const critical = components.filter((c) => c.criticality === 'critical');
   const m = model.data?.data;
-  const canAdd = !!m && m.status === 'draft' && can('model.edit');
+  const canAdd = !!m && m.status === 'draft' && can('POST /api/v1/models/{model_id}/components');
 
   const set = (k: string, v: string | null) => {
     const next = new URLSearchParams(params);

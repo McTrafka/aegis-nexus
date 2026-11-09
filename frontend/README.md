@@ -111,17 +111,14 @@ HTML и traceback не показываются.
 
 ## RBAC
 
-Клиентская матрица (`src/auth/rbac.ts`) только скрывает/отключает элементы UI; окончательная проверка —
-сервер (403). `UserSummary.roles` — `Admin | Modeler | Analyst | Viewer`.
+UI не держит собственную матрицу ролей. `contract/permissions.json` генерируется из backend командой
+`python scripts/export_frontend_permissions.py` (корень репозитория): роли → права из `ROLE_PERMISSIONS`
+и «METHOD /path» → права из `require_permission` каждого маршрута. Backend-тест
+`test_frontend_permissions_sync` падает, если файл устарел, а frontend-тест сверяет список операций с OpenAPI.
 
-| Операция | Admin | Modeler | Analyst | Viewer |
-|---|:-:|:-:|:-:|:-:|
-| Модели: create / edit / состав / validate / submit / next version | ✓ | ✓ | | |
-| Модели: publish / archive; утверждение публикации результата | ✓ | | | |
-| Запуск / отмена симуляции | ✓ | ✓ | ✓ | |
-| Экспорт результатов и сравнений | ✓ | ✓ | ✓ | ✓ |
-| ML: датасет, обучение, inference | ✓ | ✓ | ✓ | |
-| ML: publish | ✓ | | | |
+Элементы UI проверяют право на ту операцию, которую вызовут: `can('POST /api/v1/simulation-runs')`.
+Пустой список прав у операции означает, что backend проверяет доступ по объекту (например, draft/published),
+поэтому UI показывает элемент и полагается на ответ сервера. Окончательная проверка — backend (403).
 
 ## Открытые вопросы к контракту
 

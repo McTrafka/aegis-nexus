@@ -16,7 +16,7 @@ import {
 } from '../api/queries';
 import type { ComponentRead, Criticality, DependencyRead, DependencyType, ModelRead, ModelStatus, ModelValidationReport } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
-import type { Permission } from '../auth/rbac';
+import type { Operation } from '../auth/rbac';
 import { DataTable, type Column } from '../components/DataTable';
 import { ErrorPanel } from '../components/ErrorPanel';
 import { Card, Checksum, ConfirmDialog, DateTime, Field, Id, KeyValue, Modal, Notice, PageHeader, Spinner, StatusBadge } from '../components/ui';
@@ -27,17 +27,17 @@ import { formatNumber } from '../lib/format';
 interface ActionDef {
   action: ModelAction;
   label: string;
-  perm: Permission;
+  perm: Operation;
   allowed: ModelStatus[];
   confirm: string;
   danger?: boolean;
 }
 
 const ACTIONS: ActionDef[] = [
-  { action: 'submit', label: 'Submit', perm: 'model.submit', allowed: ['draft'], confirm: 'Отправить модель на проверку? Статус сменится на validating, редактирование станет недоступно.' },
-  { action: 'publish', label: 'Publish', perm: 'model.publish', allowed: ['validating'], confirm: 'Опубликовать модель? Опубликованная версия неизменяема и станет доступна для сценариев и запусков.' },
-  { action: 'archive', label: 'Archive', perm: 'model.archive', allowed: ['published'], confirm: 'Архивировать модель? Новые сценарии и запуски на ней будут недоступны.', danger: true },
-  { action: 'version', label: 'Создать следующую версию', perm: 'model.version', allowed: ['published', 'archived'], confirm: 'Создать новую draft-версию на основе этой модели?' },
+  { action: 'submit', label: 'Submit', perm: 'POST /api/v1/models/{model_id}/submit', allowed: ['draft'], confirm: 'Отправить модель на проверку? Статус сменится на validating, редактирование станет недоступно.' },
+  { action: 'publish', label: 'Publish', perm: 'POST /api/v1/models/{model_id}/publish', allowed: ['validating'], confirm: 'Опубликовать модель? Опубликованная версия неизменяема и станет доступна для сценариев и запусков.' },
+  { action: 'archive', label: 'Archive', perm: 'POST /api/v1/models/{model_id}/archive', allowed: ['published'], confirm: 'Архивировать модель? Новые сценарии и запуски на ней будут недоступны.', danger: true },
+  { action: 'version', label: 'Создать следующую версию', perm: 'POST /api/v1/models/{model_id}/versions', allowed: ['published', 'archived'], confirm: 'Создать новую draft-версию на основе этой модели?' },
 ];
 
 // ---------- forms (ограничения из OpenAPI) ----------
@@ -295,7 +295,7 @@ export function ModelDetailPage() {
 
   const model = q.data.data;
   const etag = q.data.etag;
-  const editable = model.status === 'draft' && can('model.edit');
+  const editable = model.status === 'draft' && can('POST /api/v1/models/{model_id}/components');
   const components = comps.data?.items ?? [];
   const compName = new Map(components.map((c) => [c.id, c.name] as const));
   const close = () => setDialog(null);
@@ -362,7 +362,7 @@ export function ModelDetailPage() {
         subtitle={<><Link to="/infrastructure/models">Модели</Link> / v{model.version_no}</>}
         actions={
           <>
-            {can('model.validate') && (
+            {can('POST /api/v1/models/{model_id}/validate') && (
               <button type="button" className="btn" disabled={validate.isPending} onClick={() => validate.mutate()}>
                 {validate.isPending ? <Spinner inline label="Валидация…" /> : 'Валидировать'}
               </button>

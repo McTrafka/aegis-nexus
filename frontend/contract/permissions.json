@@ -1,0 +1,325 @@
+{
+  "roles": {
+    "Admin": [
+      "audit:read_export",
+      "backup:run_verify",
+      "comparison:create",
+      "comparison:read",
+      "control:publish",
+      "control_draft:manage",
+      "control_published:read",
+      "draft_model:create",
+      "draft_model:delete",
+      "draft_model:read",
+      "draft_model:update",
+      "import:commit",
+      "import:preview",
+      "import:upload",
+      "import:validate",
+      "import_report:read",
+      "infrastructure_draft:manage",
+      "infrastructure_published:read",
+      "ml:inference",
+      "ml:read",
+      "ml_dataset:manage",
+      "ml_external_dataset:approve",
+      "ml_external_dataset:read",
+      "ml_external_dataset:upload",
+      "ml_external_dataset:validate",
+      "ml_model:publish",
+      "ml_model:train",
+      "model:publish",
+      "published_model:read",
+      "result:export",
+      "result:read",
+      "result_publication:manage",
+      "risk:assess",
+      "risk:manage",
+      "risk:read",
+      "risk_response:manage",
+      "run:cancel",
+      "run:create",
+      "run:read",
+      "scenario:publish",
+      "scenario_draft:manage",
+      "scenario_published:read",
+      "users:manage"
+    ],
+    "Modeler": [
+      "draft_model:create",
+      "draft_model:delete",
+      "draft_model:read",
+      "draft_model:update",
+      "import:commit",
+      "import:preview",
+      "import:upload",
+      "import:validate",
+      "import_report:read",
+      "infrastructure_draft:manage",
+      "infrastructure_published:read",
+      "published_model:read",
+      "risk:read"
+    ],
+    "Analyst": [
+      "comparison:create",
+      "comparison:read",
+      "control_draft:manage",
+      "control_published:read",
+      "draft_model:read",
+      "import_report:read",
+      "infrastructure_published:read",
+      "ml:inference",
+      "ml:read",
+      "ml_dataset:manage",
+      "ml_external_dataset:read",
+      "ml_external_dataset:upload",
+      "ml_external_dataset:validate",
+      "ml_model:train",
+      "published_model:read",
+      "result:export",
+      "result:read",
+      "risk:assess",
+      "risk:manage",
+      "risk:read",
+      "risk_response:manage",
+      "run:cancel",
+      "run:create",
+      "run:read",
+      "scenario_draft:manage",
+      "scenario_published:read"
+    ],
+    "Viewer": [
+      "comparison:read",
+      "control_published:read",
+      "infrastructure_published:read",
+      "ml:read",
+      "ml_external_dataset:read",
+      "published_model:read",
+      "result:export",
+      "result:read",
+      "risk:read",
+      "run:read",
+      "scenario_published:read"
+    ]
+  },
+  "operations": {
+    "DELETE /api/v1/models/{model_id}/components/{component_id}": [
+      "infrastructure_draft:manage"
+    ],
+    "DELETE /api/v1/models/{model_id}/dependencies/{dependency_id}": [
+      "infrastructure_draft:manage"
+    ],
+    "GET /api/v1/api-contract": [],
+    "GET /api/v1/auth/me": [],
+    "GET /api/v1/control-sets": [
+      "control_published:read"
+    ],
+    "GET /api/v1/control-sets/{control_set_id}": [
+      "control_published:read"
+    ],
+    "GET /api/v1/health/live": [],
+    "GET /api/v1/health/ready": [],
+    "GET /api/v1/imports/{import_id}/preview": [
+      "import_report:read"
+    ],
+    "GET /api/v1/ml-capabilities": [
+      "ml:read"
+    ],
+    "GET /api/v1/ml/datasets": [
+      "ml:read"
+    ],
+    "GET /api/v1/ml/external-datasets/detector-rules": [
+      "ml_external_dataset:read"
+    ],
+    "GET /api/v1/ml/external-datasets/uploads/{asset_id}": [
+      "ml_external_dataset:read"
+    ],
+    "GET /api/v1/ml/external-datasets/uploads/{asset_id}/profiles": [
+      "ml_external_dataset:read"
+    ],
+    "GET /api/v1/ml/external-datasets/uploads/{asset_id}/validation-jobs": [
+      "ml_external_dataset:read"
+    ],
+    "GET /api/v1/ml/external-datasets/validation-jobs/{job_id}": [
+      "ml_external_dataset:read"
+    ],
+    "GET /api/v1/ml/external-datasets/versions/{version_id}": [
+      "ml_external_dataset:read"
+    ],
+    "GET /api/v1/ml/external-datasets/versions/{version_id}/provenance": [
+      "ml_external_dataset:read"
+    ],
+    "GET /api/v1/ml/models": [
+      "ml:read"
+    ],
+    "GET /api/v1/models": [],
+    "GET /api/v1/models/{model_id}": [],
+    "GET /api/v1/models/{model_id}/components": [],
+    "GET /api/v1/models/{model_id}/components/{component_id}": [],
+    "GET /api/v1/models/{model_id}/dependencies": [],
+    "GET /api/v1/models/{model_id}/dependencies/{dependency_id}": [],
+    "GET /api/v1/parameter-sets": [
+      "scenario_published:read"
+    ],
+    "GET /api/v1/protective-controls/{control_id}": [
+      "control_published:read"
+    ],
+    "GET /api/v1/risk-dashboard": [
+      "risk:read"
+    ],
+    "GET /api/v1/risks": [
+      "risk:read"
+    ],
+    "GET /api/v1/risks/{risk_id}": [
+      "risk:read"
+    ],
+    "GET /api/v1/risks/{risk_id}/actions": [
+      "risk:read"
+    ],
+    "GET /api/v1/risks/{risk_id}/assessments": [
+      "risk:read"
+    ],
+    "GET /api/v1/scenarios": [
+      "scenario_published:read"
+    ],
+    "GET /api/v1/simulation-capabilities": [],
+    "GET /api/v1/simulation-runs": [
+      "run:read"
+    ],
+    "GET /api/v1/simulation-runs/{run_id}": [
+      "run:read"
+    ],
+    "GET /api/v1/simulation-runs/{run_id}/cascade-trace": [
+      "result:read"
+    ],
+    "GET /api/v1/simulation-runs/{run_id}/export": [
+      "result:export"
+    ],
+    "GET /api/v1/simulation-runs/{run_id}/result": [
+      "result:read"
+    ],
+    "GET /api/v1/version": [],
+    "PATCH /api/v1/models/{model_id}": [
+      "draft_model:update"
+    ],
+    "PATCH /api/v1/models/{model_id}/components/{component_id}": [
+      "infrastructure_draft:manage"
+    ],
+    "PATCH /api/v1/models/{model_id}/dependencies/{dependency_id}": [
+      "infrastructure_draft:manage"
+    ],
+    "PATCH /api/v1/risk-actions/{action_id}": [
+      "risk_response:manage"
+    ],
+    "PATCH /api/v1/risks/{risk_id}": [
+      "risk:manage"
+    ],
+    "POST /api/v1/auth/login": [],
+    "POST /api/v1/auth/logout": [],
+    "POST /api/v1/control-sets": [
+      "control_draft:manage"
+    ],
+    "POST /api/v1/control-sets/{control_set_id}/publish": [
+      "control:publish"
+    ],
+    "POST /api/v1/imports": [
+      "import:upload"
+    ],
+    "POST /api/v1/imports/{import_id}/commit": [
+      "import:commit"
+    ],
+    "POST /api/v1/imports/{import_id}/validate": [
+      "import:validate"
+    ],
+    "POST /api/v1/ml/datasets": [
+      "ml_dataset:manage"
+    ],
+    "POST /api/v1/ml/external-datasets/uploads": [
+      "ml_external_dataset:upload"
+    ],
+    "POST /api/v1/ml/external-datasets/uploads/{asset_id}/validation-jobs": [
+      "ml_external_dataset:validate"
+    ],
+    "POST /api/v1/ml/external-datasets/versions/{version_id}/findings/{finding_id}/resolution": [
+      "ml_external_dataset:approve"
+    ],
+    "POST /api/v1/ml/external-datasets/versions/{version_id}/provenance": [
+      "ml_external_dataset:validate"
+    ],
+    "POST /api/v1/ml/models/train": [
+      "ml_model:train"
+    ],
+    "POST /api/v1/ml/models/{model_id}/predictions": [
+      "ml:inference"
+    ],
+    "POST /api/v1/ml/models/{model_id}/publish": [
+      "ml_model:publish"
+    ],
+    "POST /api/v1/models": [
+      "draft_model:create"
+    ],
+    "POST /api/v1/models/{model_id}/archive": [
+      "model:publish"
+    ],
+    "POST /api/v1/models/{model_id}/components": [
+      "infrastructure_draft:manage"
+    ],
+    "POST /api/v1/models/{model_id}/dependencies": [
+      "infrastructure_draft:manage"
+    ],
+    "POST /api/v1/models/{model_id}/publish": [
+      "model:publish"
+    ],
+    "POST /api/v1/models/{model_id}/submit": [
+      "draft_model:update"
+    ],
+    "POST /api/v1/models/{model_id}/validate": [
+      "draft_model:update"
+    ],
+    "POST /api/v1/models/{model_id}/versions": [
+      "draft_model:create"
+    ],
+    "POST /api/v1/parameter-sets": [
+      "scenario_draft:manage"
+    ],
+    "POST /api/v1/parameter-sets/{parameter_id}/publish": [
+      "scenario:publish"
+    ],
+    "POST /api/v1/protective-controls": [
+      "control_draft:manage"
+    ],
+    "POST /api/v1/protective-controls/{control_id}/publish": [
+      "control:publish"
+    ],
+    "POST /api/v1/risks": [
+      "risk:manage"
+    ],
+    "POST /api/v1/risks/{risk_id}/actions": [
+      "risk_response:manage"
+    ],
+    "POST /api/v1/risks/{risk_id}/assessments": [
+      "risk:assess"
+    ],
+    "POST /api/v1/scenarios": [
+      "scenario_draft:manage"
+    ],
+    "POST /api/v1/scenarios/{scenario_id}/versions/{version_id}/publish": [
+      "scenario:publish"
+    ],
+    "POST /api/v1/simulation-comparisons": [
+      "comparison:create"
+    ],
+    "POST /api/v1/simulation-comparisons/export": [
+      "result:export"
+    ],
+    "POST /api/v1/simulation-runs": [
+      "run:create"
+    ],
+    "POST /api/v1/simulation-runs/{run_id}/cancel": [
+      "run:cancel"
+    ],
+    "POST /api/v1/simulation-runs/{run_id}/publication/approve": [
+      "result_publication:manage"
+    ]
+  }
+}
