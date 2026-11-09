@@ -307,11 +307,17 @@ export const api = {
   },
 
   externalDatasets: {
+    /** Один файл (поле `file`, multipart): csv, json, ndjson, parquet, xlsx. Актив попадает в карантин. */
+    upload: (file: File) => {
+      const form = new FormData();
+      form.append('file', file, file.name);
+      return data(apiRequest<ExternalDatasetAssetRead>(E.externalDatasets.uploads, { method: 'POST', form }));
+    },
     asset: (id: string, signal?: AbortSignal) =>
       data(apiRequest<ExternalDatasetAssetRead>(E.externalDatasets.asset(id), { signal })),
     // 202 — новое задание, 200 — повтор возвращает существующее (идемпотентно).
     startValidation: (assetId: string, body: ExternalDatasetValidationJobCreate) =>
-      data(apiRequest<ExternalDatasetValidationJobRead>(E.externalDatasets.validationJobs(assetId), { method: 'POST', json: pickFields(body, ['dataset_name']) })),
+      data(apiRequest<ExternalDatasetValidationJobRead>(E.externalDatasets.validationJobs(assetId), { method: 'POST', json: pickFields(body, ['dataset_name', 'target_column']) })),
     validationJobs: (assetId: string, signal?: AbortSignal) =>
       data(apiRequest<ExternalDatasetValidationJobRead[]>(E.externalDatasets.validationJobs(assetId), { signal })),
     validationJob: (id: string, signal?: AbortSignal) =>
@@ -429,6 +435,7 @@ export const USED_OPERATIONS: ReadonlyArray<{ method: string; path: string; purp
   { method: 'POST', path: '/api/v1/imports/{import_id}/validate', purpose: 'Проверка импорта' },
   { method: 'GET', path: '/api/v1/imports/{import_id}/preview', purpose: 'Предпросмотр и отчёт проверки' },
   { method: 'POST', path: '/api/v1/imports/{import_id}/commit', purpose: 'Создание draft-модели из импорта' },
+  { method: 'POST', path: '/api/v1/ml/external-datasets/uploads', purpose: 'Загрузка внешнего датасета в карантин' },
   { method: 'GET', path: '/api/v1/ml/external-datasets/uploads/{asset_id}', purpose: 'Внешний датасет в карантине' },
   { method: 'POST', path: '/api/v1/ml/external-datasets/uploads/{asset_id}/validation-jobs', purpose: 'Запуск проверки и профилирования' },
   { method: 'GET', path: '/api/v1/ml/external-datasets/uploads/{asset_id}/validation-jobs', purpose: 'Задания проверки датасета' },

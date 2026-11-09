@@ -71,6 +71,23 @@ const STATUS_TONE: Record<string, string> = {
   healthy: 'ok',
   degraded: 'warn',
   down: 'error',
+  // внешние датасеты (V14)
+  quarantined: 'warn',
+  validating: 'accent',
+  profiled: 'info',
+  review_required: 'warn',
+  approved: 'ok',
+  approvable: 'ok',
+  error: 'error',
+  open: 'warn',
+  accepted: 'ok',
+  resolved: 'ok',
+  false_positive: 'muted',
+  info: 'info',
+  warning: 'warn',
+  personal: 'warn',
+  secret: 'error',
+  restricted: 'error',
 };
 
 export function StatusBadge({ status }: { status: string | null | undefined }) {

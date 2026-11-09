@@ -73,6 +73,7 @@ export const endpoints = {
     commit: (id: string) => `/imports/${enc(id)}/commit`,
   },
   externalDatasets: {
+    uploads: '/ml/external-datasets/uploads',
     asset: (id: string) => `/ml/external-datasets/uploads/${enc(id)}`,
     validationJobs: (assetId: string) => `/ml/external-datasets/uploads/${enc(assetId)}/validation-jobs`,
     validationJob: (id: string) => `/ml/external-datasets/validation-jobs/${enc(id)}`,
