@@ -25,6 +25,15 @@ export const PV = '66666666-6666-4666-8666-666666666666';
 export const CS = '77777777-7777-4777-8777-777777777777';
 const DS = '88888888-8888-4888-8888-888888888888';
 export const ML = '99999999-9999-4999-8999-999999999999';
+export const PCID = '13131313-1313-4313-8313-131313131313';
+export const CS_NEW = '77777777-7777-4777-8777-777777777799';
+export const IMP = 'abababab-abab-4bab-8bab-abababababab';
+export const XA = 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcdcd';
+const XJ = 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd01';
+const XV = 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd02';
+const XF1 = 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd03';
+const XF2 = 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd04';
+export const IMPORTED_MODEL = '11111111-1111-4111-8111-1111111111aa';
 
 /** Фикстура, проверенная по схеме ответа из OpenAPI. */
 export function fx<T>(schema: string, value: T): T {
@@ -113,6 +122,49 @@ const json = (route: Route, body: unknown, status = 200, headers: Record<string,
 export async function mockApi(pg: Page, opts: { loggedIn?: boolean } = {}) {
   let loggedIn = !!opts.loggedIn;
   let mlStatus: 'draft' | 'published' = 'draft';
+  // внешний датасет (V14): состояние меняется по мере действий пользователя
+  let extJob: 'none' | 'running' | 'completed' = 'none';
+  let extJobPolls = 0;
+  let extProvenance: Record<string, unknown> | null = null;
+  let extSecretResolved = false;
+  const extAsset = () => fx('ExternalDatasetAssetRead', {
+    id: XA, original_filename: 'customers.csv', asset_format: 'csv', declared_media_type: 'text/csv', detected_media_type: 'text/csv',
+    byte_size: 2048, sha256: 'a'.repeat(64), status: extJob === 'completed' ? 'review_required' : extJob === 'running' ? 'validating' : 'quarantined', created_at: T0,
+  });
+  const extJobRead = () => fx('ExternalDatasetValidationJobRead', {
+    id: XJ, asset_id: XA, dataset_name: 'customers', target_column: null, status: extJob === 'completed' ? 'completed' : 'running',
+    profiler_version: 'profiler-1.0', max_rows: 100000, outcome: extJob === 'completed' ? 'review_required' : null, failure_code: null,
+    dataset_version_id: extJob === 'completed' ? XV : null, training_eligible: false, created_at: T0, started_at: T0, completed_at: extJob === 'completed' ? T0 : null,
+  });
+  const extVersion = () => {
+    const blockers = [
+      ...(extProvenance ? [] : [{ reason: 'policy.provenance_missing', finding_id: null }]),
+      ...(extSecretResolved ? [] : [{ reason: 'policy.finding_unresolved', finding_id: XF1 }]),
+    ];
+    return fx('ExternalDatasetVersionRead', {
+      id: XV, asset_id: XA, name: 'customers', version_no: 1, dataset_mode: 'external', status: 'review_required', training_eligible: false,
+      target_column: null, row_count: 1200, column_count: 3, missing_cell_count: 14, duplicate_row_count: 2, profiler_version: 'profiler-1.0',
+      report_format: 'aegis-profile-1', detector_ruleset: 'detectors-1.0', profile_checksum: 'b'.repeat(64), failure_code: null, created_at: T0, profiled_at: T0,
+      policy: { approvable: blockers.length === 0, blockers },
+      columns: [
+        { ordinal_no: 1, source_name: 'customer_id', normalized_name: 'customer_id', inferred_type: 'integer', column_role: 'identifier', nullable: false, sensitivity: 'none', missing_count: 0, missing_ratio: 0, distinct_count_lower_bound: 1200, distinct_count_capped: false, type_counts: { integer: 1200 }, expected_min: null, expected_max: null, out_of_range_count: 0 },
+        { ordinal_no: 2, source_name: 'email', normalized_name: 'email', inferred_type: 'string', column_role: 'feature', nullable: true, sensitivity: 'personal', missing_count: 14, missing_ratio: 0.0117, distinct_count_lower_bound: 1000, distinct_count_capped: true, type_counts: { string: 1186 }, expected_min: null, expected_max: null, out_of_range_count: 0 },
+        { ordinal_no: 3, source_name: 'api_key', normalized_name: 'api_key', inferred_type: 'string', column_role: 'feature', nullable: false, sensitivity: 'secret', missing_count: 0, missing_ratio: 0, distinct_count_lower_bound: 3, distinct_count_capped: false, type_counts: { string: 1200 }, expected_min: null, expected_max: null, out_of_range_count: 0 },
+      ],
+      findings: [
+        { id: XF1, finding_type: 'secret', severity: 'critical', column_name: 'api_key', occurrence_count: 3, status: extSecretResolved ? 'false_positive' : 'open', code: 'secret.api_key', title: 'Похожие на API-ключи значения', acceptable: false, blocking: !extSecretResolved,
+          resolution: extSecretResolved ? { decision: 'false_positive', rationale: 'Синтетические тестовые токены', decided_by: U, decided_at: T0 } : null },
+        { id: XF2, finding_type: 'duplicate', severity: 'warning', column_name: null, occurrence_count: 2, status: 'open', code: 'quality.duplicate_rows', title: 'Дублирующиеся строки', acceptable: true, blocking: false, resolution: null },
+      ],
+    });
+  };
+  let importState: 'uploaded' | 'validated' | 'committed' = 'uploaded';
+  const importReport = {
+    status: 'valid',
+    schema_version: '1.0',
+    summary: { business_services: 2, components: 8, dependencies: 8, service_components: 0, redundancy_groups: 0, provenance: 0, errors: 0, warnings: 1 },
+    issues: [{ code: 'component.capacity_missing', severity: 'warning', message: 'Capacity is not set', entity_type: 'component', entity_key: 'erp', field_name: 'capacity' }],
+  };
   const violations: string[] = [];
   const seen: string[] = [];
   if (loggedIn) await pg.context().addCookies([{ name: 'aegis_csrf', value: 'csrf-1', url: 'http://localhost:4173' }]);
@@ -123,8 +175,15 @@ export async function mockApi(pg: Page, opts: { loggedIn?: boolean } = {}) {
     const m = req.method();
     const p = url.pathname.replace('/api/v1', '');
     const raw = req.postData();
-    const body = raw && (req.headers()['content-type'] ?? '').includes('json') ? JSON.parse(raw) : undefined;
-    const check = validateRequest(spec, { method: m, url: url.pathname + url.search, headers: new Headers(req.headers()), body });
+    const ctype = req.headers()['content-type'] ?? '';
+    const body = raw && ctype.includes('json') ? JSON.parse(raw) : undefined;
+    let form: Record<string, number> | undefined;
+    if (ctype.includes('multipart/form-data')) {
+      form = {};
+      const text = req.postDataBuffer()?.toString('latin1') ?? '';
+      for (const mm of text.matchAll(/Content-Disposition: form-data; name="([^"]+)"/g)) form[mm[1]] = (form[mm[1]] ?? 0) + 1;
+    }
+    const check = validateRequest(spec, { method: m, url: url.pathname + url.search, headers: new Headers(req.headers()), body, form });
     violations.push(...check.errors.map((e) => `${m} ${url.pathname}: ${e}`));
     if (check.match) seen.push(`${check.match.method} ${check.match.template}`);
     if (m !== 'GET' && p !== '/auth/login' && req.headers()['x-csrf-token'] !== 'csrf-1') violations.push(`${m} ${p}: нет X-CSRF-Token`);
@@ -138,6 +197,9 @@ export async function mockApi(pg: Page, opts: { loggedIn?: boolean } = {}) {
     }
     if (p === '/auth/logout') { loggedIn = false; return route.fulfill({ status: 204 }); }
     if (p === '/health/ready') return json(route, fx('ReadyResponse', { status: 'ready', database: 'ok' }));
+    if (p === '/health/live') return json(route, fx('LiveResponse', { status: 'alive' }));
+    if (p === '/api-contract') return json(route, fx('ApiContractResponse', { version: spec.info.version, status: 'working', openapi_url: '/api/openapi.json' }));
+    if (p === '/simulation-capabilities') return json(route, { modes: ['deterministic', 'monte_carlo'], max_iterations: 5000, max_steps: 100 });
     if (p === '/version') return json(route, fx('VersionResponse', { name: 'aegis', version: '0.13.0-working', document_status: 'working', environment: 'test', checked_at: T0 }));
     if (p === '/models') return json(route, page('aegis_nexus__routers__infrastructure__ModelPage', [model, model2]));
     if (p === `/models/${M}`) return json(route, model, 200, { ETag: '"m-v3"' });
@@ -146,8 +208,38 @@ export async function mockApi(pg: Page, opts: { loggedIn?: boolean } = {}) {
     if (p === `/models/${M}/components`) return json(route, page('ComponentPage', components));
     if (p === `/models/${M}/dependencies`) return json(route, page('DependencyPage', dependencies));
     if (p.startsWith(`/models/${M2}/`)) return json(route, page(p.endsWith('components') ? 'ComponentPage' : 'DependencyPage', []));
+    // --- scenario / parameter set editors ---
+    if (p === '/scenarios' && m === 'POST') {
+      return json(route, fx('ScenarioVersionRead', { scenario_id: svid(90), version_id: svid(91), organization_id: ORG, model_id: body.model_id, name: body.name, description: body.description ?? null, version_no: 1, status: 'draft', validation_status: 'pending', checksum: null, created_at: T0, published_at: null }), 201, { ETag: '"sc-draft"' });
+    }
+    if (p === `/scenarios/${svid(90)}/versions/${svid(91)}/publish`) {
+      if (req.headers()['if-match'] !== '"sc-draft"') return json(route, { status: 428, title: 'If-Match required', code: 'resource.precondition_required' }, 428);
+      return json(route, fx('ScenarioVersionRead', { scenario_id: svid(90), version_id: svid(91), organization_id: ORG, model_id: M, name: 'Новый сценарий', description: null, version_no: 1, status: 'published', validation_status: 'synthetic_only', checksum: 'sc1', created_at: T0, published_at: T0 }), 200, { ETag: '"sc-pub"' });
+    }
+    if (p === '/parameter-sets' && m === 'POST') {
+      return json(route, fx('ParameterSetRead', { id: '66666666-6666-4666-8666-666666666699', organization_id: ORG, model_id: body.model_id, name: body.name, version_no: 1, mode: body.mode, max_steps: body.max_steps, step_duration_minutes: String(body.step_duration_minutes ?? 60), monte_carlo_iterations: body.monte_carlo_iterations, parameters: body.parameters, checksum: null, status: 'draft', created_at: T0, published_at: null }), 201, { ETag: '"ps-draft"' });
+    }
+    if (p === '/parameter-sets/66666666-6666-4666-8666-666666666699/publish') {
+      if (req.headers()['if-match'] !== '"ps-draft"') return json(route, { status: 428, title: 'If-Match required' }, 428);
+      return json(route, fx('ParameterSetRead', { ...pset, id: '66666666-6666-4666-8666-666666666699', name: 'MC 500' }), 200, { ETag: '"ps-pub"' });
+    }
     if (p === '/scenarios') return json(route, page('ScenarioVersionPage', scenarios));
     if (p === '/parameter-sets') return json(route, page('ParameterSetPage', [pset]));
+    // --- protective controls / control sets ---
+    if (p === '/protective-controls' && m === 'POST') {
+      return json(route, fx('ProtectiveControlRead', { id: PCID, organization_id: ORG, name: body.name, control_type: body.control_type, version_no: 1, status: 'draft', description: body.description ?? null, checksum: null, created_at: T0, published_at: null }), 201, { ETag: '"pc-draft"' });
+    }
+    if (p === `/protective-controls/${PCID}/publish`) {
+      if (req.headers()['if-match'] !== '"pc-draft"') return json(route, { status: 428, title: 'If-Match required' }, 428);
+      return json(route, fx('ProtectiveControlRead', { id: PCID, organization_id: ORG, name: 'EDR', control_type: 'endpoint', version_no: 1, status: 'published', description: null, checksum: 'pc1', created_at: T0, published_at: T0 }), 200, { ETag: '"pc-pub"' });
+    }
+    if (p === '/control-sets' && m === 'POST') {
+      return json(route, fx('ControlSetRead', { id: CS_NEW, organization_id: ORG, model_id: body.model_id, name: body.name, version_no: 1, status: 'draft', checksum: null, effect_count: body.effects.length, created_at: T0, published_at: null }), 201, { ETag: '"cs-draft"' });
+    }
+    if (p === `/control-sets/${CS_NEW}/publish`) {
+      if (req.headers()['if-match'] !== '"cs-draft"') return json(route, { status: 428, title: 'If-Match required' }, 428);
+      return json(route, fx('ControlSetRead', { id: CS_NEW, organization_id: ORG, model_id: M, name: 'EDR set', version_no: 1, status: 'published', checksum: 'cs1', effect_count: 1, created_at: T0, published_at: T0 }), 200, { ETag: '"cs-pub"' });
+    }
     if (p === '/control-sets') return json(route, page('ControlSetPage', [cset]));
     if (p === '/simulation-runs' && m === 'POST') return json(route, fx('RunAccepted', { run_id: NEW_RUN, status: 'queued', status_url: `/api/v1/simulation-runs/${NEW_RUN}`, result_url: `/api/v1/simulation-runs/${NEW_RUN}/result`, correlation_id: 'c-run' }), 202);
     if (p === '/simulation-runs') return json(route, page('RunPage', runs));
@@ -159,6 +251,30 @@ export async function mockApi(pg: Page, opts: { loggedIn?: boolean } = {}) {
     if (p === `/simulation-runs/${B}/export`) return route.fulfill({ status: 200, contentType: 'text/csv', body: 'a,b\r\n1,2\r\n', headers: { 'Content-Disposition': `attachment; filename="run-${B}.csv"` } });
     if (p === '/simulation-comparisons') return json(route, { baseline_impact_score: 80, treated_impact_score: 60, absolute_reduction: 20, relative_reduction_percent: 25, paired: true });
     if (p === '/simulation-comparisons/export') return route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}', headers: { 'Content-Disposition': 'attachment; filename="comparison.json"' } });
+    // --- external datasets (V14) ---
+    if (p === '/ml/external-datasets/uploads' && m === 'POST') return json(route, extAsset(), 201);
+    if (p === `/ml/external-datasets/uploads/${XA}`) return json(route, extAsset());
+    if (p === `/ml/external-datasets/uploads/${XA}/validation-jobs` && m === 'POST') { extJob = 'running'; return json(route, extJobRead(), 202); }
+    if (p === `/ml/external-datasets/uploads/${XA}/validation-jobs`) {
+      if (extJob === 'running' && ++extJobPolls >= 2) extJob = 'completed';
+      return json(route, extJob === 'none' ? [] : [extJobRead()]);
+    }
+    if (p === `/ml/external-datasets/uploads/${XA}/profiles`) return json(route, extJob === 'completed' ? [extVersion()] : []);
+    if (p === `/ml/external-datasets/versions/${XV}`) return json(route, extVersion());
+    if (p === `/ml/external-datasets/versions/${XV}/findings/${XF1}/resolution`) { extSecretResolved = true; return json(route, extVersion(), 201); }
+    if (p === `/ml/external-datasets/versions/${XV}/provenance` && m === 'POST') {
+      extProvenance = fx('ExternalDatasetProvenanceRead', { ...body, source_uri: body.source_uri ?? null, retention_until: body.retention_until ?? null, recorded_by: U, recorded_at: T0 });
+      return json(route, extProvenance, 201);
+    }
+    if (p === `/ml/external-datasets/versions/${XV}/provenance`) {
+      return extProvenance ? json(route, extProvenance) : json(route, { status: 404, title: 'Provenance not recorded', code: 'ml.dataset.provenance_not_found' }, 404);
+    }
+    if (p === '/ml/external-datasets/detector-rules') {
+      return json(route, [
+        fx('ExternalDatasetDetectorRuleRead', { code: 'secret.api_key', finding_type: 'secret', severity: 'critical', title: 'API-ключи и токены', acceptable: false }),
+        fx('ExternalDatasetDetectorRuleRead', { code: 'quality.duplicate_rows', finding_type: 'duplicate', severity: 'warning', title: 'Дублирующиеся строки', acceptable: true }),
+      ]);
+    }
     if (p === '/ml-capabilities') return json(route, { algorithm: 'ridge-regression-local-1.0', synthetic_only: true, local_execution: true });
     if (p === '/ml/datasets' && m === 'POST') return json(route, dataset, 201);
     if (p === '/ml/datasets') return json(route, fx('DatasetPage', { items: [dataset], total: 1 }));
@@ -167,6 +283,25 @@ export async function mockApi(pg: Page, opts: { loggedIn?: boolean } = {}) {
     if (p === '/ml/models') return json(route, fx('aegis_nexus__routers__ml__ModelPage', { items: [mlModel(mlStatus)], total: 1 }));
     if (p === `/ml/models/${ML}/predictions`) {
       return json(route, fx('PredictionRead', { id: '12121212-1212-4212-8212-121212121212', model_id: ML, run_id: body.run_id, predicted_impact_score: 71.3, risk_band: 'high', validation_status: 'valid', feature_checksum: 'f1', prediction_checksum: 'p1', created_at: T0 }), 201);
+    }
+    // --- imports ---
+    if (p === '/imports' && m === 'POST') {
+      importState = 'uploaded';
+      return json(route, fx('ImportUploaded', { import_id: IMP, format: 'json', status: 'uploaded', size_bytes: 2048, content_sha256: 'e'.repeat(64), validate_url: `/api/v1/imports/${IMP}/validate`, preview_url: `/api/v1/imports/${IMP}/preview` }), 201);
+    }
+    if (p === `/imports/${IMP}/validate`) {
+      importState = 'validated';
+      return json(route, fx('ImportValidationAccepted', { import_id: IMP, status: 'validated', validation_status: 'valid', preview_url: `/api/v1/imports/${IMP}/preview`, issue_count: 1 }), 202);
+    }
+    if (p === `/imports/${IMP}/preview`) {
+      return json(route, fx('ImportPreview', {
+        import_id: IMP, status: importState, format: 'json', original_filename: 'infra.json', size_bytes: 2048, content_sha256: 'e'.repeat(64),
+        validation_report: importState === 'uploaded' ? null : importReport, committed_model_id: importState === 'committed' ? IMPORTED_MODEL : null,
+      }));
+    }
+    if (p === `/imports/${IMP}/commit`) {
+      importState = 'committed';
+      return json(route, fx('ImportCommitted', { import_id: IMP, model_id: IMPORTED_MODEL, model_status: 'draft', model_url: `/api/v1/models/${IMPORTED_MODEL}` }), 201);
     }
     return json(route, { status: 404, title: 'Not Found' }, 404);
   });

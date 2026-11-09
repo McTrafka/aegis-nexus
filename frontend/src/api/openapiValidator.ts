@@ -143,6 +143,17 @@ export interface RecordedRequest {
   url: string;
   headers: Headers;
   body: unknown;
+  /** multipart/form-data: имя поля → число переданных файлов/значений. */
+  form?: Record<string, number>;
+}
+
+/** Поля FormData для проверки multipart-запросов. */
+export function formFields(fd: FormData): Record<string, number> {
+  const out: Record<string, number> = {};
+  fd.forEach((_v, k) => {
+    out[k] = (out[k] ?? 0) + 1;
+  });
+  return out;
 }
 
 /** Полная проверка запроса. Возвращает список нарушений. */
@@ -170,7 +181,19 @@ export function validateRequest(doc: OpenApiDoc, req: RecordedRequest): { match:
     if (p.in === 'header' && p.required && !req.headers.get(p.name)) errors.push(`header ${p.name}: обязателен`);
   }
   const rb = match.op.requestBody;
-  if (rb) {
+  const multipart = rb?.content?.['multipart/form-data']?.schema;
+  if (rb && multipart) {
+    const s = resolve(doc, multipart);
+    if (!req.form) errors.push('ожидается multipart/form-data');
+    else {
+      for (const r of s.required ?? []) if (!req.form[r]) errors.push(`form.${r}: обязательное поле отсутствует`);
+      for (const [k, n] of Object.entries(req.form)) {
+        const ps = s.properties?.[k];
+        if (!ps) errors.push(`form.${k}: лишнее поле`);
+        else if (n > 1 && resolve(doc, ps).type !== 'array') errors.push(`form.${k}: поле принимает одно значение`);
+      }
+    }
+  } else if (rb) {
     const schema = rb.content?.['application/json']?.schema;
     if (req.body === undefined || req.body === null) {
       if (rb.required) errors.push('тело запроса обязательно');

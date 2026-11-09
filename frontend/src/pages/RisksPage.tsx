@@ -16,6 +16,11 @@ const columns: Column<RiskRead>[] = [
   { key: 'actions', header: 'Меры', render: (r) => `${r.open_action_count} / ${r.action_count}` },
 ];
 
+export const RISK_NAV = [
+  { to: '/risks', label: 'Реестр рисков', end: true },
+  { to: '/risks/datasets', label: 'Внешние датасеты' },
+];
+
 export function RisksPage() {
   const dashboard = useRiskDashboard();
   const risks = useRisks();

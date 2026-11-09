@@ -5,14 +5,21 @@ import { config } from '../config';
 import { api, type ExportFormat } from './client';
 import type {
   ComparisonCreate,
+  ControlSetCreate,
+  ProtectiveControlCreate,
   ComponentCreate,
   ComponentUpdate,
   DatasetCreate,
+  ExternalDatasetFindingResolutionCreate,
+  ExternalDatasetProvenanceCreate,
+  ExternalDatasetValidationJobCreate,
   DependencyCreate,
   DependencyUpdate,
   ModelCreate,
   ModelUpdate,
   ModelVersionCreate,
+  ParameterSetCreate,
+  ScenarioCreate,
   PublicationDecision,
   RunCreate,
   RunRead,
@@ -283,4 +290,148 @@ export function usePublishMlModel() {
 
 export function usePredict() {
   return useMutation({ mutationFn: ({ modelId, runId }: { modelId: string; runId: string }) => api.ml.predict(modelId, { run_id: runId }) });
+}
+
+// ---------- imports ----------
+export function useImportPreview(id: string) {
+  return useQuery({
+    queryKey: ['import', id] as const,
+    queryFn: ({ signal }) => api.imports.preview(id, signal),
+    enabled: !!id,
+    retry: 0,
+  });
+}
+
+export function useImportUpload() {
+  return useMutation({ mutationFn: (files: File[]) => api.imports.upload(files) });
+}
+
+export function useImportValidate(id: string) {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: () => api.imports.validate(id), onSuccess: () => qc.invalidateQueries({ queryKey: ['import', id] }) });
+}
+
+export function useImportCommit(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.imports.commit(id),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['import', id] });
+      qc.invalidateQueries({ queryKey: ['models'] });
+    },
+  });
+}
+
+// ---------- scenario / parameter set editors ----------
+export function useCreateScenario() {
+  return useMutation({ mutationFn: (body: ScenarioCreate) => api.scenarios.create(body) });
+}
+export function usePublishScenario() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ scenarioId, versionId, etag }: { scenarioId: string; versionId: string; etag: string | null }) => api.scenarios.publish(scenarioId, versionId, etag),
+    onSuccess: () => qc.invalidateQueries({ queryKey: qk.scenarios }),
+  });
+}
+export function useCreateParameterSet() {
+  return useMutation({ mutationFn: (body: ParameterSetCreate) => api.parameterSets.create(body) });
+}
+export function usePublishParameterSet() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, etag }: { id: string; etag: string | null }) => api.parameterSets.publish(id, etag),
+    onSuccess: () => qc.invalidateQueries({ queryKey: qk.parameterSets }),
+  });
+}
+
+// ---------- protective controls / control sets ----------
+export function useProtectiveControl(id: string) {
+  return useQuery({ queryKey: ['protective-control', id] as const, queryFn: ({ signal }) => api.protectiveControls.get(id, signal), enabled: !!id, retry: 0 });
+}
+export function useControlSet(id: string) {
+  return useQuery({ queryKey: ['control-set', id] as const, queryFn: ({ signal }) => api.controlSets.get(id, signal), enabled: !!id, retry: 0 });
+}
+export function useCreateProtectiveControl() {
+  return useMutation({ mutationFn: (body: ProtectiveControlCreate) => api.protectiveControls.create(body) });
+}
+export function usePublishProtectiveControl() {
+  return useMutation({ mutationFn: ({ id, etag }: { id: string; etag: string | null }) => api.protectiveControls.publish(id, etag) });
+}
+export function useCreateControlSet() {
+  return useMutation({ mutationFn: (body: ControlSetCreate) => api.controlSets.create(body) });
+}
+export function usePublishControlSet() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, etag }: { id: string; etag: string | null }) => api.controlSets.publish(id, etag),
+    onSuccess: () => qc.invalidateQueries({ queryKey: qk.controlSets }),
+  });
+}
+
+// ---------- system status ----------
+export const useLive = () => useQuery({ queryKey: ['system', 'live'] as const, queryFn: ({ signal }) => api.system.live(signal), refetchInterval: 30_000, retry: 0 });
+export const useApiContract = () => useQuery({ queryKey: ['system', 'contract'] as const, queryFn: ({ signal }) => api.system.apiContract(signal), staleTime: 10 * 60_000, retry: 0 });
+export const useSimulationCapabilities = () =>
+  useQuery({ queryKey: ['system', 'simulation-capabilities'] as const, queryFn: ({ signal }) => api.system.simulationCapabilities(signal), staleTime: 10 * 60_000, retry: 0 });
+
+// ---------- external datasets (V14) ----------
+const extActive = (s: string | null | undefined) => s === 'queued' || s === 'running';
+
+export function useExternalAsset(id: string) {
+  return useQuery({ queryKey: ['ext-asset', id], queryFn: ({ signal }) => api.externalDatasets.asset(id, signal), enabled: !!id, retry: false });
+}
+export function useExternalJobs(assetId: string) {
+  return useQuery({
+    queryKey: ['ext-jobs', assetId],
+    queryFn: ({ signal }) => api.externalDatasets.validationJobs(assetId, signal),
+    enabled: !!assetId,
+    refetchInterval: (q) => (q.state.data?.some((j) => extActive(j.status)) ? config.runPollIntervalMs : false),
+  });
+}
+/** doneJobs входит в ключ: когда очередное задание завершается, список версий перечитывается. */
+export function useExternalProfiles(assetId: string, doneJobs: number) {
+  return useQuery({ queryKey: ['ext-profiles', assetId, doneJobs], queryFn: ({ signal }) => api.externalDatasets.profiles(assetId, signal), enabled: !!assetId });
+}
+export function useExternalVersion(id: string) {
+  return useQuery({ queryKey: ['ext-version', id], queryFn: ({ signal }) => api.externalDatasets.version(id, signal), enabled: !!id });
+}
+export function useExternalProvenance(versionId: string) {
+  return useQuery({ queryKey: ['ext-provenance', versionId], queryFn: ({ signal }) => api.externalDatasets.provenance(versionId, signal), enabled: !!versionId, retry: false });
+}
+export function useDetectorRules() {
+  return useQuery({ queryKey: ['ext-rules'], queryFn: ({ signal }) => api.externalDatasets.detectorRules(signal), staleTime: 10 * 60_000 });
+}
+export function useExternalUpload() {
+  return useMutation({ mutationFn: (file: File) => api.externalDatasets.upload(file) });
+}
+export function useStartExternalValidation(assetId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: ExternalDatasetValidationJobCreate) => api.externalDatasets.startValidation(assetId, body),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['ext-jobs', assetId] });
+      qc.invalidateQueries({ queryKey: ['ext-asset', assetId] });
+    },
+  });
+}
+export function useResolveFinding(versionId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ findingId, body }: { findingId: string; body: ExternalDatasetFindingResolutionCreate }) => api.externalDatasets.resolveFinding(versionId, findingId, body),
+    onSuccess: (v) => {
+      qc.setQueryData(['ext-version', versionId], v);
+      qc.invalidateQueries({ queryKey: ['ext-profiles'] });
+    },
+  });
+}
+export function useRecordProvenance(versionId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: ExternalDatasetProvenanceCreate) => api.externalDatasets.recordProvenance(versionId, body),
+    onSuccess: (p) => {
+      qc.setQueryData(['ext-provenance', versionId], p);
+      qc.invalidateQueries({ queryKey: ['ext-version', versionId] });
+      qc.invalidateQueries({ queryKey: ['ext-profiles'] });
+    },
+  });
 }

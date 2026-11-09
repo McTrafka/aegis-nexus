@@ -10,16 +10,24 @@
 import { endpoints as E } from './endpoints';
 import { apiRequest, type ApiResponse } from './http';
 import type {
+  ApiContractResponse,
+  LiveResponse,
   ComparisonCreate,
   ComponentCreate,
   ComponentPage,
   ComponentRead,
   ComponentUpdate,
+  ControlSetCreate,
   ControlSetPage,
+  ControlSetRead,
   DatasetCreate,
   DatasetPage,
   DatasetRead,
   ExternalDatasetAssetRead,
+  ImportCommitted,
+  ImportPreview,
+  ImportUploaded,
+  ImportValidationAccepted,
   ExternalDatasetDetectorRuleRead,
   ExternalDatasetFindingResolutionCreate,
   ExternalDatasetProvenanceCreate,
@@ -42,8 +50,12 @@ import type {
   ModelValidationReport,
   ModelVersionCreate,
   PageQuery,
+  ParameterSetCreate,
   ParameterSetPage,
+  ParameterSetRead,
   PredictionCreate,
+  ProtectiveControlCreate,
+  ProtectiveControlRead,
   PredictionRead,
   PublicationDecision,
   ReadyResponse,
@@ -63,7 +75,9 @@ import type {
   RunCreate,
   RunPage,
   RunRead,
+  ScenarioCreate,
   ScenarioVersionPage,
+  ScenarioVersionRead,
   TrainCreate,
   UntypedObject,
   UserSummary,
@@ -119,6 +133,9 @@ export const api = {
   system: {
     ready: (signal?: AbortSignal) => data(apiRequest<ReadyResponse>(E.system.ready, { signal })),
     version: (signal?: AbortSignal) => data(apiRequest<VersionResponse>(E.system.version, { signal })),
+    live: (signal?: AbortSignal) => data(apiRequest<LiveResponse>(E.system.live, { signal })),
+    apiContract: (signal?: AbortSignal) => data(apiRequest<ApiContractResponse>(E.system.apiContract, { signal })),
+    simulationCapabilities: (signal?: AbortSignal) => data(apiRequest<UntypedObject>(E.system.simulationCapabilities, { signal })),
   },
 
   models: {
@@ -185,12 +202,49 @@ export const api = {
 
   scenarios: {
     list: (q?: PageQuery, signal?: AbortSignal) => data(apiRequest<ScenarioVersionPage>(E.scenarios.list, { query: page(q), signal })),
+    /** Создаёт draft-версию. Возвращает и ETag — он нужен для публикации. */
+    create: (body: ScenarioCreate) =>
+      apiRequest<ScenarioVersionRead>(E.scenarios.list, {
+        method: 'POST',
+        json: {
+          ...pickFields(body, ['name', 'description', 'model_id']),
+          seeds: (body.seeds ?? []).map((x) => pickFields(x, ['component_id', 'initial_state', 'start_step', 'initial_failure_probability'])),
+          recoveries: (body.recoveries ?? []).map((x) => pickFields(x, ['component_id', 'recovery_start_delay_steps', 'recovery_time_steps'])),
+          common_cause_events: (body.common_cause_events ?? []).map((x) =>
+            pickFields(x, ['external_key', 'name', 'start_step', 'conditional_probability', 'shock_strength', 'target_component_ids']),
+          ),
+        },
+      }),
+    publish: (scenarioId: string, versionId: string, etag: string | null) =>
+      apiRequest<ScenarioVersionRead>(E.scenarios.publish(scenarioId, versionId), { method: 'POST', ifMatch: etag }),
   },
   parameterSets: {
     list: (q?: PageQuery, signal?: AbortSignal) => data(apiRequest<ParameterSetPage>(E.parameterSets.list, { query: page(q), signal })),
+    create: (body: ParameterSetCreate) =>
+      apiRequest<ParameterSetRead>(E.parameterSets.list, {
+        method: 'POST',
+        json: pickFields(body, ['model_id', 'name', 'mode', 'max_steps', 'step_duration_minutes', 'monte_carlo_iterations', 'parameters']),
+      }),
+    publish: (id: string, etag: string | null) => apiRequest<ParameterSetRead>(E.parameterSets.publish(id), { method: 'POST', ifMatch: etag }),
   },
   controlSets: {
     list: (q?: PageQuery, signal?: AbortSignal) => data(apiRequest<ControlSetPage>(E.controlSets.list, { query: page(q), signal })),
+    get: (id: string, signal?: AbortSignal) => data(apiRequest<ControlSetRead>(E.controlSets.one(id), { signal })),
+    create: (body: ControlSetCreate) =>
+      apiRequest<ControlSetRead>(E.controlSets.list, {
+        method: 'POST',
+        json: {
+          ...pickFields(body, ['model_id', 'name']),
+          effects: body.effects.map((e) => pickFields(e, ['protective_control_id', 'target_type', 'target_id', 'parameter_name', 'multiplier'])),
+        },
+      }),
+    publish: (id: string, etag: string | null) => apiRequest<ControlSetRead>(E.controlSets.publish(id), { method: 'POST', ifMatch: etag }),
+  },
+  protectiveControls: {
+    get: (id: string, signal?: AbortSignal) => data(apiRequest<ProtectiveControlRead>(E.protectiveControls.one(id), { signal })),
+    create: (body: ProtectiveControlCreate) =>
+      apiRequest<ProtectiveControlRead>(E.protectiveControls.create, { method: 'POST', json: pickFields(body, ['name', 'control_type', 'description']) }),
+    publish: (id: string, etag: string | null) => apiRequest<ProtectiveControlRead>(E.protectiveControls.publish(id), { method: 'POST', ifMatch: etag }),
   },
 
   runs: {
@@ -240,12 +294,30 @@ export const api = {
       data(apiRequest<PredictionRead>(E.ml.predictions(modelId), { method: 'POST', json: pickFields(body, ['run_id']) })),
   },
 
+  imports: {
+    /** Один JSON-файл или CSV-пакет с manifest.json (поле `files`, multipart). */
+    upload: (files: File[]) => {
+      const form = new FormData();
+      for (const f of files) form.append('files', f, f.name);
+      return data(apiRequest<ImportUploaded>(E.imports.upload, { method: 'POST', form }));
+    },
+    validate: (id: string) => data(apiRequest<ImportValidationAccepted>(E.imports.validate(id), { method: 'POST' })),
+    preview: (id: string, signal?: AbortSignal) => data(apiRequest<ImportPreview>(E.imports.preview(id), { signal })),
+    commit: (id: string) => data(apiRequest<ImportCommitted>(E.imports.commit(id), { method: 'POST' })),
+  },
+
   externalDatasets: {
+    /** Один файл (поле `file`, multipart): csv, json, ndjson, parquet, xlsx. Актив попадает в карантин. */
+    upload: (file: File) => {
+      const form = new FormData();
+      form.append('file', file, file.name);
+      return data(apiRequest<ExternalDatasetAssetRead>(E.externalDatasets.uploads, { method: 'POST', form }));
+    },
     asset: (id: string, signal?: AbortSignal) =>
       data(apiRequest<ExternalDatasetAssetRead>(E.externalDatasets.asset(id), { signal })),
     // 202 — новое задание, 200 — повтор возвращает существующее (идемпотентно).
     startValidation: (assetId: string, body: ExternalDatasetValidationJobCreate) =>
-      data(apiRequest<ExternalDatasetValidationJobRead>(E.externalDatasets.validationJobs(assetId), { method: 'POST', json: pickFields(body, ['dataset_name']) })),
+      data(apiRequest<ExternalDatasetValidationJobRead>(E.externalDatasets.validationJobs(assetId), { method: 'POST', json: pickFields(body, ['dataset_name', 'target_column']) })),
     validationJobs: (assetId: string, signal?: AbortSignal) =>
       data(apiRequest<ExternalDatasetValidationJobRead[]>(E.externalDatasets.validationJobs(assetId), { signal })),
     validationJob: (id: string, signal?: AbortSignal) =>
@@ -309,6 +381,9 @@ export const USED_OPERATIONS: ReadonlyArray<{ method: string; path: string; purp
   { method: 'POST', path: '/api/v1/auth/logout', purpose: 'Выход' },
   { method: 'GET', path: '/api/v1/health/ready', purpose: 'Состояние API (единственный источник)' },
   { method: 'GET', path: '/api/v1/version', purpose: 'Версия backend в подвале меню' },
+  { method: 'GET', path: '/api/v1/health/live', purpose: 'Liveness процесса API (Настройки → Система)' },
+  { method: 'GET', path: '/api/v1/api-contract', purpose: 'Версия и статус контракта backend' },
+  { method: 'GET', path: '/api/v1/simulation-capabilities', purpose: 'Возможности симулятора' },
   { method: 'GET', path: '/api/v1/models', purpose: 'Список моделей' },
   { method: 'POST', path: '/api/v1/models', purpose: 'Создание draft (только метаданные)' },
   { method: 'GET', path: '/api/v1/models/{model_id}', purpose: 'Модель + ETag' },
@@ -327,8 +402,18 @@ export const USED_OPERATIONS: ReadonlyArray<{ method: string; path: string; purp
   { method: 'PATCH', path: '/api/v1/models/{model_id}/dependencies/{dependency_id}', purpose: 'Изменение зависимости', headers: ['If-Match'] },
   { method: 'DELETE', path: '/api/v1/models/{model_id}/dependencies/{dependency_id}', purpose: 'Удаление зависимости', headers: ['If-Match'] },
   { method: 'GET', path: '/api/v1/scenarios', purpose: 'Версии сценариев' },
+  { method: 'POST', path: '/api/v1/scenarios', purpose: 'Создание сценария (draft)' },
+  { method: 'POST', path: '/api/v1/scenarios/{scenario_id}/versions/{version_id}/publish', purpose: 'Публикация сценария', headers: ['If-Match'] },
   { method: 'GET', path: '/api/v1/parameter-sets', purpose: 'Parameter sets' },
+  { method: 'POST', path: '/api/v1/parameter-sets', purpose: 'Создание parameter set (draft)' },
+  { method: 'POST', path: '/api/v1/parameter-sets/{parameter_id}/publish', purpose: 'Публикация parameter set', headers: ['If-Match'] },
   { method: 'GET', path: '/api/v1/control-sets', purpose: 'Control Sets' },
+  { method: 'POST', path: '/api/v1/control-sets', purpose: 'Создание Control Set с эффектами (draft)' },
+  { method: 'GET', path: '/api/v1/control-sets/{control_set_id}', purpose: 'Control Set по ID' },
+  { method: 'POST', path: '/api/v1/control-sets/{control_set_id}/publish', purpose: 'Публикация Control Set', headers: ['If-Match'] },
+  { method: 'POST', path: '/api/v1/protective-controls', purpose: 'Создание защитного контроля (draft)' },
+  { method: 'GET', path: '/api/v1/protective-controls/{control_id}', purpose: 'Защитный контроль по ID' },
+  { method: 'POST', path: '/api/v1/protective-controls/{control_id}/publish', purpose: 'Публикация защитного контроля', headers: ['If-Match'] },
   { method: 'GET', path: '/api/v1/simulation-runs', purpose: 'Список запусков' },
   { method: 'POST', path: '/api/v1/simulation-runs', purpose: 'Создание запуска', headers: ['Idempotency-Key'] },
   { method: 'GET', path: '/api/v1/simulation-runs/{run_id}', purpose: 'Статус и прогресс запуска' },
@@ -346,6 +431,11 @@ export const USED_OPERATIONS: ReadonlyArray<{ method: string; path: string; purp
   { method: 'POST', path: '/api/v1/ml/models/train', purpose: 'Локальное обучение' },
   { method: 'POST', path: '/api/v1/ml/models/{model_id}/publish', purpose: 'Публикация ML-модели' },
   { method: 'POST', path: '/api/v1/ml/models/{model_id}/predictions', purpose: 'Inference' },
+  { method: 'POST', path: '/api/v1/imports', purpose: 'Загрузка JSON / CSV-пакета инфраструктуры' },
+  { method: 'POST', path: '/api/v1/imports/{import_id}/validate', purpose: 'Проверка импорта' },
+  { method: 'GET', path: '/api/v1/imports/{import_id}/preview', purpose: 'Предпросмотр и отчёт проверки' },
+  { method: 'POST', path: '/api/v1/imports/{import_id}/commit', purpose: 'Создание draft-модели из импорта' },
+  { method: 'POST', path: '/api/v1/ml/external-datasets/uploads', purpose: 'Загрузка внешнего датасета в карантин' },
   { method: 'GET', path: '/api/v1/ml/external-datasets/uploads/{asset_id}', purpose: 'Внешний датасет в карантине' },
   { method: 'POST', path: '/api/v1/ml/external-datasets/uploads/{asset_id}/validation-jobs', purpose: 'Запуск проверки и профилирования' },
   { method: 'GET', path: '/api/v1/ml/external-datasets/uploads/{asset_id}/validation-jobs', purpose: 'Задания проверки датасета' },

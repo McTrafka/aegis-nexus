@@ -12,7 +12,10 @@ export const endpoints = {
   },
   system: {
     ready: '/health/ready',
+    live: '/health/live',
     version: '/version',
+    apiContract: '/api-contract',
+    simulationCapabilities: '/simulation-capabilities',
   },
   models: {
     list: '/models',
@@ -27,9 +30,21 @@ export const endpoints = {
     dependencies: (id: string) => `/models/${enc(id)}/dependencies`,
     dependency: (id: string, did: string) => `/models/${enc(id)}/dependencies/${enc(did)}`,
   },
-  scenarios: { list: '/scenarios' },
-  parameterSets: { list: '/parameter-sets' },
-  controlSets: { list: '/control-sets' },
+  scenarios: {
+    list: '/scenarios',
+    publish: (scenarioId: string, versionId: string) => `/scenarios/${enc(scenarioId)}/versions/${enc(versionId)}/publish`,
+  },
+  parameterSets: { list: '/parameter-sets', publish: (id: string) => `/parameter-sets/${enc(id)}/publish` },
+  controlSets: {
+    list: '/control-sets',
+    one: (id: string) => `/control-sets/${enc(id)}`,
+    publish: (id: string) => `/control-sets/${enc(id)}/publish`,
+  },
+  protectiveControls: {
+    create: '/protective-controls',
+    one: (id: string) => `/protective-controls/${enc(id)}`,
+    publish: (id: string) => `/protective-controls/${enc(id)}/publish`,
+  },
   runs: {
     list: '/simulation-runs',
     one: (id: string) => `/simulation-runs/${enc(id)}`,
@@ -51,7 +66,14 @@ export const endpoints = {
     publish: (id: string) => `/ml/models/${enc(id)}/publish`,
     predictions: (id: string) => `/ml/models/${enc(id)}/predictions`,
   },
+  imports: {
+    upload: '/imports',
+    validate: (id: string) => `/imports/${enc(id)}/validate`,
+    preview: (id: string) => `/imports/${enc(id)}/preview`,
+    commit: (id: string) => `/imports/${enc(id)}/commit`,
+  },
   externalDatasets: {
+    uploads: '/ml/external-datasets/uploads',
     asset: (id: string) => `/ml/external-datasets/uploads/${enc(id)}`,
     validationJobs: (assetId: string) => `/ml/external-datasets/uploads/${enc(assetId)}/validation-jobs`,
     validationJob: (id: string) => `/ml/external-datasets/validation-jobs/${enc(id)}`,

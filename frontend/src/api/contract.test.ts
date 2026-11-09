@@ -7,7 +7,7 @@ import generatedTypes from './schema.d.ts?raw';
 import { contractVersionModule, openapiToTs } from '../../scripts/openapi-to-ts.mjs';
 import versionModule from './contractVersion.ts?raw';
 import { api, pickFields, USED_OPERATIONS } from './client';
-import { findOperation, validateRequest, type OpenApiDoc, type RecordedRequest } from './openapiValidator';
+import { findOperation, formFields, validateRequest, type OpenApiDoc, type RecordedRequest } from './openapiValidator';
 import type { RunCreate } from './types';
 
 const spec = specJson as unknown as OpenApiDoc;
@@ -39,7 +39,8 @@ beforeEach(() => {
   (globalThis as { fetch: unknown }).fetch = vi.fn(async (url: string, init: RequestInit) => {
     const headers = new Headers(init.headers);
     const body = typeof init.body === 'string' ? JSON.parse(init.body) : undefined;
-    recorded.push({ method: init.method ?? 'GET', url, headers, body });
+    const form = init.body instanceof FormData ? formFields(init.body) : undefined;
+    recorded.push({ method: init.method ?? 'GET', url, headers, body, form });
     if (init.method === 'DELETE' || url.endsWith('/auth/login') || url.endsWith('/auth/logout')) return new Response(null, { status: 204 });
     if (url.includes('/export')) return new Response('a,b\r\n', { status: 200, headers: { 'Content-Type': 'text/csv', 'Content-Disposition': 'attachment; filename="x.csv"' } });
     return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json', ETag: '"e2"' } });
@@ -83,6 +84,13 @@ describe('auth / system', () => {
   it('health: только /api/v1/health/ready', async () => {
     const r = await call(() => api.system.ready());
     expect([r.method, r.url]).toEqual(['GET', '/api/v1/health/ready']);
+  });
+  it('live / api-contract / simulation-capabilities', async () => {
+    expect((await call(() => api.system.live())).url).toBe('/api/v1/health/live');
+    recorded = [];
+    expect((await call(() => api.system.apiContract())).url).toBe('/api/v1/api-contract');
+    recorded = [];
+    expect((await call(() => api.system.simulationCapabilities())).url).toBe('/api/v1/simulation-capabilities');
   });
   it('version', async () => {
     expect((await call(() => api.system.version())).url).toBe('/api/v1/version');
@@ -269,10 +277,19 @@ describe('synthetic ML', () => {
 });
 
 describe('external datasets (V14.3.2)', () => {
-  it('startValidation: только dataset_name, CSRF', async () => {
+  it('upload: multipart, единственное поле file', async () => {
+    const f = new File(['a,b\n1,2\n'], 'customers.csv', { type: 'text/csv' });
+    const r = await call(() => api.externalDatasets.upload(f));
+    expect([r.method, r.url]).toEqual(['POST', '/api/v1/ml/external-datasets/uploads']);
+    expect(r.form).toEqual({ file: 1 });
+  });
+  it('startValidation: только dataset_name и target_column', async () => {
     const extra = { dataset_name: 'customers', training: true, status: 'approved' } as unknown as { dataset_name: string };
     const r = await call(() => api.externalDatasets.startValidation(XA, extra));
     expect([r.method, r.url, r.body]).toEqual(['POST', `/api/v1/ml/external-datasets/uploads/${XA}/validation-jobs`, { dataset_name: 'customers' }]);
+    recorded = [];
+    const t = await call(() => api.externalDatasets.startValidation(XA, { dataset_name: 'customers', target_column: 'churn' }));
+    expect(t.body).toEqual({ dataset_name: 'customers', target_column: 'churn' });
   });
   it('чтение актива, заданий, отчёта и версий', async () => {
     const cases: Array<[() => Promise<unknown>, string]> = [
@@ -374,6 +391,106 @@ describe('перечень операций', () => {
       const m = findOperation(spec, op.method, op.path.replace(/\{[^}]+\}/g, 'x'));
       expect(m ? `${m.method} ${m.template}` : `MISSING ${op.method} ${op.path}`).toBe(`${op.method} ${op.path}`);
     }
+  });
+});
+
+describe('imports', () => {
+  const IMP = 'abababab-abab-4bab-8bab-abababababab';
+  it('upload: multipart, поле files (JSON)', async () => {
+    const r = await call(() => api.imports.upload([new File(['{}'], 'infra.json', { type: 'application/json' })]));
+    expect([r.method, r.url]).toEqual(['POST', '/api/v1/imports']);
+    expect(r.form).toEqual({ files: 1 });
+    expect(r.headers.get('Content-Type')).toBeNull(); // boundary выставляет браузер
+  });
+  it('upload: CSV-пакет — несколько файлов в одном поле', async () => {
+    const files = ['manifest.json', 'business_services.csv', 'components.csv', 'dependencies.csv'].map((n) => new File(['x'], n));
+    const r = await call(() => api.imports.upload(files));
+    expect(r.form).toEqual({ files: 4 });
+  });
+  it('validate / preview / commit', async () => {
+    const v = await call(() => api.imports.validate(IMP));
+    expect([v.method, v.url, v.body]).toEqual(['POST', `/api/v1/imports/${IMP}/validate`, undefined]);
+    recorded = [];
+    expect((await call(() => api.imports.preview(IMP))).url).toBe(`/api/v1/imports/${IMP}/preview`);
+    recorded = [];
+    const c = await call(() => api.imports.commit(IMP));
+    expect([c.method, c.url, c.body]).toEqual(['POST', `/api/v1/imports/${IMP}/commit`, undefined]);
+  });
+});
+
+describe('scenario and parameter set editors', () => {
+  const SID = '12341234-1234-4234-8234-123412341234';
+  it('scenario create: seeds, recoveries, common-cause — только поля схемы', async () => {
+    const r = await call(() =>
+      api.scenarios.create({
+        name: 'Ransomware',
+        description: null,
+        model_id: M,
+        seeds: [{ component_id: C, initial_state: 'failed', start_step: 0, initial_failure_probability: 0.4, extra: 1 } as never],
+        recoveries: [{ component_id: C, recovery_start_delay_steps: 1, recovery_time_steps: 3 }],
+        common_cause_events: [{ external_key: 'power-outage', name: 'Power', start_step: 2, conditional_probability: null, shock_strength: 0.7, target_component_ids: [C, C2] }],
+      }),
+    );
+    expect([r.method, r.url]).toEqual(['POST', '/api/v1/scenarios']);
+    expect((r.body as { seeds: unknown[] }).seeds).toEqual([{ component_id: C, initial_state: 'failed', start_step: 0, initial_failure_probability: 0.4 }]);
+  });
+  it('scenario publish: If-Match', async () => {
+    const r = await call(() => api.scenarios.publish(SID, SV, '"s1"'));
+    expect([r.method, r.url, r.body]).toEqual(['POST', `/api/v1/scenarios/${SID}/versions/${SV}/publish`, undefined]);
+    expect(r.headers.get('If-Match')).toBe('"s1"');
+  });
+  it('parameter set create (monte_carlo) / publish', async () => {
+    const r = await call(() =>
+      api.parameterSets.create({ model_id: M, name: 'MC 500', mode: 'monte_carlo', max_steps: 12, step_duration_minutes: 30, monte_carlo_iterations: 500, parameters: { load_limit: 0.8 } }),
+    );
+    expect(r.body).toEqual({ model_id: M, name: 'MC 500', mode: 'monte_carlo', max_steps: 12, step_duration_minutes: 30, monte_carlo_iterations: 500, parameters: { load_limit: 0.8 } });
+    recorded = [];
+    const p = await call(() => api.parameterSets.publish(PV, 'p1'));
+    expect([p.method, p.url, p.headers.get('If-Match')]).toEqual(['POST', `/api/v1/parameter-sets/${PV}/publish`, '"p1"']);
+  });
+  it('iterations > 5000 отклоняются контрактом', () => {
+    const { errors } = validateRequest(spec, { method: 'POST', url: '/api/v1/parameter-sets', headers: new Headers(), body: { model_id: M, name: 'x', monte_carlo_iterations: 6000 } });
+    expect(errors.some((e) => e.includes('maximum 5000'))).toBe(true);
+  });
+});
+
+describe('protective controls and control sets', () => {
+  const PC = '13131313-1313-4313-8313-131313131313';
+  it('protective control create / get / publish', async () => {
+    const r = await call(() => api.protectiveControls.create({ name: 'EDR', control_type: 'endpoint', description: 'EDR на серверах', status: 'x' } as never));
+    expect([r.method, r.url, r.body]).toEqual(['POST', '/api/v1/protective-controls', { name: 'EDR', control_type: 'endpoint', description: 'EDR на серверах' }]);
+    recorded = [];
+    expect((await call(() => api.protectiveControls.get(PC))).url).toBe(`/api/v1/protective-controls/${PC}`);
+    recorded = [];
+    const p = await call(() => api.protectiveControls.publish(PC, 'pc1'));
+    expect([p.method, p.url, p.headers.get('If-Match')]).toEqual(['POST', `/api/v1/protective-controls/${PC}/publish`, '"pc1"']);
+  });
+  it('control set create: эффекты только с полями схемы', async () => {
+    const r = await call(() =>
+      api.controlSets.create({
+        model_id: M,
+        name: 'EDR + backup',
+        effects: [
+          { protective_control_id: PC, target_type: 'component', target_id: C, parameter_name: 'failure_probability_multiplier', multiplier: 0.4, note: 'x' } as never,
+          { protective_control_id: PC, target_type: 'dependency', target_id: D, parameter_name: 'propagation_probability_multiplier', multiplier: 0.5 },
+        ],
+      }),
+    );
+    expect([r.method, r.url]).toEqual(['POST', '/api/v1/control-sets']);
+    expect((r.body as { effects: unknown[] }).effects[0]).toEqual({ protective_control_id: PC, target_type: 'component', target_id: C, parameter_name: 'failure_probability_multiplier', multiplier: 0.4 });
+  });
+  it('control set get / publish', async () => {
+    expect((await call(() => api.controlSets.get(CS))).url).toBe(`/api/v1/control-sets/${CS}`);
+    recorded = [];
+    const p = await call(() => api.controlSets.publish(CS, '"k1"'));
+    expect([p.method, p.url, p.headers.get('If-Match')]).toEqual(['POST', `/api/v1/control-sets/${CS}/publish`, '"k1"']);
+  });
+  it('множитель > 10 отклоняется контрактом', () => {
+    const { errors } = validateRequest(spec, {
+      method: 'POST', url: '/api/v1/control-sets', headers: new Headers(),
+      body: { model_id: M, name: 'x', effects: [{ protective_control_id: PC, target_type: 'component', target_id: C, parameter_name: 'recovery_time_multiplier', multiplier: 11 }] },
+    });
+    expect(errors.length > 0).toBe(true);
   });
 });
 

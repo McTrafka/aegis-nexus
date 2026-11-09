@@ -37,10 +37,19 @@ export type DependencyType = DependencyRead['dependency_type'];
 
 // --- scenarios / parameters / controls ---
 export type ScenarioVersionRead = S['ScenarioVersionRead'];
+export type ScenarioCreate = S['ScenarioCreate'];
+export type ScenarioSeedCreate = S['ScenarioSeedCreate'];
+export type ScenarioRecoveryCreate = S['ScenarioRecoveryCreate'];
+export type CommonCauseCreate = S['CommonCauseCreate'];
 export type ScenarioVersionPage = S['ScenarioVersionPage'];
 export type ParameterSetRead = S['ParameterSetRead'];
+export type ParameterSetCreate = S['ParameterSetCreate'];
 export type ParameterSetPage = S['ParameterSetPage'];
 export type ControlSetRead = S['ControlSetRead'];
+export type ControlSetCreate = S['ControlSetCreate'];
+export type ControlEffectCreate = S['ControlEffectCreate'];
+export type ProtectiveControlCreate = S['ProtectiveControlCreate'];
+export type ProtectiveControlRead = S['ProtectiveControlRead'];
 export type ControlSetPage = S['ControlSetPage'];
 
 // --- runs ---
@@ -54,6 +63,12 @@ export type PublicationDecision = S['PublicationDecision'];
 // --- synthetic ML ---
 export type DatasetCreate = S['DatasetCreate'];
 export type DatasetRead = S['DatasetRead'];
+// --- imports ---
+export type ImportUploaded = S['ImportUploaded'];
+export type ImportValidationAccepted = S['ImportValidationAccepted'];
+export type ImportPreview = S['ImportPreview'];
+export type ImportCommitted = S['ImportCommitted'];
+
 export type ExternalDatasetAssetRead = S['ExternalDatasetAssetRead'];
 export type ExternalDatasetValidationJobCreate = S['ExternalDatasetValidationJobCreate'];
 export type ExternalDatasetValidationJobRead = S['ExternalDatasetValidationJobRead'];
