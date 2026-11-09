@@ -28,7 +28,7 @@ New migrations must use the next unused numeric prefix; after V14 foundation the
 
 ## ML boundary
 
-Current ML is **local, synthetic-only and experimental**. It must not be presented as training on real banking data or as suitable for production decisions. A governed external-dataset persistence foundation is defined in migration `0005`. External files remain ineligible for training until the V14 upload, validation, profiling and approval API is implemented and an immutable dataset version is approved.
+Current ML is **local, synthetic-only and experimental**. It must not be presented as training on real banking data or as suitable for production decisions. A governed external-dataset persistence foundation is defined in migration `0005`. V14.2 provides quarantined streaming upload for CSV, JSON/NDJSON, Parquet and controlled XLSX. External files remain ineligible for training until validation, profiling and approval are complete and an immutable dataset version is approved.
 
 ## Development workflow
 
