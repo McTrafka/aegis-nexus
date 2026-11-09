@@ -24,8 +24,9 @@ Migration files are forward-only after deployment. Never rename or rewrite an ap
 - `0004_migration_registry_repair.sql`: records the historical ML and risk migrations and establishes the forward-only sequence.
 - `0005_external_ml_dataset_foundation.sql`: governed external-dataset assets, profiling, findings, provenance, approvals and training runs.
 - `0006_external_dataset_validation_jobs.sql`: validation jobs, asset state-transition guard, approval and training guards, finding location restriction.
+- `0007_dataset_privacy_quality_provenance.sql`: finding resolutions, provenance validation, approval blocking policy (`ml_dataset_version_blockers`), two-person approval guard.
 
-New migrations must use the next unused numeric prefix; the next feature migration is `0007`.
+New migrations must use the next unused numeric prefix; the next feature migration is `0008`.
 
 ## ML boundary
 

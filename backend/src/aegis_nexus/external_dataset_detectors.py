@@ -71,7 +71,7 @@ RULES: dict[str, Rule] = {
         Rule("leakage.deterministic", "target_leakage", "warning", "Feature value determines the target", True),
         Rule("leakage.correlation", "target_leakage", "warning", "Numeric feature almost perfectly correlated with target", True),
         Rule("leakage.name", "target_leakage", "info", "Feature name references the target or an outcome", True),
-        Rule("leakage.target_missing", "schema", "critical", "Declared target column is not in the dataset", True),
+        Rule("leakage.target_missing", "schema", "critical", "Declared target column is not in the dataset", False),
         # schema failure (validation error)
         Rule("schema.validation_failed", "schema", "critical", "Dataset failed schema validation", False),
     )
