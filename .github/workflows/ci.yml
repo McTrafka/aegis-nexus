@@ -1,0 +1,139 @@
+name: CI
+
+# Проверки на каждый PR и push в main:
+#  - backend: pytest (включая сверку frontend-контракта с runtime OpenAPI) + проверка замороженного контракта v1.0;
+#  - frontend: npm ci → unit/contract-тесты (Vitest) → tsc + vite build;
+#  - e2e: Playwright smoke на production-сборке frontend (API подменяется в тесте);
+#  - docker: сборка образов backend и frontend без публикации.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend · pytest
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements-resolved.txt
+            backend/requirements-dev.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-resolved.txt -r requirements-dev.txt
+
+      - name: pytest
+        env:
+          PYTHONPATH: src
+        run: python -m pytest -q -p no:cacheprovider tests
+
+      - name: Frozen OpenAPI v1.0 compatibility
+        working-directory: .
+        run: python scripts/check_openapi_contract.py
+
+  frontend:
+    name: Frontend · test + build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: npm ci
+        run: npm ci
+
+      - name: Generated API types are up to date
+        run: |
+          npm run gen:api
+          git diff --exit-code -- src/api/schema.d.ts src/api/contractVersion.ts
+
+      - name: Unit + contract tests
+        run: npm run test
+
+      - name: Typecheck + production build
+        run: npm run build
+
+      - name: No mock data in production bundle
+        run: |
+          if grep -rlE "mockApi|page\.route|openapiValidator" dist/; then
+            echo "::error::Тестовый код попал в production-сборку"
+            exit 1
+          fi
+
+  e2e:
+    name: Frontend · Playwright smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: frontend
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - run: npm ci
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Playwright smoke
+        env:
+          CI: 'true'
+        run: npm run e2e
+
+      - name: Upload Playwright traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-traces
+          path: frontend/test-results/
+          retention-days: 7
+
+  docker:
+    name: Docker · build images
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: [backend, frontend]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build backend image
+        run: docker build --pull -t aegis-nexus-backend:ci backend
+
+      - name: Build frontend image
+        run: docker build --pull -t aegis-nexus-frontend:ci frontend
