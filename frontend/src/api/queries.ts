@@ -13,6 +13,8 @@ import type {
   ModelCreate,
   ModelUpdate,
   ModelVersionCreate,
+  ParameterSetCreate,
+  ScenarioCreate,
   PublicationDecision,
   RunCreate,
   RunRead,
@@ -312,5 +314,27 @@ export function useImportCommit(id: string) {
       qc.invalidateQueries({ queryKey: ['import', id] });
       qc.invalidateQueries({ queryKey: ['models'] });
     },
+  });
+}
+
+// ---------- scenario / parameter set editors ----------
+export function useCreateScenario() {
+  return useMutation({ mutationFn: (body: ScenarioCreate) => api.scenarios.create(body) });
+}
+export function usePublishScenario() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ scenarioId, versionId, etag }: { scenarioId: string; versionId: string; etag: string | null }) => api.scenarios.publish(scenarioId, versionId, etag),
+    onSuccess: () => qc.invalidateQueries({ queryKey: qk.scenarios }),
+  });
+}
+export function useCreateParameterSet() {
+  return useMutation({ mutationFn: (body: ParameterSetCreate) => api.parameterSets.create(body) });
+}
+export function usePublishParameterSet() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, etag }: { id: string; etag: string | null }) => api.parameterSets.publish(id, etag),
+    onSuccess: () => qc.invalidateQueries({ queryKey: qk.parameterSets }),
   });
 }

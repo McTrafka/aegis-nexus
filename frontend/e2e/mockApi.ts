@@ -162,6 +162,21 @@ export async function mockApi(pg: Page, opts: { loggedIn?: boolean } = {}) {
     if (p === `/models/${M}/components`) return json(route, page('ComponentPage', components));
     if (p === `/models/${M}/dependencies`) return json(route, page('DependencyPage', dependencies));
     if (p.startsWith(`/models/${M2}/`)) return json(route, page(p.endsWith('components') ? 'ComponentPage' : 'DependencyPage', []));
+    // --- scenario / parameter set editors ---
+    if (p === '/scenarios' && m === 'POST') {
+      return json(route, fx('ScenarioVersionRead', { scenario_id: svid(90), version_id: svid(91), organization_id: ORG, model_id: body.model_id, name: body.name, description: body.description ?? null, version_no: 1, status: 'draft', validation_status: 'pending', checksum: null, created_at: T0, published_at: null }), 201, { ETag: '"sc-draft"' });
+    }
+    if (p === `/scenarios/${svid(90)}/versions/${svid(91)}/publish`) {
+      if (req.headers()['if-match'] !== '"sc-draft"') return json(route, { status: 428, title: 'If-Match required', code: 'resource.precondition_required' }, 428);
+      return json(route, fx('ScenarioVersionRead', { scenario_id: svid(90), version_id: svid(91), organization_id: ORG, model_id: M, name: 'Новый сценарий', description: null, version_no: 1, status: 'published', validation_status: 'synthetic_only', checksum: 'sc1', created_at: T0, published_at: T0 }), 200, { ETag: '"sc-pub"' });
+    }
+    if (p === '/parameter-sets' && m === 'POST') {
+      return json(route, fx('ParameterSetRead', { id: '66666666-6666-4666-8666-666666666699', organization_id: ORG, model_id: body.model_id, name: body.name, version_no: 1, mode: body.mode, max_steps: body.max_steps, step_duration_minutes: String(body.step_duration_minutes ?? 60), monte_carlo_iterations: body.monte_carlo_iterations, parameters: body.parameters, checksum: null, status: 'draft', created_at: T0, published_at: null }), 201, { ETag: '"ps-draft"' });
+    }
+    if (p === '/parameter-sets/66666666-6666-4666-8666-666666666699/publish') {
+      if (req.headers()['if-match'] !== '"ps-draft"') return json(route, { status: 428, title: 'If-Match required' }, 428);
+      return json(route, fx('ParameterSetRead', { ...pset, id: '66666666-6666-4666-8666-666666666699', name: 'MC 500' }), 200, { ETag: '"ps-pub"' });
+    }
     if (p === '/scenarios') return json(route, page('ScenarioVersionPage', scenarios));
     if (p === '/parameter-sets') return json(route, page('ParameterSetPage', [pset]));
     if (p === '/control-sets') return json(route, page('ControlSetPage', [cset]));

@@ -407,3 +407,12 @@ a.list-row:hover { text-decoration: none; background: rgba(83, 230, 194, 0.04); 
 .dropzone { display: flex; align-items: center; gap: var(--s2); min-height: 96px; padding: var(--s2) var(--s3); border: 1px dashed var(--accent-line); border-radius: var(--r); background: rgba(83, 230, 194, 0.04); color: var(--text-2); cursor: pointer; }
 .dropzone:hover, .dropzone:focus-within { background: rgba(83, 230, 194, 0.08); }
 .dropzone input[type='file'] { margin-left: auto; min-height: 0; border: 0; background: none; padding: 0; color: var(--muted); font-size: 13px; max-width: 280px; }
+
+/* ---------- строковые редакторы (сценарии, эффекты контролей) ---------- */
+.rows { border: 1px solid var(--border); border-radius: var(--r); padding: var(--s2); margin: 0; display: flex; flex-direction: column; gap: var(--s1); }
+.rows > legend { padding: 0 8px; color: var(--text-2); font-weight: 500; }
+.rows__row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 0.8fr) minmax(0, 0.8fr) var(--hit); gap: var(--s1); align-items: center; }
+.rows__row--wide { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); align-items: start; }
+.rows__block { display: flex; flex-direction: column; gap: var(--s1); padding-bottom: var(--s1); border-bottom: 1px solid var(--border); }
+.rows .btn { align-self: flex-start; }
+@media (max-width: 1024px) { .rows__row, .rows__row--wide { grid-template-columns: 1fr; } }

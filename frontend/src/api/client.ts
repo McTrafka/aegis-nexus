@@ -46,7 +46,9 @@ import type {
   ModelValidationReport,
   ModelVersionCreate,
   PageQuery,
+  ParameterSetCreate,
   ParameterSetPage,
+  ParameterSetRead,
   PredictionCreate,
   PredictionRead,
   PublicationDecision,
@@ -67,7 +69,9 @@ import type {
   RunCreate,
   RunPage,
   RunRead,
+  ScenarioCreate,
   ScenarioVersionPage,
+  ScenarioVersionRead,
   TrainCreate,
   UntypedObject,
   UserSummary,
@@ -189,9 +193,30 @@ export const api = {
 
   scenarios: {
     list: (q?: PageQuery, signal?: AbortSignal) => data(apiRequest<ScenarioVersionPage>(E.scenarios.list, { query: page(q), signal })),
+    /** Создаёт draft-версию. Возвращает и ETag — он нужен для публикации. */
+    create: (body: ScenarioCreate) =>
+      apiRequest<ScenarioVersionRead>(E.scenarios.list, {
+        method: 'POST',
+        json: {
+          ...pickFields(body, ['name', 'description', 'model_id']),
+          seeds: (body.seeds ?? []).map((x) => pickFields(x, ['component_id', 'initial_state', 'start_step', 'initial_failure_probability'])),
+          recoveries: (body.recoveries ?? []).map((x) => pickFields(x, ['component_id', 'recovery_start_delay_steps', 'recovery_time_steps'])),
+          common_cause_events: (body.common_cause_events ?? []).map((x) =>
+            pickFields(x, ['external_key', 'name', 'start_step', 'conditional_probability', 'shock_strength', 'target_component_ids']),
+          ),
+        },
+      }),
+    publish: (scenarioId: string, versionId: string, etag: string | null) =>
+      apiRequest<ScenarioVersionRead>(E.scenarios.publish(scenarioId, versionId), { method: 'POST', ifMatch: etag }),
   },
   parameterSets: {
     list: (q?: PageQuery, signal?: AbortSignal) => data(apiRequest<ParameterSetPage>(E.parameterSets.list, { query: page(q), signal })),
+    create: (body: ParameterSetCreate) =>
+      apiRequest<ParameterSetRead>(E.parameterSets.list, {
+        method: 'POST',
+        json: pickFields(body, ['model_id', 'name', 'mode', 'max_steps', 'step_duration_minutes', 'monte_carlo_iterations', 'parameters']),
+      }),
+    publish: (id: string, etag: string | null) => apiRequest<ParameterSetRead>(E.parameterSets.publish(id), { method: 'POST', ifMatch: etag }),
   },
   controlSets: {
     list: (q?: PageQuery, signal?: AbortSignal) => data(apiRequest<ControlSetPage>(E.controlSets.list, { query: page(q), signal })),
@@ -343,7 +368,11 @@ export const USED_OPERATIONS: ReadonlyArray<{ method: string; path: string; purp
   { method: 'PATCH', path: '/api/v1/models/{model_id}/dependencies/{dependency_id}', purpose: 'Изменение зависимости', headers: ['If-Match'] },
   { method: 'DELETE', path: '/api/v1/models/{model_id}/dependencies/{dependency_id}', purpose: 'Удаление зависимости', headers: ['If-Match'] },
   { method: 'GET', path: '/api/v1/scenarios', purpose: 'Версии сценариев' },
+  { method: 'POST', path: '/api/v1/scenarios', purpose: 'Создание сценария (draft)' },
+  { method: 'POST', path: '/api/v1/scenarios/{scenario_id}/versions/{version_id}/publish', purpose: 'Публикация сценария', headers: ['If-Match'] },
   { method: 'GET', path: '/api/v1/parameter-sets', purpose: 'Parameter sets' },
+  { method: 'POST', path: '/api/v1/parameter-sets', purpose: 'Создание parameter set (draft)' },
+  { method: 'POST', path: '/api/v1/parameter-sets/{parameter_id}/publish', purpose: 'Публикация parameter set', headers: ['If-Match'] },
   { method: 'GET', path: '/api/v1/control-sets', purpose: 'Control Sets' },
   { method: 'GET', path: '/api/v1/simulation-runs', purpose: 'Список запусков' },
   { method: 'POST', path: '/api/v1/simulation-runs', purpose: 'Создание запуска', headers: ['Idempotency-Key'] },
