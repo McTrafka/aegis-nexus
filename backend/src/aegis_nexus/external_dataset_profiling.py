@@ -145,6 +145,11 @@ def outcome_from_summary(summary: dict[str, Any]) -> ProfileOutcome:
     findings = list(summary["findings"])
     sensitivity = _column_sensitivity(findings)
     source_names = [column["name"] for column in summary["columns"]]
+    if any("\x00" in name for name in source_names):
+        raise DatasetValidationError(
+            "schema.column_name_invalid",
+            "Dataset column names cannot contain NUL characters",
+        )
     if any(len(name) > _MAX_NAME_LENGTH for name in source_names):
         raise DatasetValidationError(
             "schema.column_name_too_long",
@@ -188,7 +193,10 @@ def failed_outcome(error: DatasetValidationError) -> ProfileOutcome:
                 column_name=None,
                 occurrence_count=1,
                 value_fingerprint=None,
-                location_document={"code": error.code, "detail": error.detail[:500]},
+                location_document={
+                    "code": error.code,
+                    "detail": error.detail.replace("\x00", "")[:500],
+                },
             ),
         ),
         failure_code=error.code,

@@ -108,3 +108,10 @@ def test_integrity_mismatch_is_detected(tmp_path: Path) -> None:
     with pytest.raises(QuarantineAccessError) as error:
         verify_quarantined_file(path, sha256(b"a\n1\n").hexdigest())
     assert error.value.code == "ml.dataset.integrity_mismatch"
+
+
+def test_nul_in_column_name_fails_validation_instead_of_reaching_database(tmp_path: Path) -> None:
+    path = store(tmp_path, "asset", '{"bad\\u0000name": 1}\n')
+    outcome = profile_quarantined_file(path, "ndjson")
+    assert outcome.failure_code == "schema.column_name_invalid"
+    assert "\x00" not in json.dumps(outcome.findings[0].location_document)
