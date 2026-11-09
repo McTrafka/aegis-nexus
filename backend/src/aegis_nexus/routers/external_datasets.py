@@ -1,11 +1,12 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Request, Response, UploadFile
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
@@ -13,6 +14,15 @@ from aegis_nexus.audit import append_audit
 from aegis_nexus.auth import AuthenticatedUser, validate_csrf
 from aegis_nexus.authorization import require_permission
 from aegis_nexus.database import get_engine
+from aegis_nexus.external_dataset_detectors import describe_rules
+from aegis_nexus.external_dataset_governance import (
+    LAWFUL_BASES,
+    PERMITTED_PURPOSES,
+    provenance_document,
+    provenance_row,
+    record_provenance,
+    resolve_finding,
+)
 from aegis_nexus.external_dataset_validation_jobs import (
     JobContext,
     create_validation_job,
@@ -39,6 +49,10 @@ ExternalDatasetValidator = Annotated[
     AuthenticatedUser,
     Depends(require_permission(Permission.ML_EXTERNAL_DATASET_VALIDATE)),
 ]
+ExternalDatasetApprover = Annotated[
+    AuthenticatedUser,
+    Depends(require_permission(Permission.ML_EXTERNAL_DATASET_APPROVE)),
+]
 ExternalDatasetReader = Annotated[
     AuthenticatedUser,
     Depends(require_permission(Permission.ML_EXTERNAL_DATASET_READ)),
@@ -61,16 +75,31 @@ class ExternalDatasetAssetRead(StrictModel):
     created_at: datetime
 
 
+def _visible_text(value: str, field: str) -> str:
+    stripped = value.strip()
+    if not stripped or any(ord(character) < 32 for character in stripped):
+        raise ValueError(f"{field} must contain visible characters and no control characters")
+    return stripped
+
+
 class ExternalDatasetValidationJobCreate(StrictModel):
     dataset_name: str = Field(min_length=1, max_length=200)
+    target_column: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=255,
+        description="Optional label column; enables target-leakage checks",
+    )
 
     @field_validator("dataset_name")
     @classmethod
     def _name_is_meaningful(cls, value: str) -> str:
-        stripped = value.strip()
-        if not stripped or any(ord(character) < 32 for character in stripped):
-            raise ValueError("dataset_name must contain visible characters and no control characters")
-        return stripped
+        return _visible_text(value, "dataset_name")
+
+    @field_validator("target_column")
+    @classmethod
+    def _target_is_meaningful(cls, value: str | None) -> str | None:
+        return None if value is None else _visible_text(value, "target_column")
 
 
 class ExternalDatasetColumnRead(StrictModel):
@@ -85,6 +114,17 @@ class ExternalDatasetColumnRead(StrictModel):
     missing_ratio: float
     distinct_count_lower_bound: int
     distinct_count_capped: bool
+    type_counts: dict[str, int]
+    expected_min: float | None
+    expected_max: float | None
+    out_of_range_count: int
+
+
+class ExternalDatasetFindingResolutionRead(StrictModel):
+    decision: Literal["accepted", "false_positive"]
+    rationale: str
+    decided_by: UUID
+    decided_at: datetime
 
 
 class ExternalDatasetFindingRead(StrictModel):
@@ -98,6 +138,28 @@ class ExternalDatasetFindingRead(StrictModel):
     occurrence_count: int
     status: Literal["open", "accepted", "resolved", "false_positive"]
     code: str | None
+    title: str | None
+    acceptable: bool
+    blocking: bool
+    resolution: ExternalDatasetFindingResolutionRead | None
+
+
+class ExternalDatasetPolicyBlockerRead(StrictModel):
+    reason: Literal[
+        "policy.version_not_reviewable",
+        "policy.profile_missing",
+        "policy.provenance_missing",
+        "policy.retention_expired",
+        "policy.finding_unresolved",
+        "policy.finding_not_acceptable",
+        "policy.personal_data_undeclared",
+    ]
+    finding_id: UUID | None
+
+
+class ExternalDatasetPolicyRead(StrictModel):
+    approvable: bool
+    blockers: list[ExternalDatasetPolicyBlockerRead]
 
 
 class ExternalDatasetVersionRead(StrictModel):
@@ -106,17 +168,21 @@ class ExternalDatasetVersionRead(StrictModel):
     name: str
     version_no: int
     dataset_mode: Literal["external"]
-    status: Literal["profiled", "review_required", "failed"]
+    status: Literal["profiled", "review_required", "failed", "approved"]
     training_eligible: Literal[False]
+    target_column: str | None
     row_count: int | None
     column_count: int | None
     missing_cell_count: int | None
     duplicate_row_count: int | None
     profiler_version: str | None
+    report_format: str | None
+    detector_ruleset: str | None
     profile_checksum: str | None
     failure_code: str | None
     created_at: datetime
     profiled_at: datetime | None
+    policy: ExternalDatasetPolicyRead
     columns: list[ExternalDatasetColumnRead]
     findings: list[ExternalDatasetFindingRead]
 
@@ -125,6 +191,7 @@ class ExternalDatasetValidationJobRead(StrictModel):
     id: UUID
     asset_id: UUID
     dataset_name: str
+    target_column: str | None
     status: Literal["queued", "running", "completed", "error"]
     profiler_version: str
     max_rows: int
@@ -139,6 +206,88 @@ class ExternalDatasetValidationJobRead(StrictModel):
 
 class ExternalDatasetValidationJobDetail(ExternalDatasetValidationJobRead):
     report: ExternalDatasetVersionRead | None
+
+
+class ExternalDatasetFindingResolutionCreate(StrictModel):
+    decision: Literal["accepted", "false_positive"]
+    rationale: str = Field(min_length=10, max_length=2000)
+
+    @field_validator("rationale")
+    @classmethod
+    def _rationale_is_meaningful(cls, value: str) -> str:
+        stripped = _visible_text(value.replace("\n", " "), "rationale")
+        if len(stripped) < 10:
+            raise ValueError("rationale must contain at least 10 visible characters")
+        return stripped
+
+
+_URI_SCHEMES = {"https", "http", "s3", "sftp", "file", "smb"}
+_SECRET_QUERY = ("token", "key", "sig", "secret", "password", "pwd", "credential")
+
+
+class ExternalDatasetProvenanceCreate(StrictModel):
+    source_owner: str = Field(min_length=1, max_length=255, description="Accountable data owner")
+    source_uri: str | None = Field(default=None, max_length=2048, description="Source location without credentials")
+    lawful_basis: Literal[LAWFUL_BASES]  # type: ignore[valid-type]
+    permitted_purposes: list[Literal[PERMITTED_PURPOSES]] = Field(min_length=1, max_length=5)  # type: ignore[valid-type]
+    license_or_terms: str = Field(min_length=1, max_length=500)
+    contains_personal_data: bool
+    retention_until: date | None = None
+
+    @field_validator("source_owner", "license_or_terms")
+    @classmethod
+    def _visible(cls, value: str) -> str:
+        return _visible_text(value, "field")
+
+    @field_validator("source_uri")
+    @classmethod
+    def _safe_uri(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        parsed = urlsplit(value.strip())
+        if parsed.scheme.lower() not in _URI_SCHEMES or not (parsed.netloc or parsed.path):
+            raise ValueError("source_uri must use https, http, s3, sftp, file or smb")
+        if "@" in parsed.netloc:
+            raise ValueError("source_uri must not contain credentials")
+        query = parsed.query.lower()
+        if any(marker in query for marker in _SECRET_QUERY):
+            raise ValueError("source_uri must not contain secret-bearing query parameters")
+        return value.strip()
+
+    @field_validator("retention_until")
+    @classmethod
+    def _future(cls, value: date | None) -> date | None:
+        if value is not None and value <= date.today():
+            raise ValueError("retention_until must be in the future")
+        return value
+
+    @model_validator(mode="after")
+    def _basis_matches(self) -> "ExternalDatasetProvenanceCreate":
+        if self.contains_personal_data and self.lawful_basis == "no_personal_data":
+            raise ValueError("a dataset with personal data needs a lawful basis")
+        if len(set(self.permitted_purposes)) != len(self.permitted_purposes):
+            raise ValueError("permitted_purposes must be unique")
+        return self
+
+
+class ExternalDatasetProvenanceRead(StrictModel):
+    source_owner: str
+    source_uri: str | None
+    lawful_basis: Literal[LAWFUL_BASES]  # type: ignore[valid-type]
+    permitted_purposes: list[str]
+    license_or_terms: str
+    contains_personal_data: bool
+    retention_until: date | None
+    recorded_by: UUID
+    recorded_at: datetime
+
+
+class ExternalDatasetDetectorRuleRead(StrictModel):
+    code: str
+    finding_type: str
+    severity: Literal["info", "warning", "critical"]
+    title: str
+    acceptable: bool
 
 
 def _job_read(row) -> ExternalDatasetValidationJobRead:
@@ -302,6 +451,7 @@ def create_external_dataset_validation_job(
             dataset_name=payload.dataset_name,
             settings=settings,
             correlation_id=correlation_id,
+            target_column=payload.target_column,
         )
     with get_engine().connect() as connection:
         row = job_row(connection, job_id, user)
@@ -376,3 +526,87 @@ def get_external_dataset_version(
 ) -> ExternalDatasetVersionRead:
     with get_engine().connect() as connection:
         return ExternalDatasetVersionRead(**version_details(connection, version_row(connection, version_id, user)))
+
+
+@router.post(
+    "/versions/{version_id}/findings/{finding_id}/resolution",
+    response_model=ExternalDatasetVersionRead,
+    status_code=201,
+)
+def resolve_external_dataset_finding(
+    version_id: UUID,
+    finding_id: UUID,
+    payload: ExternalDatasetFindingResolutionCreate,
+    request: Request,
+    user: ExternalDatasetApprover,
+) -> ExternalDatasetVersionRead:
+    """Record a reviewer decision for one open finding.
+
+    Secrets, schema failures and payment card numbers can only be marked
+    ``false_positive``. A decision is final for this dataset version.
+    """
+    validate_csrf(request, user)
+    with get_engine().begin() as connection:
+        resolve_finding(
+            connection,
+            user=user,
+            version_id=version_id,
+            finding_id=finding_id,
+            decision=payload.decision,
+            rationale=payload.rationale,
+            correlation_id=request.state.correlation_id,
+        )
+        return ExternalDatasetVersionRead(**version_details(connection, version_row(connection, version_id, user)))
+
+
+@router.post(
+    "/versions/{version_id}/provenance",
+    response_model=ExternalDatasetProvenanceRead,
+    status_code=201,
+)
+def record_external_dataset_provenance(
+    version_id: UUID,
+    payload: ExternalDatasetProvenanceCreate,
+    request: Request,
+    user: ExternalDatasetValidator,
+) -> ExternalDatasetProvenanceRead:
+    """Record immutable provenance for a profiled dataset version."""
+    validate_csrf(request, user)
+    with get_engine().begin() as connection:
+        row = record_provenance(
+            connection,
+            user=user,
+            version_id=version_id,
+            source_owner=payload.source_owner,
+            source_uri=payload.source_uri,
+            lawful_basis=payload.lawful_basis,
+            permitted_purposes=list(payload.permitted_purposes),
+            license_or_terms=payload.license_or_terms,
+            contains_personal_data=payload.contains_personal_data,
+            retention_until=payload.retention_until,
+            correlation_id=request.state.correlation_id,
+        )
+    return ExternalDatasetProvenanceRead(**provenance_document(row))
+
+
+@router.get("/versions/{version_id}/provenance", response_model=ExternalDatasetProvenanceRead)
+def get_external_dataset_provenance(
+    version_id: UUID,
+    user: ExternalDatasetReader,
+) -> ExternalDatasetProvenanceRead:
+    with get_engine().connect() as connection:
+        row = provenance_row(connection, version_id, user)
+    if row is None:
+        raise ProblemException(
+            status=404,
+            code="ml.dataset.provenance_not_found",
+            title="Provenance not recorded",
+            detail="No provenance has been recorded for this dataset version",
+        )
+    return ExternalDatasetProvenanceRead(**provenance_document(row))
+
+
+@router.get("/detector-rules", response_model=list[ExternalDatasetDetectorRuleRead])
+def list_external_dataset_detector_rules(user: ExternalDatasetReader) -> list[ExternalDatasetDetectorRuleRead]:
+    """Heuristic detector catalogue: codes, severities and whether a finding can be accepted."""
+    return [ExternalDatasetDetectorRuleRead(**item) for item in describe_rules()]

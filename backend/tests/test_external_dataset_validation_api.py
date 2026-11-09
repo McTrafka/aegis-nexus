@@ -30,11 +30,12 @@ MIGRATIONS = [
     "0004_migration_registry_repair.sql",
     "0005_external_ml_dataset_foundation.sql",
     "0006_external_dataset_validation_jobs.sql",
+    "0007_dataset_privacy_quality_provenance.sql",
 ]
 PASSWORD = "it-" + secrets.token_hex(12)
 APP_PASSWORD = "app-" + secrets.token_hex(8)
 MAX_ROWS = 50
-IIN = "990101300123"
+IIN = "990101300122"  # synthetic, checksum-valid
 BASE = "/api/v1/ml/external-datasets"
 
 
@@ -83,7 +84,7 @@ def env(tmp_path_factory):
     get_engine.cache_clear()
 
     org_a, org_b = uuid4(), uuid4()
-    users = {"analyst": (uuid4(), "Analyst"), "viewer": (uuid4(), "Viewer")}
+    users = {"analyst": (uuid4(), "Analyst"), "viewer": (uuid4(), "Viewer"), "admin": (uuid4(), "Admin")}
     foreign_user = uuid4()
     with psycopg.connect(db_dsn, autocommit=True) as connection:
         connection.execute(
@@ -107,6 +108,7 @@ def env(tmp_path_factory):
         )
 
     yield {
+        "users": {name: user_id for name, (user_id, _) in users.items()},
         "db_dsn": db_dsn,
         "quarantine": quarantine,
         "org_a": org_a,
@@ -148,6 +150,11 @@ def analyst(env):
 @pytest.fixture(scope="module")
 def viewer(env):
     return _client("viewer")
+
+
+@pytest.fixture(scope="module")
+def admin(env):
+    return _client("admin")
 
 
 def sql(env, query: str, params=()):
@@ -385,3 +392,249 @@ def test_no_path_to_training_or_approval(env, analyst) -> None:
         )
     with pytest.raises(psycopg.errors.CheckViolation):
         sql(env, "UPDATE ml_dataset_asset SET status = 'approved' WHERE id = %s", (UUID(asset["id"]),))
+
+
+# ============================================================ V14.4 governance
+
+
+def synthetic_jwt() -> str:
+    import base64
+
+    def part(document: dict) -> str:
+        return base64.urlsafe_b64encode(json.dumps(document).encode()).decode().rstrip("=")
+
+    return ".".join([part({"alg": "HS256", "typ": "JWT"}), part({"sub": "synthetic"}), "c2lnbmF0dXJlLXZhbHVlLTEyMzQ"])
+
+
+def governed_dataset(with_secret: bool) -> bytes:
+    marker = secrets.token_hex(4)
+    token = synthetic_jwt()
+    lines = ["client_iin,note,load,incident,incident_copy,batch"]
+    for i in range(30):
+        note = f"session {token}" if with_secret and i == 0 else f"ok {i}"
+        lines.append(f"{IIN},{note},{i * 3},{i % 2},{i % 2},{marker}")
+    return ("\n".join(lines) + "\n").encode()
+
+
+def profiled_version(client, name: str, content: bytes, target: str | None = "incident") -> dict:
+    asset = upload(client, f"{name}.csv", content)
+    body = {"dataset_name": name} if target is None else {"dataset_name": name, "target_column": target}
+    created = client.post(f"{BASE}/uploads/{asset['id']}/validation-jobs", json=body)
+    assert created.status_code == 202, created.text
+    job = client.get(f"{BASE}/validation-jobs/{created.json()['id']}").json()
+    assert job["status"] == "completed", job
+    return job["report"]
+
+
+PROVENANCE = {
+    "source_owner": "Synthetic Risk Office",
+    "source_uri": "https://data.example.internal/datasets/synthetic-incidents",
+    "lawful_basis": "consent",
+    "permitted_purposes": ["cyber_risk_modelling", "model_validation"],
+    "license_or_terms": "Internal synthetic test data",
+    "contains_personal_data": True,
+    "retention_until": "2030-12-31",
+}
+
+
+def resolve_all(admin_client, report: dict) -> dict:
+    for finding in report["findings"]:
+        if finding["status"] != "open" or finding["severity"] == "info":
+            continue
+        decision = "accepted" if finding["acceptable"] else "false_positive"
+        response = admin_client.post(
+            f"{BASE}/versions/{report['id']}/findings/{finding['id']}/resolution",
+            json={"decision": decision, "rationale": "Reviewed synthetic fixture value"},
+        )
+        assert response.status_code == 201, response.text
+        report = response.json()
+    return report
+
+
+def test_report_codes_severity_leakage_and_no_sensitive_values(env, analyst) -> None:
+    report = profiled_version(analyst, "governed-report", governed_dataset(with_secret=True))
+    assert report["report_format"] == "aegis-dataset-report/2"
+    assert report["profiler_version"] == "external-profiler-2.0"
+    assert report["target_column"] == "incident"
+    by_code = {(f["code"], f["column_name"]): f for f in report["findings"]}
+    assert by_code[("pii.kz_iin", "client_iin")]["severity"] == "warning"
+    assert by_code[("secret.jwt", "note")]["severity"] == "critical"
+    assert by_code[("secret.jwt", "note")]["acceptable"] is False
+    assert by_code[("leakage.target_copy", "incident_copy")]["severity"] == "critical"
+    assert all(f["blocking"] for f in report["findings"] if f["severity"] != "info")
+    policy = report["policy"]
+    assert policy["approvable"] is False
+    reasons = {b["reason"] for b in policy["blockers"]}
+    assert {"policy.provenance_missing", "policy.finding_unresolved"} <= reasons
+    columns = {c["source_name"]: c for c in report["columns"]}
+    assert columns["note"]["sensitivity"] == "secret"
+    assert columns["client_iin"]["sensitivity"] == "personal"
+
+    text = json.dumps(report)
+    assert IIN not in text and synthetic_jwt() not in text
+    version_id = UUID(report["id"])
+    stored = sql(
+        env,
+        "SELECT coalesce(string_agg(coalesce(value_fingerprint, '') || location_document::text, ''), '') "
+        "|| (SELECT summary::text FROM ml_dataset_profile WHERE dataset_version_id = %s) "
+        "FROM ml_data_finding WHERE dataset_version_id = %s",
+        (version_id, version_id),
+    )[0][0]
+    assert IIN not in stored and "eyJ" not in stored
+    assert sha256(IIN.encode()).hexdigest() not in stored
+    fingerprints = sql(
+        env,
+        "SELECT count(*) FROM ml_data_finding WHERE dataset_version_id = %s AND value_fingerprint IS NOT NULL",
+        (version_id,),
+    )[0][0]
+    assert fingerprints >= 2  # HMAC with the configured key
+
+
+def test_unsafe_dataset_cannot_be_approved(env, analyst, admin) -> None:
+    import psycopg
+
+    report = profiled_version(analyst, "governed-unsafe", governed_dataset(with_secret=True))
+    finding = next(f for f in report["findings"] if f["code"] == "secret.jwt")
+
+    denied = analyst.post(
+        f"{BASE}/versions/{report['id']}/findings/{finding['id']}/resolution",
+        json={"decision": "false_positive", "rationale": "analyst cannot resolve"},
+    )
+    assert denied.status_code == 403
+    accept_secret = admin.post(
+        f"{BASE}/versions/{report['id']}/findings/{finding['id']}/resolution",
+        json={"decision": "accepted", "rationale": "trying to accept a secret"},
+    )
+    assert accept_secret.status_code == 409
+    assert accept_secret.json()["code"] == "ml.dataset.policy_violation"
+    assert "eyJ" not in accept_secret.text
+
+    report = resolve_all(admin, report)
+    again = admin.post(
+        f"{BASE}/versions/{report['id']}/findings/{finding['id']}/resolution",
+        json={"decision": "false_positive", "rationale": "second decision attempt"},
+    )
+    assert again.status_code == 409
+
+    # Provenance claims no personal data although PD findings were accepted.
+    undeclared = {**PROVENANCE, "contains_personal_data": False, "lawful_basis": "no_personal_data"}
+    created = analyst.post(f"{BASE}/versions/{report['id']}/provenance", json=undeclared)
+    assert created.status_code == 201, created.text
+    final = analyst.get(f"{BASE}/versions/{report['id']}").json()
+    assert final["policy"]["approvable"] is False
+    assert {b["reason"] for b in final["policy"]["blockers"]} == {"policy.personal_data_undeclared"}
+
+    with pytest.raises(psycopg.errors.CheckViolation):
+        sql(
+            env,
+            "INSERT INTO ml_dataset_approval (id, dataset_version_id, decision, submitted_by, decided_by, "
+            "rationale, profile_checksum) VALUES (%s, %s, 'approved', %s, %s, 'attempt', %s)",
+            (uuid4(), UUID(report["id"]), env["users"]["analyst"], env["users"]["admin"], report["profile_checksum"]),
+        )
+
+
+def test_reviewed_dataset_becomes_approvable_and_then_immutable(env, analyst, admin) -> None:
+    report = profiled_version(analyst, "governed-safe", governed_dataset(with_secret=False))
+    report = resolve_all(admin, report)
+    assert {b["reason"] for b in report["policy"]["blockers"]} == {"policy.provenance_missing"}
+    created = analyst.post(f"{BASE}/versions/{report['id']}/provenance", json=PROVENANCE)
+    assert created.status_code == 201, created.text
+    assert created.json()["permitted_purposes"] == ["cyber_risk_modelling", "model_validation"]
+    assert analyst.post(f"{BASE}/versions/{report['id']}/provenance", json=PROVENANCE).status_code == 409
+    ready = analyst.get(f"{BASE}/versions/{report['id']}").json()
+    assert ready["policy"] == {"approvable": True, "blockers": []}
+
+    version_id = UUID(report["id"])
+    sql(
+        env,
+        "INSERT INTO ml_dataset_approval (id, dataset_version_id, decision, submitted_by, decided_by, "
+        "rationale, profile_checksum) VALUES (%s, %s, 'approved', %s, %s, 'two-person review', %s)",
+        (uuid4(), version_id, env["users"]["analyst"], env["users"]["admin"], report["profile_checksum"]),
+    )
+    sql(env, "UPDATE ml_external_dataset_version SET status = 'approved', approved_at = now() WHERE id = %s", (version_id,))
+    approved = analyst.get(f"{BASE}/versions/{report['id']}").json()
+    assert approved["status"] == "approved" and approved["training_eligible"] is False
+    info = next(f for f in approved["findings"] if f["status"] == "open")
+    frozen = admin.post(
+        f"{BASE}/versions/{report['id']}/findings/{info['id']}/resolution",
+        json={"decision": "accepted", "rationale": "late change after approval"},
+    )
+    assert frozen.status_code == 409
+
+
+@pytest.mark.parametrize(
+    ("override", "status"),
+    [
+        ({"source_uri": "https://user:pw@data.example.internal/x"}, 422),
+        ({"source_uri": "https://data.example.internal/x?access_token=abc"}, 422),
+        ({"source_uri": "ftp://data.example.internal/x"}, 422),
+        ({"retention_until": "2001-01-01"}, 422),
+        ({"lawful_basis": "no_personal_data"}, 422),
+        ({"lawful_basis": "because"}, 422),
+        ({"permitted_purposes": []}, 422),
+        ({"permitted_purposes": ["marketing"]}, 422),
+        ({"unexpected": "x"}, 422),
+    ],
+)
+def test_provenance_validation(analyst, override: dict, status: int) -> None:
+    report = profiled_version(analyst, f"prov-{secrets.token_hex(3)}", unique_csv("a", ["1"]), target=None)
+    response = analyst.post(f"{BASE}/versions/{report['id']}/provenance", json={**PROVENANCE, **override})
+    assert response.status_code == status, response.text
+
+
+def test_governance_negative_security_cases(env, analyst, admin, viewer) -> None:
+    report = profiled_version(analyst, "governed-neg", governed_dataset(with_secret=True))
+    finding = report["findings"][0]
+    base = f"{BASE}/versions/{report['id']}"
+    short = admin.post(f"{base}/findings/{finding['id']}/resolution", json={"decision": "accepted", "rationale": "short"})
+    assert short.status_code == 422
+    assert admin.post(f"{base}/findings/{uuid4()}/resolution", json={"decision": "accepted", "rationale": "unknown finding id"}).status_code == 404
+    assert viewer.post(f"{base}/provenance", json=PROVENANCE).status_code == 403
+    assert viewer.get(f"{base}/provenance").status_code == 404  # readable, not recorded
+
+    token = admin.headers.pop("X-CSRF-Token")
+    try:
+        no_csrf = admin.post(f"{base}/findings/{finding['id']}/resolution", json={"decision": "accepted", "rationale": "missing csrf token"})
+        assert no_csrf.status_code == 403
+    finally:
+        admin.headers["X-CSRF-Token"] = token
+
+    # Foreign organization version: invisible for every governance endpoint.
+    foreign_asset, foreign_version, foreign_finding = uuid4(), uuid4(), uuid4()
+    sql(
+        env,
+        "INSERT INTO ml_dataset_asset (id, organization_id, original_filename, storage_key, asset_format, "
+        "detected_media_type, byte_size, sha256, status, uploaded_by) VALUES "
+        "(%s, %s, 'g.csv', %s, 'csv', 'text/csv', 4, %s, 'review_required', %s)",
+        (foreign_asset, env["org_b"], str(foreign_asset), "c" * 64, env["foreign_user"]),
+    )
+    sql(
+        env,
+        "INSERT INTO ml_external_dataset_version (id, organization_id, asset_id, name, version_no, status, created_by) "
+        "VALUES (%s, %s, %s, 'foreign-gov', 1, 'review_required', %s)",
+        (foreign_version, env["org_b"], foreign_asset, env["foreign_user"]),
+    )
+    sql(
+        env,
+        "INSERT INTO ml_data_finding (id, dataset_version_id, finding_type, severity, location_document) "
+        "VALUES (%s, %s, 'personal_data', 'warning', '{\"code\": \"pii.email\"}')",
+        (foreign_finding, foreign_version),
+    )
+    foreign = f"{BASE}/versions/{foreign_version}"
+    assert admin.post(f"{foreign}/findings/{foreign_finding}/resolution", json={"decision": "accepted", "rationale": "cross-org attempt"}).status_code == 404
+    assert analyst.post(f"{foreign}/provenance", json=PROVENANCE).status_code == 404
+    assert analyst.get(f"{foreign}/provenance").status_code == 404
+    assert sql(env, "SELECT status FROM ml_data_finding WHERE id = %s", (foreign_finding,))[0][0] == "open"
+
+    # Audit carries codes and identifiers, never rationales or values.
+    details = sql(env, "SELECT coalesce(string_agg(details::text, ''), '') FROM audit_event")[0][0]
+    assert "Reviewed synthetic fixture value" not in details
+    assert IIN not in details and "eyJ" not in details
+
+
+def test_detector_rules_catalogue(viewer) -> None:
+    rules = viewer.get(f"{BASE}/detector-rules").json()
+    codes = {rule["code"]: rule for rule in rules}
+    assert codes["secret.private_key"]["acceptable"] is False
+    assert codes["pii.kz_iin"]["severity"] == "warning"
+    assert "leakage.target_copy" in codes
