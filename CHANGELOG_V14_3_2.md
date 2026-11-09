@@ -2,13 +2,19 @@
 
 ## Added
 
-- Profiling API for quarantined CSV, JSON and NDJSON external datasets.
-- Persistence of dataset versions, profiles, columns and findings (migration `0005` tables).
-- Dataset version list and detail endpoints.
-- Persistence-free profiling orchestration with path containment and SHA-256 re-verification.
-- OpenAPI, frontend contract copy and generated TypeScript types synchronized.
+- Validation jobs for quarantined CSV, JSON and NDJSON datasets with persisted reports.
+- Migration `0006`: job table, asset state-transition guard, approval and training guards, finding location restriction.
+- Profiling limits (rows, distinct budget, concurrency, stale expiry) and optional HMAC key for fingerprints.
+- Missing-value findings and typed CSV literals.
+- Frontend API types, client methods and contract tests for the external-dataset operations.
+- PostgreSQL 17 integration tests in CI.
+
+## Changed
+
+- Profiling runs only through validation jobs; the unreleased direct `POST /uploads/{asset_id}/profiles` was removed.
+- `ExternalDatasetAssetRead.status` now reports `validating`, `profiled`, `review_required` and `failed`.
 
 ## Security
 
-- No raw values or fingerprints are returned by the API.
-- External dataset versions remain non-approved and training-ineligible.
+- No raw values, unkeyed fingerprints or raw summaries are stored in findings or returned by the API.
+- External dataset versions cannot be approved and cannot be used for training.
