@@ -36,3 +36,35 @@ def test_v14_quarantine_upload_contract_is_additive() -> None:
     }
     assert upload["requestBody"]["content"]["multipart/form-data"]
     assert detail["parameters"][0]["schema"]["format"] == "uuid"
+
+
+def test_v14_profiling_contract_is_additive_and_privacy_safe() -> None:
+    current = app.openapi()
+    paths = current["paths"]
+    profiles = paths["/api/v1/ml/external-datasets/uploads/{asset_id}/profiles"]
+    assert set(profiles) >= {"post", "get"}
+    assert profiles["post"]["requestBody"]["content"]["application/json"]["schema"] == {
+        "$ref": "#/components/schemas/ExternalDatasetProfileCreate"
+    }
+    assert profiles["post"]["responses"]["201"]["content"]["application/json"]["schema"] == {
+        "$ref": "#/components/schemas/ExternalDatasetVersionRead"
+    }
+    assert "get" in paths["/api/v1/ml/external-datasets/versions/{version_id}"]
+
+    schemas = current["components"]["schemas"]
+    create = schemas["ExternalDatasetProfileCreate"]
+    assert create["additionalProperties"] is False
+    assert set(create["properties"]) == {"name"}
+
+    version = schemas["ExternalDatasetVersionRead"]["properties"]
+    assert version["training_eligible"] == {
+        "type": "boolean",
+        "const": False,
+        "title": "Training Eligible",
+    }
+    assert set(version["status"]["enum"]) == {"profiled", "review_required", "failed"}
+    for name in ("ExternalDatasetFindingRead", "ExternalDatasetColumnRead", "ExternalDatasetVersionRead"):
+        properties = schemas[name]["properties"]
+        assert "value_fingerprint" not in properties
+        assert "raw_value" not in properties
+        assert "summary" not in properties
