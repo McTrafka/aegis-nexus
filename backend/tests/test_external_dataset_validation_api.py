@@ -251,7 +251,7 @@ def test_clean_dataset_is_profiled(analyst) -> None:
         ("broken.ndjson", b'{"a": 1}\n{"b": "SECRET-RAW-1"}\n', "schema.inconsistent_columns"),
         ("dup.json", b'[{"a": 1, "a": "SECRET-RAW-2"}]', "schema.duplicate_key"),
         ("narrow.csv", b"a,b\n1,SECRET-RAW-3\n2\n", "schema.row_too_narrow"),
-        ("bad.csv", b"a\n\xff\xfeSECRET-RAW-4\n", "schema.encoding_invalid"),
+        ("quote.csv", b'a\n"SECRET-RAW-4\n', "schema.csv_invalid"),
         ("big.csv", ("a\n" + "".join(f"{i}\n" for i in range(MAX_ROWS + 5))).encode(), "profile.row_limit_exceeded"),
     ],
 )
@@ -264,6 +264,13 @@ def test_invalid_input_gets_safe_failed_report(analyst, name: str, content: byte
     assert body["failure_code"] == code and body["report"]["failure_code"] == code
     assert "SECRET-RAW" not in response.text
     assert analyst.get(f"{BASE}/uploads/{asset['id']}").json()["status"] == "failed"
+
+
+def test_invalid_utf8_is_rejected_at_upload_without_echo(analyst) -> None:
+    response = analyst.post(f"{BASE}/uploads", files={"file": ("bad.csv", b"a\n\xff\xfeSECRET-RAW-5\n")})
+    assert response.status_code == 422
+    assert response.json()["code"] == "ml.dataset.encoding_invalid"
+    assert "SECRET-RAW" not in response.text
 
 
 def test_binary_formats_are_never_profiled(env, analyst) -> None:
