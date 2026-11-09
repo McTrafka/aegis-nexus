@@ -154,3 +154,33 @@ jobs:
             --volume "$PWD:/repo:ro" \
             zricethezav/gitleaks:v8.24.3 \
             detect --source=/repo --redact --no-banner
+
+  main-guard:
+    # Compensating control while branch protection is unavailable on this plan:
+    # it cannot block a push, but a direct or forced push to main turns CI red.
+    name: Governance · main via merged PR
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Reject force-push
+        if: github.event.forced
+        run: |
+          echo "::error::Force-push to main detected (${{ github.event.before }} -> ${{ github.sha }})"
+          exit 1
+
+      - name: Require an associated merged pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        run: |
+          merged=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${SHA}/pulls" \
+            --jq '[.[] | select(.merged_at != null and .base.ref == "main")] | length')
+          if [ "${merged}" -eq 0 ]; then
+            echo "::error::Commit ${SHA} reached main without a merged pull request"
+            exit 1
+          fi
+          echo "main head ${SHA} belongs to ${merged} merged pull request(s)"
