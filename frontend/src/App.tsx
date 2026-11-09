@@ -17,7 +17,8 @@ import { RunDetailPage } from './pages/RunDetailPage';
 import { ComparePage } from './pages/ComparePage';
 import { ParameterSetsPage, ScenariosPage } from './pages/CatalogPage';
 import { ControlsPage } from './pages/ControlsPage';
-import { RisksPage } from './pages/RisksPage';
+import { RISK_NAV, RisksPage } from './pages/RisksPage';
+import { ExternalDatasetsPage } from './pages/ExternalDatasetsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 
@@ -58,6 +59,7 @@ function Section({ nav, label, children }: { nav: Array<{ to: string; label: str
   );
 }
 const infra = (el: ReactNode) => <Section nav={INFRA_NAV} label="Разделы инфраструктуры">{el}</Section>;
+const risk = (el: ReactNode) => <Section nav={RISK_NAV} label="Разделы рисков">{el}</Section>;
 const sim = (el: ReactNode) => <Section nav={SIM_NAV} label="Разделы стимуляции">{el}</Section>;
 
 /** Старые адреса 0.2.0 → новая структура. */
@@ -90,7 +92,8 @@ const router = createBrowserRouter([
               { path: 'simulation/scenarios', element: sim(<ScenariosPage />) },
               { path: 'simulation/parameters', element: sim(<ParameterSetsPage />) },
               { path: 'simulation/controls', element: sim(<ControlsPage />) },
-              { path: 'risks', element: <RisksPage /> },
+              { path: 'risks', element: risk(<RisksPage />) },
+              { path: 'risks/datasets', element: risk(<ExternalDatasetsPage />) },
               { path: 'settings', element: <SettingsPage /> },
               // совместимость со ссылками 0.2.0
               { path: 'models', element: <Redirect to={() => '/infrastructure/models'} /> },

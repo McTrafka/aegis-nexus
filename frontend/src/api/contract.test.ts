@@ -277,10 +277,19 @@ describe('synthetic ML', () => {
 });
 
 describe('external datasets (V14.3.2)', () => {
-  it('startValidation: только dataset_name, CSRF', async () => {
+  it('upload: multipart, единственное поле file', async () => {
+    const f = new File(['a,b\n1,2\n'], 'customers.csv', { type: 'text/csv' });
+    const r = await call(() => api.externalDatasets.upload(f));
+    expect([r.method, r.url]).toEqual(['POST', '/api/v1/ml/external-datasets/uploads']);
+    expect(r.form).toEqual({ file: 1 });
+  });
+  it('startValidation: только dataset_name и target_column', async () => {
     const extra = { dataset_name: 'customers', training: true, status: 'approved' } as unknown as { dataset_name: string };
     const r = await call(() => api.externalDatasets.startValidation(XA, extra));
     expect([r.method, r.url, r.body]).toEqual(['POST', `/api/v1/ml/external-datasets/uploads/${XA}/validation-jobs`, { dataset_name: 'customers' }]);
+    recorded = [];
+    const t = await call(() => api.externalDatasets.startValidation(XA, { dataset_name: 'customers', target_column: 'churn' }));
+    expect(t.body).toEqual({ dataset_name: 'customers', target_column: 'churn' });
   });
   it('чтение актива, заданий, отчёта и версий', async () => {
     const cases: Array<[() => Promise<unknown>, string]> = [

@@ -10,6 +10,9 @@ import type {
   ComponentCreate,
   ComponentUpdate,
   DatasetCreate,
+  ExternalDatasetFindingResolutionCreate,
+  ExternalDatasetProvenanceCreate,
+  ExternalDatasetValidationJobCreate,
   DependencyCreate,
   DependencyUpdate,
   ModelCreate,
@@ -370,3 +373,65 @@ export const useLive = () => useQuery({ queryKey: ['system', 'live'] as const, q
 export const useApiContract = () => useQuery({ queryKey: ['system', 'contract'] as const, queryFn: ({ signal }) => api.system.apiContract(signal), staleTime: 10 * 60_000, retry: 0 });
 export const useSimulationCapabilities = () =>
   useQuery({ queryKey: ['system', 'simulation-capabilities'] as const, queryFn: ({ signal }) => api.system.simulationCapabilities(signal), staleTime: 10 * 60_000, retry: 0 });
+
+// ---------- external datasets (V14) ----------
+const extActive = (s: string | null | undefined) => s === 'queued' || s === 'running';
+
+export function useExternalAsset(id: string) {
+  return useQuery({ queryKey: ['ext-asset', id], queryFn: ({ signal }) => api.externalDatasets.asset(id, signal), enabled: !!id, retry: false });
+}
+export function useExternalJobs(assetId: string) {
+  return useQuery({
+    queryKey: ['ext-jobs', assetId],
+    queryFn: ({ signal }) => api.externalDatasets.validationJobs(assetId, signal),
+    enabled: !!assetId,
+    refetchInterval: (q) => (q.state.data?.some((j) => extActive(j.status)) ? config.runPollIntervalMs : false),
+  });
+}
+/** doneJobs входит в ключ: когда очередное задание завершается, список версий перечитывается. */
+export function useExternalProfiles(assetId: string, doneJobs: number) {
+  return useQuery({ queryKey: ['ext-profiles', assetId, doneJobs], queryFn: ({ signal }) => api.externalDatasets.profiles(assetId, signal), enabled: !!assetId });
+}
+export function useExternalVersion(id: string) {
+  return useQuery({ queryKey: ['ext-version', id], queryFn: ({ signal }) => api.externalDatasets.version(id, signal), enabled: !!id });
+}
+export function useExternalProvenance(versionId: string) {
+  return useQuery({ queryKey: ['ext-provenance', versionId], queryFn: ({ signal }) => api.externalDatasets.provenance(versionId, signal), enabled: !!versionId, retry: false });
+}
+export function useDetectorRules() {
+  return useQuery({ queryKey: ['ext-rules'], queryFn: ({ signal }) => api.externalDatasets.detectorRules(signal), staleTime: 10 * 60_000 });
+}
+export function useExternalUpload() {
+  return useMutation({ mutationFn: (file: File) => api.externalDatasets.upload(file) });
+}
+export function useStartExternalValidation(assetId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: ExternalDatasetValidationJobCreate) => api.externalDatasets.startValidation(assetId, body),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['ext-jobs', assetId] });
+      qc.invalidateQueries({ queryKey: ['ext-asset', assetId] });
+    },
+  });
+}
+export function useResolveFinding(versionId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ findingId, body }: { findingId: string; body: ExternalDatasetFindingResolutionCreate }) => api.externalDatasets.resolveFinding(versionId, findingId, body),
+    onSuccess: (v) => {
+      qc.setQueryData(['ext-version', versionId], v);
+      qc.invalidateQueries({ queryKey: ['ext-profiles'] });
+    },
+  });
+}
+export function useRecordProvenance(versionId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: ExternalDatasetProvenanceCreate) => api.externalDatasets.recordProvenance(versionId, body),
+    onSuccess: (p) => {
+      qc.setQueryData(['ext-provenance', versionId], p);
+      qc.invalidateQueries({ queryKey: ['ext-version', versionId] });
+      qc.invalidateQueries({ queryKey: ['ext-profiles'] });
+    },
+  });
+}

@@ -28,6 +28,11 @@ export const ML = '99999999-9999-4999-8999-999999999999';
 export const PCID = '13131313-1313-4313-8313-131313131313';
 export const CS_NEW = '77777777-7777-4777-8777-777777777799';
 export const IMP = 'abababab-abab-4bab-8bab-abababababab';
+export const XA = 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcdcd';
+const XJ = 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd01';
+const XV = 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd02';
+const XF1 = 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd03';
+const XF2 = 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd04';
 export const IMPORTED_MODEL = '11111111-1111-4111-8111-1111111111aa';
 
 /** Фикстура, проверенная по схеме ответа из OpenAPI. */
@@ -117,6 +122,42 @@ const json = (route: Route, body: unknown, status = 200, headers: Record<string,
 export async function mockApi(pg: Page, opts: { loggedIn?: boolean } = {}) {
   let loggedIn = !!opts.loggedIn;
   let mlStatus: 'draft' | 'published' = 'draft';
+  // внешний датасет (V14): состояние меняется по мере действий пользователя
+  let extJob: 'none' | 'running' | 'completed' = 'none';
+  let extJobPolls = 0;
+  let extProvenance: Record<string, unknown> | null = null;
+  let extSecretResolved = false;
+  const extAsset = () => fx('ExternalDatasetAssetRead', {
+    id: XA, original_filename: 'customers.csv', asset_format: 'csv', declared_media_type: 'text/csv', detected_media_type: 'text/csv',
+    byte_size: 2048, sha256: 'a'.repeat(64), status: extJob === 'completed' ? 'review_required' : extJob === 'running' ? 'validating' : 'quarantined', created_at: T0,
+  });
+  const extJobRead = () => fx('ExternalDatasetValidationJobRead', {
+    id: XJ, asset_id: XA, dataset_name: 'customers', target_column: null, status: extJob === 'completed' ? 'completed' : 'running',
+    profiler_version: 'profiler-1.0', max_rows: 100000, outcome: extJob === 'completed' ? 'review_required' : null, failure_code: null,
+    dataset_version_id: extJob === 'completed' ? XV : null, training_eligible: false, created_at: T0, started_at: T0, completed_at: extJob === 'completed' ? T0 : null,
+  });
+  const extVersion = () => {
+    const blockers = [
+      ...(extProvenance ? [] : [{ reason: 'policy.provenance_missing', finding_id: null }]),
+      ...(extSecretResolved ? [] : [{ reason: 'policy.finding_unresolved', finding_id: XF1 }]),
+    ];
+    return fx('ExternalDatasetVersionRead', {
+      id: XV, asset_id: XA, name: 'customers', version_no: 1, dataset_mode: 'external', status: 'review_required', training_eligible: false,
+      target_column: null, row_count: 1200, column_count: 3, missing_cell_count: 14, duplicate_row_count: 2, profiler_version: 'profiler-1.0',
+      report_format: 'aegis-profile-1', detector_ruleset: 'detectors-1.0', profile_checksum: 'b'.repeat(64), failure_code: null, created_at: T0, profiled_at: T0,
+      policy: { approvable: blockers.length === 0, blockers },
+      columns: [
+        { ordinal_no: 1, source_name: 'customer_id', normalized_name: 'customer_id', inferred_type: 'integer', column_role: 'identifier', nullable: false, sensitivity: 'none', missing_count: 0, missing_ratio: 0, distinct_count_lower_bound: 1200, distinct_count_capped: false, type_counts: { integer: 1200 }, expected_min: null, expected_max: null, out_of_range_count: 0 },
+        { ordinal_no: 2, source_name: 'email', normalized_name: 'email', inferred_type: 'string', column_role: 'feature', nullable: true, sensitivity: 'personal', missing_count: 14, missing_ratio: 0.0117, distinct_count_lower_bound: 1000, distinct_count_capped: true, type_counts: { string: 1186 }, expected_min: null, expected_max: null, out_of_range_count: 0 },
+        { ordinal_no: 3, source_name: 'api_key', normalized_name: 'api_key', inferred_type: 'string', column_role: 'feature', nullable: false, sensitivity: 'secret', missing_count: 0, missing_ratio: 0, distinct_count_lower_bound: 3, distinct_count_capped: false, type_counts: { string: 1200 }, expected_min: null, expected_max: null, out_of_range_count: 0 },
+      ],
+      findings: [
+        { id: XF1, finding_type: 'secret', severity: 'critical', column_name: 'api_key', occurrence_count: 3, status: extSecretResolved ? 'false_positive' : 'open', code: 'secret.api_key', title: 'Похожие на API-ключи значения', acceptable: false, blocking: !extSecretResolved,
+          resolution: extSecretResolved ? { decision: 'false_positive', rationale: 'Синтетические тестовые токены', decided_by: U, decided_at: T0 } : null },
+        { id: XF2, finding_type: 'duplicate', severity: 'warning', column_name: null, occurrence_count: 2, status: 'open', code: 'quality.duplicate_rows', title: 'Дублирующиеся строки', acceptable: true, blocking: false, resolution: null },
+      ],
+    });
+  };
   let importState: 'uploaded' | 'validated' | 'committed' = 'uploaded';
   const importReport = {
     status: 'valid',
@@ -210,6 +251,30 @@ export async function mockApi(pg: Page, opts: { loggedIn?: boolean } = {}) {
     if (p === `/simulation-runs/${B}/export`) return route.fulfill({ status: 200, contentType: 'text/csv', body: 'a,b\r\n1,2\r\n', headers: { 'Content-Disposition': `attachment; filename="run-${B}.csv"` } });
     if (p === '/simulation-comparisons') return json(route, { baseline_impact_score: 80, treated_impact_score: 60, absolute_reduction: 20, relative_reduction_percent: 25, paired: true });
     if (p === '/simulation-comparisons/export') return route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}', headers: { 'Content-Disposition': 'attachment; filename="comparison.json"' } });
+    // --- external datasets (V14) ---
+    if (p === '/ml/external-datasets/uploads' && m === 'POST') return json(route, extAsset(), 201);
+    if (p === `/ml/external-datasets/uploads/${XA}`) return json(route, extAsset());
+    if (p === `/ml/external-datasets/uploads/${XA}/validation-jobs` && m === 'POST') { extJob = 'running'; return json(route, extJobRead(), 202); }
+    if (p === `/ml/external-datasets/uploads/${XA}/validation-jobs`) {
+      if (extJob === 'running' && ++extJobPolls >= 2) extJob = 'completed';
+      return json(route, extJob === 'none' ? [] : [extJobRead()]);
+    }
+    if (p === `/ml/external-datasets/uploads/${XA}/profiles`) return json(route, extJob === 'completed' ? [extVersion()] : []);
+    if (p === `/ml/external-datasets/versions/${XV}`) return json(route, extVersion());
+    if (p === `/ml/external-datasets/versions/${XV}/findings/${XF1}/resolution`) { extSecretResolved = true; return json(route, extVersion(), 201); }
+    if (p === `/ml/external-datasets/versions/${XV}/provenance` && m === 'POST') {
+      extProvenance = fx('ExternalDatasetProvenanceRead', { ...body, source_uri: body.source_uri ?? null, retention_until: body.retention_until ?? null, recorded_by: U, recorded_at: T0 });
+      return json(route, extProvenance, 201);
+    }
+    if (p === `/ml/external-datasets/versions/${XV}/provenance`) {
+      return extProvenance ? json(route, extProvenance) : json(route, { status: 404, title: 'Provenance not recorded', code: 'ml.dataset.provenance_not_found' }, 404);
+    }
+    if (p === '/ml/external-datasets/detector-rules') {
+      return json(route, [
+        fx('ExternalDatasetDetectorRuleRead', { code: 'secret.api_key', finding_type: 'secret', severity: 'critical', title: 'API-ключи и токены', acceptable: false }),
+        fx('ExternalDatasetDetectorRuleRead', { code: 'quality.duplicate_rows', finding_type: 'duplicate', severity: 'warning', title: 'Дублирующиеся строки', acceptable: true }),
+      ]);
+    }
     if (p === '/ml-capabilities') return json(route, { algorithm: 'ridge-regression-local-1.0', synthetic_only: true, local_execution: true });
     if (p === '/ml/datasets' && m === 'POST') return json(route, dataset, 201);
     if (p === '/ml/datasets') return json(route, fx('DatasetPage', { items: [dataset], total: 1 }));

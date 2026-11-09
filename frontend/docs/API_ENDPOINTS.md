@@ -6,8 +6,9 @@
 
 | Метод | Путь | Назначение |
 |---|---|---|
+| POST | `/api/v1/ml/external-datasets/uploads` | Загрузка файла в карантин (multipart, поле `file`) |
 | GET | `/api/v1/ml/external-datasets/uploads/{asset_id}` | Актив в карантине и его статус |
-| POST | `/api/v1/ml/external-datasets/uploads/{asset_id}/validation-jobs` | Запуск проверки (202 новое / 200 существующее задание), тело `{dataset_name}` |
+| POST | `/api/v1/ml/external-datasets/uploads/{asset_id}/validation-jobs` | Запуск проверки (202 новое / 200 существующее задание), тело `{dataset_name, target_column?}` |
 | GET | `/api/v1/ml/external-datasets/uploads/{asset_id}/validation-jobs` | Задания проверки актива |
 | GET | `/api/v1/ml/external-datasets/validation-jobs/{job_id}` | Статус задания и сохранённый отчёт |
 | GET | `/api/v1/ml/external-datasets/uploads/{asset_id}/profiles` | Версии профиля |
@@ -16,6 +17,8 @@
 | POST | `/api/v1/ml/external-datasets/versions/{version_id}/findings/{finding_id}/resolution` | Решение по находке (Admin) |
 | POST, GET | `/api/v1/ml/external-datasets/versions/{version_id}/provenance` | Provenance (однократная запись) |
 | GET | `/api/v1/ml/external-datasets/detector-rules` | Каталог эвристических правил |
+
+Ожидает Backend (в OpenAPI 0.13.0 нет): список загрузок организации; утверждение / отклонение версии датасета (V14.5). UI: `/risks/datasets`.
 
 `training_eligible` во всех ответах — константа `false`. Отчёт версии содержит `policy` (`approvable`, `blockers`) —
 результат той же SQL-политики, что блокирует утверждение в БД.

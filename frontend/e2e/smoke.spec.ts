@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { B, CS, IMPORTED_MODEL, M, ML, mockApi, NEW_RUN, PV, SV, T } from './mockApi';
+import { B, CS, IMPORTED_MODEL, M, ML, mockApi, NEW_RUN, PV, SV, T, XA } from './mockApi';
 
 // Сквозной сценарий по чек-листу приёмки и четырём страницам ТЗ v2.0 на production-сборке.
 
@@ -197,5 +197,38 @@ test('защитный контроль и Control Set: создание и пу
   await expect(pg.getByText('Control Set: EDR set')).toBeVisible();
   await pg.getByRole('button', { name: 'Опубликовать' }).click();
   await expect(pg.getByText('Опубликовано').first()).toBeVisible();
+  expect(violations).toEqual([]);
+});
+
+test('внешний датасет: карантин → проверка → находки → provenance → политика', async ({ page: pg }) => {
+  const { violations } = await mockApi(pg, { loggedIn: true });
+  await pg.goto('/risks/datasets');
+  await expect(pg.getByText('API-ключи и токены')).toBeVisible();
+  await expect(pg.getByText('Список загрузок — ожидает Backend')).toBeVisible();
+  await pg.locator('input[type=file]').setInputFiles({ name: 'customers.csv', mimeType: 'text/csv', buffer: Buffer.from('customer_id,email\n1,a@example.test\n') });
+  await pg.getByRole('button', { name: 'Загрузить в карантин' }).click();
+  await expect(pg.getByText('quarantined')).toBeVisible();
+  await expect(pg).toHaveURL(new RegExp(`asset=${XA}`));
+
+  await expect(pg.getByLabel('Название датасета')).toHaveValue('customers');
+  await pg.getByRole('button', { name: 'Запустить проверку' }).click();
+  await expect(pg.getByText('review_required').first()).toBeVisible({ timeout: 15_000 });
+  await pg.getByText('блокеров: 2').click();
+  await expect(pg.getByText('Версия v1 · customers')).toBeVisible();
+  await expect(pg.getByText('Не записано происхождение (provenance)')).toBeVisible();
+  await expect(pg.getByText('Утверждение версии — ожидает Backend (V14.5)')).toBeVisible();
+
+  await pg.getByRole('button', { name: 'Решение' }).first().click();
+  const d = pg.getByRole('dialog');
+  await expect(d.getByText(/только «ложное срабатывание»/)).toBeVisible();
+  await d.getByLabel('Обоснование').fill('Синтетические тестовые токены');
+  await d.getByRole('button', { name: 'Записать решение' }).click();
+  await expect(pg.getByText('false_positive').first()).toBeVisible();
+
+  await pg.getByLabel('Владелец источника').fill('Risk Office');
+  await pg.getByLabel('Лицензия или условия использования').fill('internal use');
+  await pg.getByRole('button', { name: 'Записать provenance' }).click();
+  await expect(pg.getByText('Provenance записан').first()).toBeVisible();
+  await expect(pg.getByText('можно утверждать')).toBeVisible();
   expect(violations).toEqual([]);
 });
