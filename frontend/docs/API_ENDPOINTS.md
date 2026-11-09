@@ -2,7 +2,7 @@
 
 **Контракт:** AEGIS NEXUS API `0.13.0-working` (OpenAPI 3.1.0), файл `contract/openapi-0.13.0-working.json` (= `backend/src/aegis_nexus/openapi-v1.3.json` из V13)
 
-## External datasets V14.3.2 (клиент и contract-тесты; UI пока не подключён)
+## External datasets V14 (UI: Риски → Внешние датасеты)
 
 | Метод | Путь | Назначение |
 |---|---|---|
