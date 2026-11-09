@@ -25,6 +25,8 @@ export const PV = '66666666-6666-4666-8666-666666666666';
 export const CS = '77777777-7777-4777-8777-777777777777';
 const DS = '88888888-8888-4888-8888-888888888888';
 export const ML = '99999999-9999-4999-8999-999999999999';
+export const IMP = 'abababab-abab-4bab-8bab-abababababab';
+export const IMPORTED_MODEL = '11111111-1111-4111-8111-1111111111aa';
 
 /** Фикстура, проверенная по схеме ответа из OpenAPI. */
 export function fx<T>(schema: string, value: T): T {
@@ -113,6 +115,13 @@ const json = (route: Route, body: unknown, status = 200, headers: Record<string,
 export async function mockApi(pg: Page, opts: { loggedIn?: boolean } = {}) {
   let loggedIn = !!opts.loggedIn;
   let mlStatus: 'draft' | 'published' = 'draft';
+  let importState: 'uploaded' | 'validated' | 'committed' = 'uploaded';
+  const importReport = {
+    status: 'valid',
+    schema_version: '1.0',
+    summary: { business_services: 2, components: 8, dependencies: 8, service_components: 0, redundancy_groups: 0, provenance: 0, errors: 0, warnings: 1 },
+    issues: [{ code: 'component.capacity_missing', severity: 'warning', message: 'Capacity is not set', entity_type: 'component', entity_key: 'erp', field_name: 'capacity' }],
+  };
   const violations: string[] = [];
   const seen: string[] = [];
   if (loggedIn) await pg.context().addCookies([{ name: 'aegis_csrf', value: 'csrf-1', url: 'http://localhost:4173' }]);
@@ -123,8 +132,15 @@ export async function mockApi(pg: Page, opts: { loggedIn?: boolean } = {}) {
     const m = req.method();
     const p = url.pathname.replace('/api/v1', '');
     const raw = req.postData();
-    const body = raw && (req.headers()['content-type'] ?? '').includes('json') ? JSON.parse(raw) : undefined;
-    const check = validateRequest(spec, { method: m, url: url.pathname + url.search, headers: new Headers(req.headers()), body });
+    const ctype = req.headers()['content-type'] ?? '';
+    const body = raw && ctype.includes('json') ? JSON.parse(raw) : undefined;
+    let form: Record<string, number> | undefined;
+    if (ctype.includes('multipart/form-data')) {
+      form = {};
+      const text = req.postDataBuffer()?.toString('latin1') ?? '';
+      for (const mm of text.matchAll(/Content-Disposition: form-data; name="([^"]+)"/g)) form[mm[1]] = (form[mm[1]] ?? 0) + 1;
+    }
+    const check = validateRequest(spec, { method: m, url: url.pathname + url.search, headers: new Headers(req.headers()), body, form });
     violations.push(...check.errors.map((e) => `${m} ${url.pathname}: ${e}`));
     if (check.match) seen.push(`${check.match.method} ${check.match.template}`);
     if (m !== 'GET' && p !== '/auth/login' && req.headers()['x-csrf-token'] !== 'csrf-1') violations.push(`${m} ${p}: нет X-CSRF-Token`);
@@ -167,6 +183,25 @@ export async function mockApi(pg: Page, opts: { loggedIn?: boolean } = {}) {
     if (p === '/ml/models') return json(route, fx('aegis_nexus__routers__ml__ModelPage', { items: [mlModel(mlStatus)], total: 1 }));
     if (p === `/ml/models/${ML}/predictions`) {
       return json(route, fx('PredictionRead', { id: '12121212-1212-4212-8212-121212121212', model_id: ML, run_id: body.run_id, predicted_impact_score: 71.3, risk_band: 'high', validation_status: 'valid', feature_checksum: 'f1', prediction_checksum: 'p1', created_at: T0 }), 201);
+    }
+    // --- imports ---
+    if (p === '/imports' && m === 'POST') {
+      importState = 'uploaded';
+      return json(route, fx('ImportUploaded', { import_id: IMP, format: 'json', status: 'uploaded', size_bytes: 2048, content_sha256: 'e'.repeat(64), validate_url: `/api/v1/imports/${IMP}/validate`, preview_url: `/api/v1/imports/${IMP}/preview` }), 201);
+    }
+    if (p === `/imports/${IMP}/validate`) {
+      importState = 'validated';
+      return json(route, fx('ImportValidationAccepted', { import_id: IMP, status: 'validated', validation_status: 'valid', preview_url: `/api/v1/imports/${IMP}/preview`, issue_count: 1 }), 202);
+    }
+    if (p === `/imports/${IMP}/preview`) {
+      return json(route, fx('ImportPreview', {
+        import_id: IMP, status: importState, format: 'json', original_filename: 'infra.json', size_bytes: 2048, content_sha256: 'e'.repeat(64),
+        validation_report: importState === 'uploaded' ? null : importReport, committed_model_id: importState === 'committed' ? IMPORTED_MODEL : null,
+      }));
+    }
+    if (p === `/imports/${IMP}/commit`) {
+      importState = 'committed';
+      return json(route, fx('ImportCommitted', { import_id: IMP, model_id: IMPORTED_MODEL, model_status: 'draft', model_url: `/api/v1/models/${IMPORTED_MODEL}` }), 201);
     }
     return json(route, { status: 404, title: 'Not Found' }, 404);
   });

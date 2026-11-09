@@ -395,3 +395,15 @@ a.list-row:hover { text-decoration: none; background: rgba(83, 230, 194, 0.04); 
 
 .linklike { background: none; border: 0; padding: 0 4px; min-height: var(--hit); color: var(--text); font: inherit; text-align: left; cursor: pointer; border-radius: var(--r-sm); }
 .linklike:hover { color: var(--accent); text-decoration: underline; }
+
+/* ---------- пошаговые мастера ---------- */
+.steps { display: flex; gap: var(--s1); flex-wrap: wrap; list-style: none; margin: 0; padding: 0; }
+.steps__item { display: inline-flex; align-items: center; gap: 10px; min-height: var(--hit); padding: 0 var(--s2) 0 6px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--muted); font-size: 14px; }
+.steps__dot { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); color: var(--text-2); font-weight: 600; font-size: 13px; }
+.steps__item--current { border-color: var(--accent-line); color: var(--text); }
+.steps__item--current .steps__dot { background: var(--accent); color: var(--accent-ink); }
+.steps__item--done { color: var(--text-2); }
+.steps__item--done .steps__dot { background: var(--ok-soft); color: var(--accent); }
+.dropzone { display: flex; align-items: center; gap: var(--s2); min-height: 96px; padding: var(--s2) var(--s3); border: 1px dashed var(--accent-line); border-radius: var(--r); background: rgba(83, 230, 194, 0.04); color: var(--text-2); cursor: pointer; }
+.dropzone:hover, .dropzone:focus-within { background: rgba(83, 230, 194, 0.08); }
+.dropzone input[type='file'] { margin-left: auto; min-height: 0; border: 0; background: none; padding: 0; color: var(--muted); font-size: 13px; max-width: 280px; }

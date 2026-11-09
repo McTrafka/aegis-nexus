@@ -7,7 +7,7 @@ import generatedTypes from './schema.d.ts?raw';
 import { contractVersionModule, openapiToTs } from '../../scripts/openapi-to-ts.mjs';
 import versionModule from './contractVersion.ts?raw';
 import { api, pickFields, USED_OPERATIONS } from './client';
-import { findOperation, validateRequest, type OpenApiDoc, type RecordedRequest } from './openapiValidator';
+import { findOperation, formFields, validateRequest, type OpenApiDoc, type RecordedRequest } from './openapiValidator';
 import type { RunCreate } from './types';
 
 const spec = specJson as unknown as OpenApiDoc;
@@ -39,7 +39,8 @@ beforeEach(() => {
   (globalThis as { fetch: unknown }).fetch = vi.fn(async (url: string, init: RequestInit) => {
     const headers = new Headers(init.headers);
     const body = typeof init.body === 'string' ? JSON.parse(init.body) : undefined;
-    recorded.push({ method: init.method ?? 'GET', url, headers, body });
+    const form = init.body instanceof FormData ? formFields(init.body) : undefined;
+    recorded.push({ method: init.method ?? 'GET', url, headers, body, form });
     if (init.method === 'DELETE' || url.endsWith('/auth/login') || url.endsWith('/auth/logout')) return new Response(null, { status: 204 });
     if (url.includes('/export')) return new Response('a,b\r\n', { status: 200, headers: { 'Content-Type': 'text/csv', 'Content-Disposition': 'attachment; filename="x.csv"' } });
     return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json', ETag: '"e2"' } });
@@ -374,6 +375,30 @@ describe('перечень операций', () => {
       const m = findOperation(spec, op.method, op.path.replace(/\{[^}]+\}/g, 'x'));
       expect(m ? `${m.method} ${m.template}` : `MISSING ${op.method} ${op.path}`).toBe(`${op.method} ${op.path}`);
     }
+  });
+});
+
+describe('imports', () => {
+  const IMP = 'abababab-abab-4bab-8bab-abababababab';
+  it('upload: multipart, поле files (JSON)', async () => {
+    const r = await call(() => api.imports.upload([new File(['{}'], 'infra.json', { type: 'application/json' })]));
+    expect([r.method, r.url]).toEqual(['POST', '/api/v1/imports']);
+    expect(r.form).toEqual({ files: 1 });
+    expect(r.headers.get('Content-Type')).toBeNull(); // boundary выставляет браузер
+  });
+  it('upload: CSV-пакет — несколько файлов в одном поле', async () => {
+    const files = ['manifest.json', 'business_services.csv', 'components.csv', 'dependencies.csv'].map((n) => new File(['x'], n));
+    const r = await call(() => api.imports.upload(files));
+    expect(r.form).toEqual({ files: 4 });
+  });
+  it('validate / preview / commit', async () => {
+    const v = await call(() => api.imports.validate(IMP));
+    expect([v.method, v.url, v.body]).toEqual(['POST', `/api/v1/imports/${IMP}/validate`, undefined]);
+    recorded = [];
+    expect((await call(() => api.imports.preview(IMP))).url).toBe(`/api/v1/imports/${IMP}/preview`);
+    recorded = [];
+    const c = await call(() => api.imports.commit(IMP));
+    expect([c.method, c.url, c.body]).toEqual(['POST', `/api/v1/imports/${IMP}/commit`, undefined]);
   });
 });
 

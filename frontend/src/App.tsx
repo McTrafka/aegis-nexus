@@ -10,6 +10,7 @@ import { OverviewPage } from './pages/OverviewPage';
 import { INFRA_NAV, InfrastructurePage } from './pages/InfrastructurePage';
 import { ModelsPage } from './pages/ModelsPage';
 import { ModelDetailPage } from './pages/ModelDetailPage';
+import { ImportPage } from './pages/ImportPage';
 import { SIM_NAV, SimulationPage } from './pages/SimulationPage';
 import { RunsPage } from './pages/RunsPage';
 import { RunDetailPage } from './pages/RunDetailPage';
@@ -80,6 +81,7 @@ const router = createBrowserRouter([
               { path: 'infrastructure', element: <InfrastructurePage /> },
               { path: 'infrastructure/models', element: infra(<ModelsPage />) },
               { path: 'infrastructure/models/:id', element: infra(<ModelDetailPage />) },
+              { path: 'infrastructure/import', element: infra(<ImportPage />) },
               { path: 'simulation', element: <SimulationPage /> },
               { path: 'simulation/runs', element: sim(<RunsPage />) },
               { path: 'simulation/runs/:id', element: sim(<RunDetailPage />) },

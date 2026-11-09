@@ -51,6 +51,12 @@ export const endpoints = {
     publish: (id: string) => `/ml/models/${enc(id)}/publish`,
     predictions: (id: string) => `/ml/models/${enc(id)}/predictions`,
   },
+  imports: {
+    upload: '/imports',
+    validate: (id: string) => `/imports/${enc(id)}/validate`,
+    preview: (id: string) => `/imports/${enc(id)}/preview`,
+    commit: (id: string) => `/imports/${enc(id)}/commit`,
+  },
   externalDatasets: {
     asset: (id: string) => `/ml/external-datasets/uploads/${enc(id)}`,
     validationJobs: (assetId: string) => `/ml/external-datasets/uploads/${enc(assetId)}/validation-jobs`,

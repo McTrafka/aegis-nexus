@@ -54,6 +54,12 @@ export type PublicationDecision = S['PublicationDecision'];
 // --- synthetic ML ---
 export type DatasetCreate = S['DatasetCreate'];
 export type DatasetRead = S['DatasetRead'];
+// --- imports ---
+export type ImportUploaded = S['ImportUploaded'];
+export type ImportValidationAccepted = S['ImportValidationAccepted'];
+export type ImportPreview = S['ImportPreview'];
+export type ImportCommitted = S['ImportCommitted'];
+
 export type ExternalDatasetAssetRead = S['ExternalDatasetAssetRead'];
 export type ExternalDatasetValidationJobCreate = S['ExternalDatasetValidationJobCreate'];
 export type ExternalDatasetValidationJobRead = S['ExternalDatasetValidationJobRead'];
