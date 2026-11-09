@@ -20,6 +20,10 @@ import type {
   DatasetPage,
   DatasetRead,
   ExternalDatasetAssetRead,
+  ExternalDatasetDetectorRuleRead,
+  ExternalDatasetFindingResolutionCreate,
+  ExternalDatasetProvenanceCreate,
+  ExternalDatasetProvenanceRead,
   ExternalDatasetValidationJobCreate,
   ExternalDatasetValidationJobDetail,
   ExternalDatasetValidationJobRead,
@@ -250,6 +254,19 @@ export const api = {
       data(apiRequest<ExternalDatasetVersionRead[]>(E.externalDatasets.profiles(assetId), { signal })),
     version: (id: string, signal?: AbortSignal) =>
       data(apiRequest<ExternalDatasetVersionRead>(E.externalDatasets.version(id), { signal })),
+    // Только Admin; секреты и номера карт можно отметить лишь как false_positive.
+    resolveFinding: (versionId: string, findingId: string, body: ExternalDatasetFindingResolutionCreate) =>
+      data(apiRequest<ExternalDatasetVersionRead>(E.externalDatasets.findingResolution(versionId, findingId), { method: 'POST', json: pickFields(body, ['decision', 'rationale']) })),
+    // Provenance записывается один раз и далее неизменяем.
+    recordProvenance: (versionId: string, body: ExternalDatasetProvenanceCreate) =>
+      data(apiRequest<ExternalDatasetProvenanceRead>(E.externalDatasets.provenance(versionId), {
+        method: 'POST',
+        json: pickFields(body, ['source_owner', 'source_uri', 'lawful_basis', 'permitted_purposes', 'license_or_terms', 'contains_personal_data', 'retention_until']),
+      })),
+    provenance: (versionId: string, signal?: AbortSignal) =>
+      data(apiRequest<ExternalDatasetProvenanceRead>(E.externalDatasets.provenance(versionId), { signal })),
+    detectorRules: (signal?: AbortSignal) =>
+      data(apiRequest<ExternalDatasetDetectorRuleRead[]>(E.externalDatasets.detectorRules, { signal })),
   },
   risks: {
     list: (q?: PageQuery, signal?: AbortSignal) => data(apiRequest<RiskPage>(E.risks.list, { query: page(q), signal })),
@@ -335,6 +352,10 @@ export const USED_OPERATIONS: ReadonlyArray<{ method: string; path: string; purp
   { method: 'GET', path: '/api/v1/ml/external-datasets/validation-jobs/{job_id}', purpose: 'Статус и отчёт проверки' },
   { method: 'GET', path: '/api/v1/ml/external-datasets/uploads/{asset_id}/profiles', purpose: 'Версии профиля датасета' },
   { method: 'GET', path: '/api/v1/ml/external-datasets/versions/{version_id}', purpose: 'Отчёт версии датасета' },
+  { method: 'POST', path: '/api/v1/ml/external-datasets/versions/{version_id}/findings/{finding_id}/resolution', purpose: 'Решение по находке' },
+  { method: 'POST', path: '/api/v1/ml/external-datasets/versions/{version_id}/provenance', purpose: 'Запись provenance' },
+  { method: 'GET', path: '/api/v1/ml/external-datasets/versions/{version_id}/provenance', purpose: 'Provenance версии' },
+  { method: 'GET', path: '/api/v1/ml/external-datasets/detector-rules', purpose: 'Каталог правил детекторов' },
   { method: 'GET', path: '/api/v1/risks', purpose: 'Реестр рисков' },
   { method: 'POST', path: '/api/v1/risks', purpose: 'Создание риска' },
   { method: 'GET', path: '/api/v1/risks/{risk_id}', purpose: 'Карточка риска' },

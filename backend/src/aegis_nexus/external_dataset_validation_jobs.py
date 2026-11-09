@@ -29,6 +29,7 @@ from aegis_nexus.external_dataset_profiling import (
     resolve_quarantined_path,
     verify_quarantined_file,
 )
+from aegis_nexus.external_dataset_detectors import RULES
 from aegis_nexus.external_dataset_validation import PROFILER_VERSION
 from aegis_nexus.problem import ProblemException
 from aegis_nexus.settings import Settings
@@ -40,13 +41,13 @@ _JOB_CREATION_LOCK = "aegis.ml.validation_job.create"
 _REVALIDATABLE = frozenset({"quarantined", "profiled", "review_required", "failed"})
 
 JOB_COLUMNS = """
-    j.id, j.asset_id, j.dataset_name, j.status, j.profiler_version, j.max_rows,
+    j.id, j.asset_id, j.dataset_name, j.target_column, j.status, j.profiler_version, j.max_rows,
     j.outcome, j.failure_code, j.dataset_version_id, j.created_at,
     j.started_at, j.completed_at
 """
 
 VERSION_COLUMNS = """
-    v.id, v.asset_id, v.name, v.version_no, v.dataset_mode::text AS dataset_mode,
+    v.id, v.asset_id, v.name, v.version_no, v.target_column, v.dataset_mode::text AS dataset_mode,
     v.status::text AS status, v.row_count, v.column_count, v.created_at,
     p.profiler_version, p.checksum AS profile_checksum, p.summary,
     p.missing_cell_count, p.duplicate_row_count, p.profiled_at
@@ -144,10 +145,34 @@ def version_rows_for_asset(connection: Connection, asset_id: UUID, user: Authent
     ).mappings().all()
 
 
+def version_policy(connection: Connection, version_id: UUID) -> dict[str, Any]:
+    """Evaluate the database approval policy (ml_dataset_version_blockers)."""
+    blockers = [
+        {"reason": row["reason"], "finding_id": row["finding_id"]}
+        for row in connection.execute(
+            text(
+                "SELECT reason, finding_id FROM ml_dataset_version_blockers(:id) "
+                "ORDER BY reason, finding_id NULLS FIRST"
+            ),
+            {"id": version_id},
+        ).mappings()
+    ]
+    return {"approvable": not blockers, "blockers": blockers}
+
+
+def _rule_for(finding_type: str, code: str | None):
+    definition = RULES.get(code or "")
+    if definition is None or definition.finding_type != finding_type:
+        return RULES["schema.validation_failed"] if finding_type == "schema" else None
+    return definition
+
+
 def version_details(connection: Connection, row) -> dict[str, Any]:
     """Version report as plain data: no raw values, fingerprints or raw summary."""
     summary = json_document(row["summary"])
     stats = {int(item["ordinal_no"]): item for item in summary.get("columns", [])}
+    policy = version_policy(connection, row["id"])
+    blocking_ids = {item["finding_id"] for item in policy["blockers"] if item["finding_id"] is not None}
     columns = []
     for column in connection.execute(
         text(
@@ -162,6 +187,7 @@ def version_details(connection: Connection, row) -> dict[str, Any]:
         {"id": row["id"]},
     ).mappings():
         column_stats = stats.get(column["ordinal_no"], {})
+        expected = column_stats.get("expected_range")
         columns.append(
             {
                 **dict(column),
@@ -169,6 +195,10 @@ def version_details(connection: Connection, row) -> dict[str, Any]:
                 "missing_ratio": float(column_stats.get("missing_ratio", 0.0)),
                 "distinct_count_lower_bound": int(column_stats.get("distinct_count_lower_bound", 0)),
                 "distinct_count_capped": bool(column_stats.get("distinct_count_capped", False)),
+                "type_counts": {str(k): int(v) for k, v in column_stats.get("type_counts", {}).items()},
+                "expected_min": None if not expected else expected[0],
+                "expected_max": None if not expected else expected[1],
+                "out_of_range_count": int(column_stats.get("out_of_range_count", 0)),
             }
         )
     findings = []
@@ -176,11 +206,13 @@ def version_details(connection: Connection, row) -> dict[str, Any]:
     for finding in connection.execute(
         text(
             """
-            SELECT id, finding_type, severity::text AS severity, column_name,
-                   occurrence_count, status, location_document
-            FROM ml_data_finding
-            WHERE dataset_version_id = :id
-            ORDER BY severity DESC, finding_type, column_name NULLS FIRST, id
+            SELECT f.id, f.finding_type, f.severity::text AS severity, f.column_name,
+                   f.occurrence_count, f.status, f.location_document,
+                   r.decision, r.rationale, r.decided_by, r.decided_at
+            FROM ml_data_finding f
+            LEFT JOIN ml_data_finding_resolution r ON r.finding_id = f.id
+            WHERE f.dataset_version_id = :id
+            ORDER BY f.severity DESC, f.finding_type, f.column_name NULLS FIRST, f.id
             """
         ),
         {"id": row["id"]},
@@ -188,6 +220,7 @@ def version_details(connection: Connection, row) -> dict[str, Any]:
         code = json_document(finding["location_document"]).get("code")
         if row["status"] == "failed" and finding["finding_type"] == "schema" and failure_code is None:
             failure_code = code
+        definition = _rule_for(finding["finding_type"], code)
         findings.append(
             {
                 "id": finding["id"],
@@ -197,6 +230,17 @@ def version_details(connection: Connection, row) -> dict[str, Any]:
                 "occurrence_count": finding["occurrence_count"],
                 "status": finding["status"],
                 "code": code,
+                "title": definition.title if definition else None,
+                "acceptable": definition.acceptable if definition else True,
+                "blocking": finding["id"] in blocking_ids,
+                "resolution": None
+                if finding["decision"] is None
+                else {
+                    "decision": finding["decision"],
+                    "rationale": finding["rationale"],
+                    "decided_by": finding["decided_by"],
+                    "decided_at": finding["decided_at"],
+                },
             }
         )
     return {
@@ -207,15 +251,19 @@ def version_details(connection: Connection, row) -> dict[str, Any]:
         "dataset_mode": row["dataset_mode"],
         "status": row["status"],
         "training_eligible": False,
+        "target_column": row["target_column"],
         "row_count": row["row_count"],
         "column_count": row["column_count"],
         "missing_cell_count": row["missing_cell_count"],
         "duplicate_row_count": row["duplicate_row_count"],
         "profiler_version": row["profiler_version"],
+        "report_format": summary.get("report_format"),
+        "detector_ruleset": summary.get("detector_ruleset"),
         "profile_checksum": row["profile_checksum"],
         "failure_code": failure_code,
         "created_at": row["created_at"],
         "profiled_at": row["profiled_at"],
+        "policy": policy,
         "columns": columns,
         "findings": findings,
     }
@@ -258,6 +306,7 @@ def create_validation_job(
     dataset_name: str,
     settings: Settings,
     correlation_id: str,
+    target_column: str | None = None,
 ) -> tuple[UUID, bool]:
     """Create or return the effective job for an asset. Returns (job_id, created)."""
     # Serializes job creation across API processes: capacity check, stale
@@ -285,7 +334,7 @@ def create_validation_job(
     existing = connection.execute(
         text(
             """
-            SELECT id, dataset_name FROM ml_dataset_validation_job
+            SELECT id, dataset_name, target_column FROM ml_dataset_validation_job
             WHERE asset_id = :asset_id AND profiler_version = :profiler_version
               AND status IN ('queued', 'running', 'completed')
             """
@@ -293,12 +342,12 @@ def create_validation_job(
         {"asset_id": asset_id, "profiler_version": PROFILER_VERSION},
     ).mappings().one_or_none()
     if existing is not None:
-        if existing["dataset_name"] != dataset_name:
+        if existing["dataset_name"] != dataset_name or existing["target_column"] != target_column:
             raise ProblemException(
                 status=409,
                 code="ml.dataset.validation_job_exists",
                 title="Validation job already exists",
-                detail="This asset already has a validation job for the current profiler under another dataset name",
+                detail="This asset already has a validation job for the current profiler with a different dataset name or target column",
             )
         return existing["id"], False
 
@@ -337,10 +386,10 @@ def create_validation_job(
         text(
             """
             INSERT INTO ml_dataset_validation_job (
-                id, organization_id, asset_id, dataset_name, status,
+                id, organization_id, asset_id, dataset_name, target_column, status,
                 profiler_version, max_rows, asset_status_before, requested_by
             ) VALUES (
-                :id, :organization_id, :asset_id, :dataset_name, 'queued',
+                :id, :organization_id, :asset_id, :dataset_name, :target_column, 'queued',
                 :profiler_version, :max_rows, CAST(:asset_status_before AS ml_ingestion_status),
                 :requested_by
             )
@@ -351,6 +400,7 @@ def create_validation_job(
             "organization_id": user.organization_id,
             "asset_id": asset_id,
             "dataset_name": dataset_name,
+            "target_column": target_column,
             "profiler_version": PROFILER_VERSION,
             "max_rows": settings.ml_profile_max_rows,
             "asset_status_before": status,
@@ -374,6 +424,7 @@ def create_validation_job(
             "profiler_version": PROFILER_VERSION,
             "max_rows": settings.ml_profile_max_rows,
             "asset_status_before": status,
+            "target_column_set": target_column is not None,
         },
     )
     return job_id, True
@@ -390,6 +441,7 @@ def _persist_outcome(
     asset_id: UUID,
     name: str,
     outcome: ProfileOutcome,
+    target_column: str | None = None,
 ) -> UUID:
     connection.execute(
         text("SELECT pg_advisory_xact_lock(hashtext(:key))"),
@@ -411,10 +463,10 @@ def _persist_outcome(
             """
             INSERT INTO ml_external_dataset_version (
                 id, organization_id, asset_id, name, version_no, dataset_mode,
-                status, row_count, column_count, normalized_checksum, created_by
+                status, target_column, row_count, column_count, normalized_checksum, created_by
             ) VALUES (
                 :id, :organization_id, :asset_id, :name, :version_no, 'external',
-                CAST(:status AS ml_ingestion_status), :row_count, :column_count,
+                CAST(:status AS ml_ingestion_status), :target_column, :row_count, :column_count,
                 :checksum, :created_by
             )
             """
@@ -426,6 +478,7 @@ def _persist_outcome(
             "name": name,
             "version_no": version_no,
             "status": outcome.status,
+            "target_column": target_column,
             "row_count": outcome.row_count,
             "column_count": outcome.column_count,
             "checksum": outcome.checksum,
@@ -556,7 +609,7 @@ def run_validation_job(context: JobContext, settings: Settings) -> None:
                 FROM ml_dataset_asset a
                 WHERE j.id = :id AND j.organization_id = :organization_id
                   AND j.status = 'queued' AND a.id = j.asset_id
-                RETURNING j.asset_id, j.dataset_name, j.max_rows, a.storage_key,
+                RETURNING j.asset_id, j.dataset_name, j.target_column, j.max_rows, a.storage_key,
                           a.asset_format::text AS asset_format, a.sha256
                 """
             ),
@@ -574,6 +627,7 @@ def run_validation_job(context: JobContext, settings: Settings) -> None:
             max_rows=job["max_rows"],
             distinct_budget=settings.ml_profile_distinct_budget,
             fingerprint_key=settings.ml_fingerprint_key(),
+            target_column=job["target_column"],
         )
         with get_engine().begin() as connection:
             connection.execute(
@@ -598,6 +652,7 @@ def run_validation_job(context: JobContext, settings: Settings) -> None:
                 asset_id=job["asset_id"],
                 name=job["dataset_name"],
                 outcome=outcome,
+                target_column=job["target_column"],
             )
             connection.execute(
                 text(

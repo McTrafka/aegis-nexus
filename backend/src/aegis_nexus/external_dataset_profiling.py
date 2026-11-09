@@ -10,7 +10,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from hashlib import sha256
-import hmac
 import json
 from math import isfinite
 from pathlib import Path
@@ -29,8 +28,7 @@ PROFILE_READY_FORMATS = frozenset({"csv", "json", "ndjson"})
 _CHUNK_SIZE = 1024 * 1024
 _MAX_NAME_LENGTH = 255
 _NON_IDENTIFIER = re.compile(r"[^\w]+", re.UNICODE)
-_SENSITIVITY_RANK = {"none": 0, "personal": 1, "secret": 2}
-_FINDING_SENSITIVITY = {"personal_data": "personal", "secret": "secret"}
+_SENSITIVITY_RANK = {"none": 0, "personal": 1, "restricted": 2, "secret": 3}
 _CSV_INTEGER = re.compile(r"-?(?:0|[1-9][0-9]{0,17})")
 _CSV_NUMBER = re.compile(r"-?(?:0|[1-9][0-9]*)\.[0-9]+(?:[eE][-+]?[0-9]+)?")
 _REVIEW_SEVERITIES = frozenset({"warning", "critical"})
@@ -56,6 +54,7 @@ class ColumnRow:
 
 @dataclass(frozen=True)
 class FindingRow:
+    code: str
     finding_type: str
     severity: str
     column_name: str | None
@@ -134,11 +133,21 @@ def normalize_column_names(names: list[str]) -> list[str]:
     return normalized
 
 
+def _finding_sensitivity(finding: dict[str, Any]) -> str | None:
+    if finding["finding_type"] == "secret":
+        return "secret"
+    if finding["code"] == "pii.payment_card":
+        return "restricted"
+    if finding["finding_type"] == "personal_data" and finding["severity"] != "info":
+        return "personal"
+    return None
+
+
 def _column_sensitivity(findings: list[dict[str, Any]]) -> dict[str, str]:
     sensitivity: dict[str, str] = {}
     for finding in findings:
         column = finding.get("column_name")
-        level = _FINDING_SENSITIVITY.get(finding["finding_type"])
+        level = _finding_sensitivity(finding)
         if column is None or level is None:
             continue
         current = sensitivity.get(column, "none")
@@ -173,51 +182,6 @@ def typed_csv_records(records: Iterable[dict[str, Any]]) -> Iterator[dict[str, A
         yield {key: _csv_value(value) for key, value in record.items()}
 
 
-def _summary_checksum(summary: dict[str, Any]) -> str:
-    body = {key: value for key, value in summary.items() if key != "checksum"}
-    return sha256(
-        json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    ).hexdigest()
-
-
-def finalize_summary(summary: dict[str, Any], *, fingerprint_key: bytes | None) -> dict[str, Any]:
-    """Make a core summary safe to persist and add missing-value findings.
-
-    The core fingerprints are unkeyed SHA-256 digests of the matched values;
-    for low-entropy personal data (IIN, phone numbers) they are reversible by
-    enumeration. They are replaced by an HMAC under a server-side key, or
-    dropped when no key is configured. The checksum is recomputed.
-    """
-    findings = []
-    for finding in summary["findings"]:
-        protected = dict(finding)
-        digest = finding.get("value_fingerprint")
-        if digest is None or fingerprint_key is None:
-            protected["value_fingerprint"] = None
-        else:
-            protected["value_fingerprint"] = hmac.new(
-                fingerprint_key, digest.encode("ascii"), "sha256"
-            ).hexdigest()
-        findings.append(protected)
-    for column in summary["columns"]:
-        missing = int(column["missing_count"])
-        if not missing:
-            continue
-        findings.append(
-            {
-                "finding_type": "missing_value",
-                "severity": "warning" if missing == summary["row_count"] else "info",
-                "column_name": column["name"],
-                "occurrence_count": missing,
-                "value_fingerprint": None,
-            }
-        )
-    result = {key: value for key, value in summary.items() if key != "checksum"}
-    result["findings"] = findings
-    result["checksum"] = _summary_checksum(result)
-    return result
-
-
 def outcome_from_summary(summary: dict[str, Any]) -> ProfileOutcome:
     findings = list(summary["findings"])
     sensitivity = _column_sensitivity(findings)
@@ -246,11 +210,13 @@ def outcome_from_summary(summary: dict[str, Any]) -> ProfileOutcome:
     )
     finding_rows = tuple(
         FindingRow(
+            code=finding["code"],
             finding_type=finding["finding_type"],
             severity=finding["severity"],
             column_name=finding["column_name"],
             occurrence_count=int(finding["occurrence_count"]),
             value_fingerprint=finding["value_fingerprint"],
+            location_document={"code": finding["code"]},
         )
         for finding in findings
     )
@@ -266,6 +232,7 @@ def failed_outcome(error: DatasetValidationError) -> ProfileOutcome:
         columns=(),
         findings=(
             FindingRow(
+                code="schema.validation_failed",
                 finding_type="schema",
                 severity="critical",
                 column_name=None,
@@ -288,6 +255,7 @@ def profile_quarantined_file(
     max_rows: int = MAX_PROFILE_ROWS,
     distinct_budget: int | None = None,
     fingerprint_key: bytes | None = None,
+    target_column: str | None = None,
 ) -> ProfileOutcome:
     """Profile a verified quarantined file; validation errors become a failed outcome."""
     if asset_format not in PROFILE_READY_FORMATS:
@@ -299,7 +267,13 @@ def profile_quarantined_file(
         records = records_for_asset(path, asset_format)
         if asset_format == "csv":
             records = typed_csv_records(records)
-        summary = profile_records(records, max_rows=max_rows, distinct_budget=distinct_budget)
-        return outcome_from_summary(finalize_summary(summary, fingerprint_key=fingerprint_key))
+        summary = profile_records(
+            records,
+            max_rows=max_rows,
+            distinct_budget=distinct_budget,
+            fingerprint_key=fingerprint_key,
+            target_column=target_column,
+        )
+        return outcome_from_summary(summary)
     except DatasetValidationError as error:
         return failed_outcome(error)

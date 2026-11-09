@@ -56,7 +56,8 @@ def test_v14_validation_job_contract_is_privacy_safe() -> None:
     schemas = current["components"]["schemas"]
     body = schemas["ExternalDatasetValidationJobCreate"]
     assert body["additionalProperties"] is False
-    assert set(body["properties"]) == {"dataset_name"}
+    assert set(body["properties"]) == {"dataset_name", "target_column"}
+    assert body["required"] == ["dataset_name"]
     for name in (
         "ExternalDatasetValidationJobRead",
         "ExternalDatasetValidationJobDetail",
@@ -74,3 +75,24 @@ def test_v14_validation_job_contract_is_privacy_safe() -> None:
         assert "raw_value" not in properties
         assert "summary" not in properties
     assert "approved" not in schemas["ExternalDatasetAssetRead"]["properties"]["status"]["enum"]
+
+
+def test_v14_4_governance_contract() -> None:
+    current = app.openapi()
+    paths = current["paths"]
+    prefix = "/api/v1/ml/external-datasets"
+    assert "post" in paths[f"{prefix}/versions/{{version_id}}/findings/{{finding_id}}/resolution"]
+    assert {"post", "get"} <= set(paths[f"{prefix}/versions/{{version_id}}/provenance"])
+    assert "get" in paths[f"{prefix}/detector-rules"]
+    schemas = current["components"]["schemas"]
+    resolution = schemas["ExternalDatasetFindingResolutionCreate"]
+    assert set(resolution["properties"]) == {"decision", "rationale"}
+    assert resolution["properties"]["decision"]["enum"] == ["accepted", "false_positive"]
+    provenance = schemas["ExternalDatasetProvenanceCreate"]
+    assert provenance["additionalProperties"] is False
+    assert "recorded_by" not in provenance["properties"]
+    finding = schemas["ExternalDatasetFindingRead"]["properties"]
+    assert {"code", "blocking", "acceptable", "resolution"} <= set(finding)
+    assert "value_fingerprint" not in finding
+    version = schemas["ExternalDatasetVersionRead"]["properties"]
+    assert {"policy", "report_format", "detector_ruleset", "target_column"} <= set(version)

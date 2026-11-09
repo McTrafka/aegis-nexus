@@ -27,7 +27,7 @@ def test_clean_csv_is_profiled_without_findings(tmp_path: Path) -> None:
     assert outcome.status == "profiled"
     assert outcome.row_count == 2
     assert outcome.column_count == 2
-    assert outcome.findings == ()
+    assert {f.code for f in outcome.findings} == {"quality.small_sample"}
     assert [column.normalized_name for column in outcome.columns] == ["load", "availability"]
     assert all(column.sensitivity == "none" for column in outcome.columns)
     assert all(column.column_role == "feature" for column in outcome.columns)
@@ -142,7 +142,7 @@ def test_info_only_findings_do_not_require_review(tmp_path: Path) -> None:
 
 
 def test_unkeyed_value_fingerprints_are_never_persisted(tmp_path: Path) -> None:
-    iin = "990101300123"
+    iin = "990101300122"  # checksum-valid synthetic IIN
     path = store(tmp_path, "asset", f'{{"client": "{iin}"}}\n')
     plain = sha256(iin.encode()).hexdigest()
 
@@ -157,11 +157,11 @@ def test_unkeyed_value_fingerprints_are_never_persisted(tmp_path: Path) -> None:
 
 
 def test_summary_checksum_is_recomputed_over_persisted_content(tmp_path: Path) -> None:
-    from aegis_nexus.external_dataset_profiling import _summary_checksum
+    from aegis_nexus.external_dataset_validation import report_checksum
 
     path = store(tmp_path, "asset", '{"email": "a@b.kz"}\n')
     outcome = profile_quarantined_file(path, "ndjson")
-    assert outcome.checksum == _summary_checksum(outcome.summary)
+    assert outcome.checksum == report_checksum(outcome.summary)
 
 
 def test_distinct_budget_caps_tracking(tmp_path: Path) -> None:

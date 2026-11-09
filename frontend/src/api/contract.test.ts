@@ -28,6 +28,7 @@ const RA = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'; // response action
 const XA = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'; // external dataset asset
 const XJ = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'; // validation job
 const XV = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'; // external dataset version
+const XF = 'ffffffff-ffff-4fff-8fff-ffffffffffff'; // finding
 
 let recorded: RecordedRequest[] = [];
 const exercised = new Set<string>();
@@ -286,6 +287,33 @@ describe('external datasets (V14.3.2)', () => {
       const r = await call(fn);
       expect([r.method, r.url, r.body]).toEqual(['GET', url, undefined]);
     }
+  });
+});
+
+describe('external datasets governance (V14.4)', () => {
+  it('resolveFinding: только decision и rationale', async () => {
+    const extra = { decision: 'false_positive', rationale: 'Synthetic fixture token', status: 'resolved' } as unknown as { decision: 'false_positive'; rationale: string };
+    const r = await call(() => api.externalDatasets.resolveFinding(XV, XF, extra));
+    expect([r.method, r.url, r.body]).toEqual([
+      'POST', `/api/v1/ml/external-datasets/versions/${XV}/findings/${XF}/resolution`, { decision: 'false_positive', rationale: 'Synthetic fixture token' },
+    ]);
+  });
+  it('recordProvenance: только поля схемы', async () => {
+    const body = {
+      source_owner: 'Risk Office', source_uri: 'https://data.example/x', lawful_basis: 'consent',
+      permitted_purposes: ['cyber_risk_modelling'], license_or_terms: 'internal', contains_personal_data: true,
+      retention_until: '2030-12-31', recorded_by: XF,
+    } as unknown as Parameters<typeof api.externalDatasets.recordProvenance>[1];
+    const r = await call(() => api.externalDatasets.recordProvenance(XV, body));
+    expect(r.method).toBe('POST');
+    expect(r.url).toBe(`/api/v1/ml/external-datasets/versions/${XV}/provenance`);
+    expect(r.body).not.toHaveProperty('recorded_by');
+    expect(r.body).toHaveProperty('lawful_basis', 'consent');
+  });
+  it('чтение provenance и каталога правил', async () => {
+    expect((await call(() => api.externalDatasets.provenance(XV))).url).toBe(`/api/v1/ml/external-datasets/versions/${XV}/provenance`);
+    recorded = [];
+    expect((await call(() => api.externalDatasets.detectorRules())).url).toBe('/api/v1/ml/external-datasets/detector-rules');
   });
 });
 

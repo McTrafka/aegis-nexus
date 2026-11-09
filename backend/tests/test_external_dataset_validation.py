@@ -29,18 +29,21 @@ def test_profile_reports_types_missing_values_and_duplicates() -> None:
 def test_personal_and_secret_values_are_fingerprinted_not_returned() -> None:
     email = "employee@example.kz"
     password = "password=Correct-Horse-Battery"
-    profile = profile_records(
-        [{"contact": email, "configuration": password}]
-    )
+    rows = [{"contact": email, "configuration": password}]
+    profile = profile_records(rows)
     findings = profile["findings"]
-    assert {item["finding_type"] for item in findings} == {
-        "personal_data",
-        "secret",
-    }
+    assert {"personal_data", "secret"} <= {item["finding_type"] for item in findings}
     serialized = str(profile)
     assert email not in serialized
     assert password not in serialized
-    assert all(len(item["value_fingerprint"]) == 64 for item in findings)
+    # Without a server-side key no fingerprint is produced at all.
+    assert all(item["value_fingerprint"] is None for item in findings)
+
+    keyed = profile_records(rows, fingerprint_key=b"k" * 32)
+    detected = [item for item in keyed["findings"] if item["code"] in {"pii.email", "secret.password_assignment"}]
+    assert len(detected) == 2
+    assert all(len(item["value_fingerprint"]) == 64 for item in detected)
+    assert keyed["checksum"] == profile["checksum"]  # reproducible across keys
 
 
 def test_sensitive_column_name_is_detected_without_exposing_value() -> None:
