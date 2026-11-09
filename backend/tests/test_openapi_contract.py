@@ -38,33 +38,39 @@ def test_v14_quarantine_upload_contract_is_additive() -> None:
     assert detail["parameters"][0]["schema"]["format"] == "uuid"
 
 
-def test_v14_profiling_contract_is_additive_and_privacy_safe() -> None:
+def test_v14_validation_job_contract_is_privacy_safe() -> None:
     current = app.openapi()
     paths = current["paths"]
-    profiles = paths["/api/v1/ml/external-datasets/uploads/{asset_id}/profiles"]
-    assert set(profiles) >= {"post", "get"}
-    assert profiles["post"]["requestBody"]["content"]["application/json"]["schema"] == {
-        "$ref": "#/components/schemas/ExternalDatasetProfileCreate"
+    jobs = paths["/api/v1/ml/external-datasets/uploads/{asset_id}/validation-jobs"]
+    assert set(jobs) >= {"post", "get"}
+    create = jobs["post"]
+    assert create["requestBody"]["content"]["application/json"]["schema"] == {
+        "$ref": "#/components/schemas/ExternalDatasetValidationJobCreate"
     }
-    assert profiles["post"]["responses"]["201"]["content"]["application/json"]["schema"] == {
-        "$ref": "#/components/schemas/ExternalDatasetVersionRead"
-    }
+    assert {"200", "202"} <= set(create["responses"])
+    assert "get" in paths["/api/v1/ml/external-datasets/validation-jobs/{job_id}"]
     assert "get" in paths["/api/v1/ml/external-datasets/versions/{version_id}"]
+    # Profiling only through validation jobs; the direct V14.3.2 draft endpoint is gone.
+    assert set(paths["/api/v1/ml/external-datasets/uploads/{asset_id}/profiles"]) == {"get"}
 
     schemas = current["components"]["schemas"]
-    create = schemas["ExternalDatasetProfileCreate"]
-    assert create["additionalProperties"] is False
-    assert set(create["properties"]) == {"name"}
-
-    version = schemas["ExternalDatasetVersionRead"]["properties"]
-    assert version["training_eligible"] == {
-        "type": "boolean",
-        "const": False,
-        "title": "Training Eligible",
-    }
-    assert set(version["status"]["enum"]) == {"profiled", "review_required", "failed"}
-    for name in ("ExternalDatasetFindingRead", "ExternalDatasetColumnRead", "ExternalDatasetVersionRead"):
+    body = schemas["ExternalDatasetValidationJobCreate"]
+    assert body["additionalProperties"] is False
+    assert set(body["properties"]) == {"dataset_name"}
+    for name in (
+        "ExternalDatasetValidationJobRead",
+        "ExternalDatasetValidationJobDetail",
+        "ExternalDatasetVersionRead",
+    ):
+        assert schemas[name]["properties"]["training_eligible"]["const"] is False
+    for name in (
+        "ExternalDatasetFindingRead",
+        "ExternalDatasetColumnRead",
+        "ExternalDatasetVersionRead",
+        "ExternalDatasetValidationJobDetail",
+    ):
         properties = schemas[name]["properties"]
         assert "value_fingerprint" not in properties
         assert "raw_value" not in properties
         assert "summary" not in properties
+    assert "approved" not in schemas["ExternalDatasetAssetRead"]["properties"]["status"]["enum"]

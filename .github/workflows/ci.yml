@@ -27,6 +27,20 @@ jobs:
     defaults:
       run:
         working-directory: backend
+    services:
+      # Same major version as compose.yaml; used by the V14 integration tests
+      # that apply all migrations to a throw-away database.
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
 
@@ -46,6 +60,7 @@ jobs:
       - name: pytest
         env:
           PYTHONPATH: src
+          AEGIS_TEST_PG_DSN: host=localhost port=5432 user=postgres dbname=postgres
         run: python -m pytest -q -p no:cacheprovider tests
 
       - name: Frozen OpenAPI v1.0 compatibility
