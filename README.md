@@ -1,31 +1,44 @@
 # AEGIS NEXUS
 
-AEGIS NEXUS is an On-Premises platform for modelling and evaluating
-cascading cyber risks in the synthetic digital infrastructure of a
-financial organization.
+On-premises platform for modelling cascading cyber risk, paired baseline/treated simulations, risk assessment and response planning.
 
-## Current status
+## Current release
 
-- Documentation status: IN REVIEW
-- Implementation status: Demo MVP+ working baseline
-- Deployment: one isolated local instance per organization
-- Database: PostgreSQL 17
-- Backend: Python and FastAPI
-- Simulation: NetworkX and NumPy
-- CyberRisk AI: local scikit-learn model
-- Infrastructure: Docker Compose
+- Backend/API: `0.13.0-working`
+- Frontend: `0.3.1-risk-response`
+- Runtime OpenAPI: `backend/src/aegis_nexus/openapi-v1.3.json`
+- Release status: **IN REVIEW / not production-certified**
 
-The project does not perform real cyberattacks, does not modify customer
-infrastructure and is not claimed to be production-ready or regulator-certified.
+Implemented areas include infrastructure models, deterministic and Monte Carlo simulation, executable controls, paired comparison, exports, a typed web interface, local synthetic-only ML, and the V13 risk register with 5×5 assessments and response actions.
 
-## Implemented database migrations
+The platform does not perform real cyberattacks and does not modify customer infrastructure.
 
-- `0001`: organization, users, RBAC storage, infrastructure models,
-  components, dependencies, provenance, imports and audit.
-- `0002`: scenarios, recovery, controls, simulation runs, traces,
-  results and result publication.
+## Database migrations
+
+Migration files are forward-only after deployment. Never rename or rewrite an applied migration.
+
+- `0001`: organization, users, RBAC storage, infrastructure models, components, dependencies, provenance, imports and audit.
+- `0002_simulation`: scenarios, recovery, controls, simulation runs, traces and results.
+- `0002_ml_foundation.sql`: historical V11 ML migration. Its filename is retained for compatibility.
+- `0003_risk_response.sql`: risk register, assessments and response actions.
+- `0004_migration_registry_repair.sql`: records the historical ML and risk migrations and establishes the next forward-only sequence.
+
+New migrations must use the next unused numeric prefix; the next feature migration is `0005`.
+
+## ML boundary
+
+Current ML is **local, synthetic-only and experimental**. It must not be presented as training on real banking data or as suitable for production decisions. A separate governed ingestion pipeline is required before using an external dataset.
+
+## Development workflow
+
+1. Create a task branch from `main`.
+2. Keep OpenAPI, generated frontend types and contract tests synchronized.
+3. Open a pull request and wait for all CI jobs to pass.
+4. Merge through GitHub; do not develop directly on the server.
+5. Deploy the reviewed commit to the server, run the release smoke test, then create a backup and restore verification.
+
+See `AGENTS.md` for mandatory rules.
 
 ## Security
 
-Secrets, environment files, database contents, imports, exports,
-ML artifacts and backups must not be committed to Git.
+Secrets, environment files, database contents, imports, exports, ML artifacts and backups must not be committed to Git.

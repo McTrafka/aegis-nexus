@@ -14,9 +14,11 @@ Risk scores use `likelihood × impact` with bands: low 1–4, medium 5–9, high
 
 ## Installation
 
-Run `install_v13.sh` as root from the extracted package. It requires a clean checkout at tag `frontend-v0.3.0-tz2-openapi-0.12.0`, healthy V12 containers and the existing Docker Compose secrets.
+The versioned `install_v13.sh` is retained in the repository as the reproducible release installer source. A distributable release package must also contain its generated `SHA256SUMS`.
 
-The installer verifies package hashes, creates source/database backups, builds both images, runs backend and frontend tests, applies `0003_risk_response.sql`, deploys, verifies hardening and checks restore viability. It leaves the worktree uncommitted for review.
+Run `install_v13.sh` as root from the extracted release package. It requires a clean checkout at tag `frontend-v0.3.0-tz2-openapi-0.12.0`, healthy V12 containers and the existing Docker Compose secrets.
+
+The installer verifies package hashes, creates source/database backups, builds both images, runs backend and frontend tests, applies `0003_risk_response.sql` and `0004_migration_registry_repair.sql`, deploys, verifies hardening and checks restore viability. It leaves the worktree uncommitted for review.
 
 After deployment run:
 
@@ -24,4 +26,8 @@ After deployment run:
 /opt/aegis-nexus/scripts/run_v13_risk_response_smoke.sh
 ```
 
-The smoke test creates synthetic audit evidence in the risk register and closes it after completing its response action.
+The smoke test creates synthetic audit evidence.
+
+## V13.1 integrity note
+
+Existing V13 installations remain compatible. Apply `0004_migration_registry_repair.sql` once to repair the migration registry; do not rename or re-run historical migration files manually.

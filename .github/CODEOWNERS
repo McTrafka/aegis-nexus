@@ -1,0 +1,6 @@
+# Repository ownership
+* @McTrafka
+/.github/ @McTrafka
+/migrations/ @McTrafka
+/backend/src/aegis_nexus/openapi-*.json @McTrafka
+/frontend/contract/ @McTrafka
