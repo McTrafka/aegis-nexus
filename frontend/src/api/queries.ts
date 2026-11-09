@@ -284,3 +284,33 @@ export function usePublishMlModel() {
 export function usePredict() {
   return useMutation({ mutationFn: ({ modelId, runId }: { modelId: string; runId: string }) => api.ml.predict(modelId, { run_id: runId }) });
 }
+
+// ---------- imports ----------
+export function useImportPreview(id: string) {
+  return useQuery({
+    queryKey: ['import', id] as const,
+    queryFn: ({ signal }) => api.imports.preview(id, signal),
+    enabled: !!id,
+    retry: 0,
+  });
+}
+
+export function useImportUpload() {
+  return useMutation({ mutationFn: (files: File[]) => api.imports.upload(files) });
+}
+
+export function useImportValidate(id: string) {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: () => api.imports.validate(id), onSuccess: () => qc.invalidateQueries({ queryKey: ['import', id] }) });
+}
+
+export function useImportCommit(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.imports.commit(id),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['import', id] });
+      qc.invalidateQueries({ queryKey: ['models'] });
+    },
+  });
+}

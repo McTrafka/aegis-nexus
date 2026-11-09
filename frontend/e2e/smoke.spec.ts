@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { B, CS, M, ML, mockApi, NEW_RUN, PV, SV, T } from './mockApi';
+import { B, CS, IMPORTED_MODEL, M, ML, mockApi, NEW_RUN, PV, SV, T } from './mockApi';
 
 // Сквозной сценарий по чек-листу приёмки и четырём страницам ТЗ v2.0 на production-сборке.
 
@@ -120,4 +120,24 @@ test('старые адреса 0.2.0 перенаправляются', async (
   await expect(pg).toHaveURL(new RegExp(`/simulation/runs/${B}`));
   await pg.goto('/ml');
   await expect(pg).toHaveURL(/\/risks$/);
+});
+
+test('импорт: загрузка → проверка → предпросмотр → draft-модель', async ({ page: pg }) => {
+  const { violations } = await mockApi(pg, { loggedIn: true });
+  await pg.goto('/infrastructure/import');
+  await pg.locator('input[type=file]').setInputFiles({ name: 'infra.json', mimeType: 'application/json', buffer: Buffer.from('{"schema_version":"1.0"}') });
+  await expect(pg.getByText('Формат: JSON')).toBeVisible();
+  await pg.getByRole('button', { name: 'Загрузить' }).click();
+  await expect(pg.getByText('Проверка ещё не выполнялась')).toBeVisible();
+  await pg.getByRole('button', { name: 'Проверить', exact: true }).click();
+  await expect(pg.getByText(/Пакет валиден/)).toBeVisible();
+  await expect(pg.getByRole('cell', { name: 'component.capacity_missing' })).toBeVisible();
+  const dl = pg.waitForEvent('download');
+  await pg.getByRole('button', { name: /Скачать отчёт/ }).click();
+  expect((await dl).suggestedFilename()).toMatch(/aegis-import-report-/);
+  await pg.getByRole('button', { name: 'Создать draft-модель' }).click();
+  await pg.getByRole('dialog').getByRole('button', { name: 'Создать' }).click();
+  await expect(pg.getByRole('link', { name: 'Открыть модель' })).toBeVisible();
+  expect(await pg.getByRole('link', { name: 'Открыть модель' }).getAttribute('href')).toBe(`/infrastructure/models/${IMPORTED_MODEL}`);
+  expect(violations).toEqual([]);
 });

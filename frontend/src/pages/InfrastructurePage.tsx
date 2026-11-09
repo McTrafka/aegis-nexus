@@ -20,6 +20,7 @@ import { ComponentEditor } from './ModelDetailPage';
 export const INFRA_NAV = [
   { to: '/infrastructure', label: 'Карта активов', end: true },
   { to: '/infrastructure/models', label: 'Реестр моделей' },
+  { to: '/infrastructure/import', label: 'Импорт' },
 ];
 
 /** Порог отображения: до 500 активов (ТЗ 12) — дальше нужна фильтрация. */

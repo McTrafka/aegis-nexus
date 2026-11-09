@@ -20,6 +20,10 @@ import type {
   DatasetPage,
   DatasetRead,
   ExternalDatasetAssetRead,
+  ImportCommitted,
+  ImportPreview,
+  ImportUploaded,
+  ImportValidationAccepted,
   ExternalDatasetDetectorRuleRead,
   ExternalDatasetFindingResolutionCreate,
   ExternalDatasetProvenanceCreate,
@@ -240,6 +244,18 @@ export const api = {
       data(apiRequest<PredictionRead>(E.ml.predictions(modelId), { method: 'POST', json: pickFields(body, ['run_id']) })),
   },
 
+  imports: {
+    /** Один JSON-файл или CSV-пакет с manifest.json (поле `files`, multipart). */
+    upload: (files: File[]) => {
+      const form = new FormData();
+      for (const f of files) form.append('files', f, f.name);
+      return data(apiRequest<ImportUploaded>(E.imports.upload, { method: 'POST', form }));
+    },
+    validate: (id: string) => data(apiRequest<ImportValidationAccepted>(E.imports.validate(id), { method: 'POST' })),
+    preview: (id: string, signal?: AbortSignal) => data(apiRequest<ImportPreview>(E.imports.preview(id), { signal })),
+    commit: (id: string) => data(apiRequest<ImportCommitted>(E.imports.commit(id), { method: 'POST' })),
+  },
+
   externalDatasets: {
     asset: (id: string, signal?: AbortSignal) =>
       data(apiRequest<ExternalDatasetAssetRead>(E.externalDatasets.asset(id), { signal })),
@@ -346,6 +362,10 @@ export const USED_OPERATIONS: ReadonlyArray<{ method: string; path: string; purp
   { method: 'POST', path: '/api/v1/ml/models/train', purpose: 'Локальное обучение' },
   { method: 'POST', path: '/api/v1/ml/models/{model_id}/publish', purpose: 'Публикация ML-модели' },
   { method: 'POST', path: '/api/v1/ml/models/{model_id}/predictions', purpose: 'Inference' },
+  { method: 'POST', path: '/api/v1/imports', purpose: 'Загрузка JSON / CSV-пакета инфраструктуры' },
+  { method: 'POST', path: '/api/v1/imports/{import_id}/validate', purpose: 'Проверка импорта' },
+  { method: 'GET', path: '/api/v1/imports/{import_id}/preview', purpose: 'Предпросмотр и отчёт проверки' },
+  { method: 'POST', path: '/api/v1/imports/{import_id}/commit', purpose: 'Создание draft-модели из импорта' },
   { method: 'GET', path: '/api/v1/ml/external-datasets/uploads/{asset_id}', purpose: 'Внешний датасет в карантине' },
   { method: 'POST', path: '/api/v1/ml/external-datasets/uploads/{asset_id}/validation-jobs', purpose: 'Запуск проверки и профилирования' },
   { method: 'GET', path: '/api/v1/ml/external-datasets/uploads/{asset_id}/validation-jobs', purpose: 'Задания проверки датасета' },
