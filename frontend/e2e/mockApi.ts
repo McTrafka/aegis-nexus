@@ -25,6 +25,8 @@ export const PV = '66666666-6666-4666-8666-666666666666';
 export const CS = '77777777-7777-4777-8777-777777777777';
 const DS = '88888888-8888-4888-8888-888888888888';
 export const ML = '99999999-9999-4999-8999-999999999999';
+export const PCID = '13131313-1313-4313-8313-131313131313';
+export const CS_NEW = '77777777-7777-4777-8777-777777777799';
 export const IMP = 'abababab-abab-4bab-8bab-abababababab';
 export const IMPORTED_MODEL = '11111111-1111-4111-8111-1111111111aa';
 
@@ -179,6 +181,21 @@ export async function mockApi(pg: Page, opts: { loggedIn?: boolean } = {}) {
     }
     if (p === '/scenarios') return json(route, page('ScenarioVersionPage', scenarios));
     if (p === '/parameter-sets') return json(route, page('ParameterSetPage', [pset]));
+    // --- protective controls / control sets ---
+    if (p === '/protective-controls' && m === 'POST') {
+      return json(route, fx('ProtectiveControlRead', { id: PCID, organization_id: ORG, name: body.name, control_type: body.control_type, version_no: 1, status: 'draft', description: body.description ?? null, checksum: null, created_at: T0, published_at: null }), 201, { ETag: '"pc-draft"' });
+    }
+    if (p === `/protective-controls/${PCID}/publish`) {
+      if (req.headers()['if-match'] !== '"pc-draft"') return json(route, { status: 428, title: 'If-Match required' }, 428);
+      return json(route, fx('ProtectiveControlRead', { id: PCID, organization_id: ORG, name: 'EDR', control_type: 'endpoint', version_no: 1, status: 'published', description: null, checksum: 'pc1', created_at: T0, published_at: T0 }), 200, { ETag: '"pc-pub"' });
+    }
+    if (p === '/control-sets' && m === 'POST') {
+      return json(route, fx('ControlSetRead', { id: CS_NEW, organization_id: ORG, model_id: body.model_id, name: body.name, version_no: 1, status: 'draft', checksum: null, effect_count: body.effects.length, created_at: T0, published_at: null }), 201, { ETag: '"cs-draft"' });
+    }
+    if (p === `/control-sets/${CS_NEW}/publish`) {
+      if (req.headers()['if-match'] !== '"cs-draft"') return json(route, { status: 428, title: 'If-Match required' }, 428);
+      return json(route, fx('ControlSetRead', { id: CS_NEW, organization_id: ORG, model_id: M, name: 'EDR set', version_no: 1, status: 'published', checksum: 'cs1', effect_count: 1, created_at: T0, published_at: T0 }), 200, { ETag: '"cs-pub"' });
+    }
     if (p === '/control-sets') return json(route, page('ControlSetPage', [cset]));
     if (p === '/simulation-runs' && m === 'POST') return json(route, fx('RunAccepted', { run_id: NEW_RUN, status: 'queued', status_url: `/api/v1/simulation-runs/${NEW_RUN}`, result_url: `/api/v1/simulation-runs/${NEW_RUN}/result`, correlation_id: 'c-run' }), 202);
     if (p === '/simulation-runs') return json(route, page('RunPage', runs));

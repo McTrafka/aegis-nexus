@@ -1,13 +1,13 @@
 // Справочники: опубликованные сценарии, parameter sets и Control Sets + создание draft и публикация.
 
 import { useState } from 'react';
-import { useControlSets, useParameterSets, useScenarios } from '../api/queries';
+import { useParameterSets, useScenarios } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { DraftCard, ParameterSetEditor, ScenarioEditor, type Draft } from './SimulationEditors';
 import { useLabels } from '../api/useLabels';
-import type { ControlSetRead, ParameterSetRead, ScenarioVersionRead } from '../api/types';
+import type { ParameterSetRead, ScenarioVersionRead } from '../api/types';
 import { DataTable, type Column } from '../components/DataTable';
-import { Card, Checksum, DateTime, Id, Modal, Notice, PageHeader, StatusBadge } from '../components/ui';
+import { Card, Checksum, DateTime, Id, Modal, PageHeader, StatusBadge } from '../components/ui';
 import { Icon } from '../components/Icon';
 
 function useDrafts() {
@@ -92,31 +92,6 @@ export function ParameterSetsPage() {
       </Modal>
       <Card>
         <DataTable columns={cols} rows={q.data?.items} rowKey={(x) => x.id} loading={q.isFetching} error={q.error} onRetry={() => q.refetch()} empty="Parameter sets нет" />
-        {q.data && q.data.total > q.data.items.length && <p className="small muted">Показаны {q.data.items.length} из {q.data.total}.</p>}
-      </Card>
-    </>
-  );
-}
-
-export function ControlSetsPage() {
-  const q = useControlSets();
-  const labels = useLabels();
-  const cols: Column<ControlSetRead>[] = [
-    { key: 'name', header: 'Control Set', render: (x) => x.name },
-    { key: 'v', header: 'Версия', render: (x) => `v${x.version_no}` },
-    { key: 'status', header: 'Статус', render: (x) => <StatusBadge status={x.status} /> },
-    { key: 'eff', header: 'Эффектов', align: 'right', render: (x) => x.effect_count },
-    { key: 'model', header: 'Модель', render: (x) => labels.model(x.model_id) },
-    { key: 'checksum', header: 'Checksum', render: (x) => <Checksum value={x.checksum} /> },
-    { key: 'id', header: 'control_set_id', render: (x) => <Id value={x.id} /> },
-    { key: 'pub', header: 'Опубликован', render: (x) => <DateTime value={x.published_at} /> },
-  ];
-  return (
-    <>
-      <PageHeader title="Защитные контроли" subtitle="Control Sets (GET /control-sets)" />
-      <Notice tone="info">Редактор контролей и Control Set — следующий спринт. В контракте 0.13.0 нет GET-коллекции protective-controls, поэтому здесь показаны только Control Sets.</Notice>
-      <Card>
-        <DataTable columns={cols} rows={q.data?.items} rowKey={(x) => x.id} loading={q.isFetching} error={q.error} onRetry={() => q.refetch()} empty="Control Sets нет" />
         {q.data && q.data.total > q.data.items.length && <p className="small muted">Показаны {q.data.items.length} из {q.data.total}.</p>}
       </Card>
     </>

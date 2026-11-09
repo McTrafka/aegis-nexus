@@ -15,7 +15,9 @@ import type {
   ComponentPage,
   ComponentRead,
   ComponentUpdate,
+  ControlSetCreate,
   ControlSetPage,
+  ControlSetRead,
   DatasetCreate,
   DatasetPage,
   DatasetRead,
@@ -50,6 +52,8 @@ import type {
   ParameterSetPage,
   ParameterSetRead,
   PredictionCreate,
+  ProtectiveControlCreate,
+  ProtectiveControlRead,
   PredictionRead,
   PublicationDecision,
   ReadyResponse,
@@ -220,6 +224,22 @@ export const api = {
   },
   controlSets: {
     list: (q?: PageQuery, signal?: AbortSignal) => data(apiRequest<ControlSetPage>(E.controlSets.list, { query: page(q), signal })),
+    get: (id: string, signal?: AbortSignal) => data(apiRequest<ControlSetRead>(E.controlSets.one(id), { signal })),
+    create: (body: ControlSetCreate) =>
+      apiRequest<ControlSetRead>(E.controlSets.list, {
+        method: 'POST',
+        json: {
+          ...pickFields(body, ['model_id', 'name']),
+          effects: body.effects.map((e) => pickFields(e, ['protective_control_id', 'target_type', 'target_id', 'parameter_name', 'multiplier'])),
+        },
+      }),
+    publish: (id: string, etag: string | null) => apiRequest<ControlSetRead>(E.controlSets.publish(id), { method: 'POST', ifMatch: etag }),
+  },
+  protectiveControls: {
+    get: (id: string, signal?: AbortSignal) => data(apiRequest<ProtectiveControlRead>(E.protectiveControls.one(id), { signal })),
+    create: (body: ProtectiveControlCreate) =>
+      apiRequest<ProtectiveControlRead>(E.protectiveControls.create, { method: 'POST', json: pickFields(body, ['name', 'control_type', 'description']) }),
+    publish: (id: string, etag: string | null) => apiRequest<ProtectiveControlRead>(E.protectiveControls.publish(id), { method: 'POST', ifMatch: etag }),
   },
 
   runs: {
@@ -374,6 +394,12 @@ export const USED_OPERATIONS: ReadonlyArray<{ method: string; path: string; purp
   { method: 'POST', path: '/api/v1/parameter-sets', purpose: 'Создание parameter set (draft)' },
   { method: 'POST', path: '/api/v1/parameter-sets/{parameter_id}/publish', purpose: 'Публикация parameter set', headers: ['If-Match'] },
   { method: 'GET', path: '/api/v1/control-sets', purpose: 'Control Sets' },
+  { method: 'POST', path: '/api/v1/control-sets', purpose: 'Создание Control Set с эффектами (draft)' },
+  { method: 'GET', path: '/api/v1/control-sets/{control_set_id}', purpose: 'Control Set по ID' },
+  { method: 'POST', path: '/api/v1/control-sets/{control_set_id}/publish', purpose: 'Публикация Control Set', headers: ['If-Match'] },
+  { method: 'POST', path: '/api/v1/protective-controls', purpose: 'Создание защитного контроля (draft)' },
+  { method: 'GET', path: '/api/v1/protective-controls/{control_id}', purpose: 'Защитный контроль по ID' },
+  { method: 'POST', path: '/api/v1/protective-controls/{control_id}/publish', purpose: 'Публикация защитного контроля', headers: ['If-Match'] },
   { method: 'GET', path: '/api/v1/simulation-runs', purpose: 'Список запусков' },
   { method: 'POST', path: '/api/v1/simulation-runs', purpose: 'Создание запуска', headers: ['Idempotency-Key'] },
   { method: 'GET', path: '/api/v1/simulation-runs/{run_id}', purpose: 'Статус и прогресс запуска' },

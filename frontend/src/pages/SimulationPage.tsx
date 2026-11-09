@@ -23,7 +23,7 @@ export const SIM_NAV = [
   { to: '/simulation/compare', label: 'Повторный запуск и сравнение' },
   { to: '/simulation/scenarios', label: 'Сценарии' },
   { to: '/simulation/parameters', label: 'Parameter sets' },
-  { to: '/simulation/controls', label: 'Control Sets' },
+  { to: '/simulation/controls', label: 'Защитные контроли' },
 ];
 
 // RunCreate: master_seed ≥ 0 (UI — до Number.MAX_SAFE_INTEGER), iterations 1…5000

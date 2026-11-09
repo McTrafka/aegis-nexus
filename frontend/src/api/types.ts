@@ -46,6 +46,10 @@ export type ParameterSetRead = S['ParameterSetRead'];
 export type ParameterSetCreate = S['ParameterSetCreate'];
 export type ParameterSetPage = S['ParameterSetPage'];
 export type ControlSetRead = S['ControlSetRead'];
+export type ControlSetCreate = S['ControlSetCreate'];
+export type ControlEffectCreate = S['ControlEffectCreate'];
+export type ProtectiveControlCreate = S['ProtectiveControlCreate'];
+export type ProtectiveControlRead = S['ProtectiveControlRead'];
 export type ControlSetPage = S['ControlSetPage'];
 
 // --- runs ---
