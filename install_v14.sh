@@ -47,6 +47,7 @@ FRONTEND_ROLLBACK_REF=""
 API_BASELINE_IMAGE_REF=""
 FRONTEND_BASELINE_IMAGE_REF=""
 APPLIED_MIGRATIONS=()
+TEST_TREE=""
 
 log() { printf '%s\n' "$*"; }
 section() { printf '\n=== %s ===\n' "$*"; }
@@ -72,6 +73,7 @@ rollback_runtime() {
     trap - ERR INT TERM
     set +e
     echo "ERROR: V14 installation failed (exit code ${exit_code})." >&2
+    [[ -n "$TEST_TREE" && -d "$TEST_TREE" ]] && rm -rf "$TEST_TREE"
     if [[ "$CHECKED_OUT" == "1" ]]; then
         echo "Rolling back source checkout to baseline ${BASELINE}" >&2
         (cd "$PROJECT_DIR" && git checkout --quiet --force --detach "$BASELINE")
@@ -305,24 +307,7 @@ section "SERVER TESTS"
 TEST_TREE="$(mktemp -d /var/tmp/aegis-v14-tests.XXXXXX)"
 git archive "$RELEASE" | tar -x -C "$TEST_TREE"
 chmod -R a+rX "$TEST_TREE"
-docker run --rm \
-    --network bridge \
-    --read-only \
-    --tmpfs /tmp:rw,exec,nosuid,nodev,size=256m,mode=1777 \
-    --cap-drop ALL \
-    --security-opt no-new-privileges:true \
-    --volume "$TEST_TREE:/src:ro,Z" \
-    --entrypoint sh \
-    "$EXPECTED_API_IMAGE" \
-    -c '
-      python -m pip install --disable-pip-version-check --no-cache-dir --quiet \
-        --target /tmp/testdeps -r /src/backend/requirements-dev.txt >/tmp/test-install.log 2>&1 \
-        || { tail -5 /tmp/test-install.log; exit 1; } &&
-      cd /tmp &&
-      PYTHONPATH=/tmp/testdeps:/app/src python -m pytest -q -p no:cacheprovider /src/backend/tests &&
-      PYTHONPATH=/tmp/testdeps:/app/src python /src/scripts/check_openapi_contract.py &&
-      PYTHONPATH=/tmp/testdeps:/app/src python /src/scripts/export_frontend_permissions.py --check
-    '
+bash "$TEST_TREE/scripts/run_v14_server_tests.sh" "$EXPECTED_API_IMAGE" "$TEST_TREE"
 rm -rf "$TEST_TREE"
 log "frontend unit tests ran during the image build (npm run test)"
 

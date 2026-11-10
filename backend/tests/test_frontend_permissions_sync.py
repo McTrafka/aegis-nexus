@@ -20,3 +20,6 @@ def test_frontend_permissions_match_backend_rbac() -> None:
     actual = json.loads(TARGET.read_text(encoding="utf-8"))
     assert actual["roles"] == expected["roles"]
     assert actual["operations"] == expected["operations"]
+    # Byte-identical with the generator, as `export_frontend_permissions.py --check`
+    # (used by install_v14.sh) requires.
+    assert TARGET.read_text(encoding="utf-8") == module.encoded(expected)

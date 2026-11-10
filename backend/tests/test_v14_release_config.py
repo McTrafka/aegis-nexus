@@ -80,7 +80,22 @@ def test_installer_and_smoke_are_present_and_strict() -> None:
         assert f"apply_migration {earlier}" not in installer
     for step in ("git status --porcelain", "aegis_backup.sh", "aegis_restore_verify.sh", "rollback_runtime"):
         assert step in installer
-    # Native test wheels (pydantic-core, argon2) must load even when the host's /tmp is noexec.
-    assert "--tmpfs /tmp:rw,exec,nosuid,nodev,size=256m,mode=1777" in installer
     for secret_output in ("set -x", "echo \"$PASSWORD", "cat \"$PROJECT_DIR/secrets"):
         assert secret_output not in installer and secret_output not in smoke
+
+
+def test_server_tests_use_image_packages() -> None:
+    script = (ROOT / "scripts" / "run_v14_server_tests.sh").read_text(encoding="utf-8")
+    installer = (ROOT / "install_v14.sh").read_text(encoding="utf-8")
+    assert 'scripts/run_v14_server_tests.sh" "$EXPECTED_API_IMAGE" "$TEST_TREE"' in installer
+    assert "docker run" not in installer.split('section "SERVER TESTS"')[1].split('section "MIGRATIONS')[0]
+    # Runtime packages must come from the image: only test-only extras are installed.
+    assert '-r /src/backend/requirements-dev.txt' not in script
+    assert '--constraint /src/backend/requirements-resolved.txt' in script
+    assert 'grep -vE "^[[:space:]]*(-r|#|$)"' in script
+    assert "PYTHONPATH=/app/src:/tmp/testdeps" in script
+    # Executable isolated test tmpfs (PR #25); native modules still come from the image.
+    assert "--tmpfs /tmp:rw,exec,nosuid,nodev,size=256m,mode=1777" in script
+    assert '-name "*.so"' in script
+    workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert "bash scripts/run_v14_server_tests.sh aegis-nexus-backend:ci" in workflow
