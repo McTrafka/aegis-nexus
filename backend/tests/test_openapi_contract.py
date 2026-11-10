@@ -16,11 +16,11 @@ def test_frozen_v1_paths_remain_available_in_extended_runtime() -> None:
                 assert method in current["paths"][path]
 
 
-def test_v13_runtime_snapshot_matches_application() -> None:
-    snapshot = Path(aegis_nexus.__file__).with_name("openapi-v1.3.json")
+def test_v14_runtime_snapshot_matches_application() -> None:
+    snapshot = Path(aegis_nexus.__file__).with_name("openapi-v1.4.json")
     expected = json.loads(snapshot.read_text(encoding="utf-8"))
     assert expected == app.openapi()
-    assert expected["info"]["version"] == "0.13.0-working"
+    assert expected["info"]["version"] == "0.14.0-working"
     assert "/api/v1/risks" in expected["paths"]
     assert "/api/v1/risk-dashboard" in expected["paths"]
 
