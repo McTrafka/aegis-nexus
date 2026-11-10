@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Request, Response, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Query, Request, Response, UploadFile
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
@@ -15,6 +15,12 @@ from aegis_nexus.auth import AuthenticatedUser, validate_csrf
 from aegis_nexus.authorization import require_permission
 from aegis_nexus.database import get_engine
 from aegis_nexus.external_dataset_detectors import describe_rules
+from aegis_nexus.external_dataset_approval import (
+    decide_review,
+    list_uploads,
+    review_history,
+    submit_review,
+)
 from aegis_nexus.external_dataset_governance import (
     LAWFUL_BASES,
     PERMITTED_PURPOSES,
@@ -63,6 +69,13 @@ class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class ExternalDatasetAssetPage(StrictModel):
+    items: list["ExternalDatasetAssetRead"]
+    total: int
+    limit: int
+    offset: int
+
+
 class ExternalDatasetAssetRead(StrictModel):
     id: UUID
     original_filename: str
@@ -71,7 +84,7 @@ class ExternalDatasetAssetRead(StrictModel):
     detected_media_type: str
     byte_size: int
     sha256: str
-    status: Literal["quarantined", "validating", "profiled", "review_required", "failed"]
+    status: Literal["quarantined", "validating", "profiled", "review_required", "approved", "rejected", "failed"]
     created_at: datetime
 
 
@@ -168,8 +181,8 @@ class ExternalDatasetVersionRead(StrictModel):
     name: str
     version_no: int
     dataset_mode: Literal["external"]
-    status: Literal["profiled", "review_required", "failed", "approved"]
-    training_eligible: Literal[False]
+    status: Literal["profiled", "review_required", "failed", "approved", "rejected"]
+    training_eligible: bool
     target_column: str | None
     row_count: int | None
     column_count: int | None
@@ -281,6 +294,43 @@ class ExternalDatasetProvenanceRead(StrictModel):
     recorded_by: UUID
     recorded_at: datetime
 
+
+
+
+class ExternalDatasetReviewDecisionCreate(StrictModel):
+    decision: Literal["approved", "rejected"]
+    rationale: str = Field(min_length=10, max_length=2000)
+
+    @field_validator("rationale")
+    @classmethod
+    def _review_rationale(cls, value: str) -> str:
+        value = _visible_text(value.replace("\n", " "), "rationale")
+        if len(value) < 10:
+            raise ValueError("rationale must contain at least 10 visible characters")
+        return value
+
+
+class ExternalDatasetReviewSubmissionRead(StrictModel):
+    id: UUID
+    dataset_version_id: UUID
+    submitted_by: UUID
+    profile_checksum: str
+    status: Literal["pending", "approved", "rejected", "superseded"]
+    submitted_at: datetime
+    decided_at: datetime | None
+
+
+class ExternalDatasetReviewDecisionRead(StrictModel):
+    id: UUID
+    decision: Literal["approved", "rejected"]
+    decided_by: UUID
+    decided_at: datetime
+    profile_checksum: str
+
+
+class ExternalDatasetReviewHistoryRead(StrictModel):
+    submission: ExternalDatasetReviewSubmissionRead | None
+    decisions: list[ExternalDatasetReviewDecisionRead]
 
 class ExternalDatasetDetectorRuleRead(StrictModel):
     code: str
@@ -410,6 +460,28 @@ async def upload_external_dataset(
     return ExternalDatasetAssetRead(**created)
 
 
+
+
+@router.get("/uploads", response_model=ExternalDatasetAssetPage)
+def list_external_dataset_uploads(
+    user: ExternalDatasetReader,
+    status: Annotated[
+        Literal["quarantined", "validating", "profiled", "review_required", "approved", "rejected", "failed"] | None,
+        Query(),
+    ] = None,
+    sort: Annotated[Literal["newest", "oldest"], Query()] = "newest",
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> ExternalDatasetAssetPage:
+    with get_engine().connect() as connection:
+        rows, total = list_uploads(
+            connection, user, status=status, sort=sort, limit=limit, offset=offset
+        )
+    return ExternalDatasetAssetPage(
+        items=[ExternalDatasetAssetRead(**row) for row in rows],
+        total=total, limit=limit, offset=offset,
+    )
+
 @router.get("/uploads/{asset_id}", response_model=ExternalDatasetAssetRead)
 def get_external_dataset_asset(
     asset_id: UUID,
@@ -528,6 +600,60 @@ def get_external_dataset_version(
         return ExternalDatasetVersionRead(**version_details(connection, version_row(connection, version_id, user)))
 
 
+
+
+@router.post(
+    "/versions/{version_id}/review-submission",
+    response_model=ExternalDatasetReviewHistoryRead,
+    status_code=201,
+)
+def submit_external_dataset_review(
+    version_id: UUID,
+    request: Request,
+    user: ExternalDatasetValidator,
+) -> ExternalDatasetReviewHistoryRead:
+    validate_csrf(request, user)
+    with get_engine().begin() as connection:
+        result = submit_review(
+            connection, user=user, version_id=version_id,
+            correlation_id=request.state.correlation_id,
+        )
+    return ExternalDatasetReviewHistoryRead(**result)
+
+
+@router.get(
+    "/versions/{version_id}/review-history",
+    response_model=ExternalDatasetReviewHistoryRead,
+)
+def get_external_dataset_review_history(
+    version_id: UUID,
+    user: ExternalDatasetReader,
+) -> ExternalDatasetReviewHistoryRead:
+    with get_engine().connect() as connection:
+        return ExternalDatasetReviewHistoryRead(**review_history(connection, user, version_id))
+
+
+@router.post(
+    "/versions/{version_id}/review-decisions",
+    response_model=ExternalDatasetReviewHistoryRead,
+    status_code=201,
+)
+def decide_external_dataset_review(
+    version_id: UUID,
+    payload: ExternalDatasetReviewDecisionCreate,
+    request: Request,
+    user: ExternalDatasetApprover,
+) -> ExternalDatasetReviewHistoryRead:
+    validate_csrf(request, user)
+    with get_engine().begin() as connection:
+        result = decide_review(
+            connection, user=user, version_id=version_id,
+            decision=payload.decision, rationale=payload.rationale,
+            correlation_id=request.state.correlation_id,
+        )
+    return ExternalDatasetReviewHistoryRead(**result)
+
+
 @router.post(
     "/versions/{version_id}/findings/{finding_id}/resolution",
     response_model=ExternalDatasetVersionRead,
@@ -610,3 +736,4 @@ def get_external_dataset_provenance(
 def list_external_dataset_detector_rules(user: ExternalDatasetReader) -> list[ExternalDatasetDetectorRuleRead]:
     """Heuristic detector catalogue: codes, severities and whether a finding can be accepted."""
     return [ExternalDatasetDetectorRuleRead(**item) for item in describe_rules()]
+

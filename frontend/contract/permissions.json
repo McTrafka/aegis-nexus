@@ -131,6 +131,9 @@
     "GET /api/v1/ml/external-datasets/detector-rules": [
       "ml_external_dataset:read"
     ],
+    "GET /api/v1/ml/external-datasets/uploads": [
+      "ml_external_dataset:read"
+    ],
     "GET /api/v1/ml/external-datasets/uploads/{asset_id}": [
       "ml_external_dataset:read"
     ],
@@ -147,6 +150,9 @@
       "ml_external_dataset:read"
     ],
     "GET /api/v1/ml/external-datasets/versions/{version_id}/provenance": [
+      "ml_external_dataset:read"
+    ],
+    "GET /api/v1/ml/external-datasets/versions/{version_id}/review-history": [
       "ml_external_dataset:read"
     ],
     "GET /api/v1/ml/models": [
@@ -246,6 +252,12 @@
     "POST /api/v1/ml/external-datasets/versions/{version_id}/provenance": [
       "ml_external_dataset:validate"
     ],
+    "POST /api/v1/ml/external-datasets/versions/{version_id}/review-decisions": [
+      "ml_external_dataset:approve"
+    ],
+    "POST /api/v1/ml/external-datasets/versions/{version_id}/review-submission": [
+      "ml_external_dataset:validate"
+    ],
     "POST /api/v1/ml/models/train": [
       "ml_model:train"
     ],
@@ -323,3 +335,4 @@
     ]
   }
 }
+

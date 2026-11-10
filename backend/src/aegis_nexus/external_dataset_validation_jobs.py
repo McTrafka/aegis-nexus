@@ -243,6 +243,21 @@ def version_details(connection: Connection, row) -> dict[str, Any]:
                 },
             }
         )
+    training_eligible = bool(connection.execute(
+        text("""
+            SELECT EXISTS (
+                SELECT 1 FROM ml_dataset_review_submission s
+                WHERE s.dataset_version_id = :id AND s.status = 'approved'
+                  AND s.profile_checksum = :checksum
+                  AND (SELECT count(DISTINCT a.decided_by)
+                         FROM ml_dataset_approval a
+                        WHERE a.review_submission_id = s.id
+                          AND a.decision = 'approved'
+                          AND a.profile_checksum = :checksum) >= 2
+            )
+        """),
+        {"id": row["id"], "checksum": row["profile_checksum"]},
+    ).scalar_one()) if row["status"] == "approved" else False
     return {
         "id": row["id"],
         "asset_id": row["asset_id"],
@@ -250,7 +265,7 @@ def version_details(connection: Connection, row) -> dict[str, Any]:
         "version_no": row["version_no"],
         "dataset_mode": row["dataset_mode"],
         "status": row["status"],
-        "training_eligible": False,
+        "training_eligible": training_eligible,
         "target_column": row["target_column"],
         "row_count": row["row_count"],
         "column_count": row["column_count"],
@@ -704,3 +719,4 @@ def run_validation_job(context: JobContext, settings: Settings) -> None:
         # Only the exception type is logged: messages may carry SQL parameters.
         logger.error("validation job %s failed: %s", context.job_id, type(exc).__name__)
         _fail_job(context, "job.internal_error")
+

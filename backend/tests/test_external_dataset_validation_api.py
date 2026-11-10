@@ -31,6 +31,7 @@ MIGRATIONS = [
     "0005_external_ml_dataset_foundation.sql",
     "0006_external_dataset_validation_jobs.sql",
     "0007_dataset_privacy_quality_provenance.sql",
+    "0008_external_dataset_approval.sql",
 ]
 PASSWORD = "it-" + secrets.token_hex(12)
 APP_PASSWORD = "app-" + secrets.token_hex(8)
@@ -84,7 +85,12 @@ def env(tmp_path_factory):
     get_engine.cache_clear()
 
     org_a, org_b = uuid4(), uuid4()
-    users = {"analyst": (uuid4(), "Analyst"), "viewer": (uuid4(), "Viewer"), "admin": (uuid4(), "Admin")}
+    users = {
+        "analyst": (uuid4(), "Analyst"),
+        "viewer": (uuid4(), "Viewer"),
+        "admin": (uuid4(), "Admin"),
+        "admin2": (uuid4(), "Admin"),
+    }
     foreign_user = uuid4()
     with psycopg.connect(db_dsn, autocommit=True) as connection:
         connection.execute(
@@ -155,6 +161,11 @@ def viewer(env):
 @pytest.fixture(scope="module")
 def admin(env):
     return _client("admin")
+
+
+@pytest.fixture(scope="module")
+def admin2(env):
+    return _client("admin2")
 
 
 def sql(env, query: str, params=()):
@@ -642,3 +653,112 @@ def test_detector_rules_catalogue(viewer) -> None:
     assert codes["secret.private_key"]["acceptable"] is False
     assert codes["pii.kz_iin"]["severity"] == "warning"
     assert "leakage.target_copy" in codes
+
+
+
+def _ready_for_review(analyst, admin, name: str) -> dict:
+    report = profiled_version(analyst, name, governed_dataset(with_secret=False))
+    report = resolve_all(admin, report)
+    assert analyst.post(f"{BASE}/versions/{report['id']}/provenance", json=PROVENANCE).status_code == 201
+    submitted = analyst.post(f"{BASE}/versions/{report['id']}/review-submission")
+    assert submitted.status_code == 201, submitted.text
+    return report
+
+
+def _vote(client, version_id: str, decision: str = "approved", rationale: str = "Independent governance review"):
+    return client.post(
+        f"{BASE}/versions/{version_id}/review-decisions",
+        json={"decision": decision, "rationale": rationale},
+    )
+
+
+def test_v14_5_two_person_happy_path_and_training_guard(env, analyst, admin, admin2) -> None:
+    report = _ready_for_review(analyst, admin, "approval-happy")
+    first = _vote(admin, report["id"])
+    assert first.status_code == 201
+    assert first.json()["submission"]["status"] == "pending"
+    assert analyst.get(f"{BASE}/versions/{report['id']}").json()["status"] == "review_required"
+    second = _vote(admin2, report["id"])
+    assert second.status_code == 201
+    assert second.json()["submission"]["status"] == "approved"
+    approved = analyst.get(f"{BASE}/versions/{report['id']}").json()
+    assert approved["status"] == "approved" and approved["training_eligible"] is True
+
+    run_id = uuid4()
+    sql(env, """
+        INSERT INTO ml_training_run(
+            id, organization_id, external_dataset_version_id, algorithm,
+            feature_schema_version, random_seed, split_strategy, hyperparameters, created_by
+        ) VALUES (%s,%s,%s,'ridge','external-v1',42,'holdout','{}',%s)
+    """, (run_id, env["org_a"], UUID(report["id"]), env["users"]["analyst"]))
+    assert sql(env, "SELECT count(*) FROM ml_training_run WHERE id=%s", (run_id,))[0][0] == 1
+
+    import psycopg
+    with pytest.raises(psycopg.errors.CheckViolation):
+        sql(env, "UPDATE ml_external_dataset_version SET name='mutated' WHERE id=%s", (UUID(report["id"]),))
+
+
+def test_v14_5_self_duplicate_rbac_csrf_and_reject(env, analyst, admin, admin2, viewer) -> None:
+    report = _ready_for_review(analyst, admin, "approval-negative")
+    assert _vote(analyst, report["id"]).status_code == 403
+    first = _vote(admin, report["id"])
+    assert first.status_code == 201
+    assert _vote(admin, report["id"]).status_code == 409
+    assert viewer.post(f"{BASE}/versions/{report['id']}/review-decisions",
+                       json={"decision": "approved", "rationale": "Viewer may not approve"}).status_code == 403
+    token = admin2.headers.pop("X-CSRF-Token")
+    try:
+        assert _vote(admin2, report["id"]).status_code == 403
+    finally:
+        admin2.headers["X-CSRF-Token"] = token
+
+    rejected = _ready_for_review(analyst, admin, "approval-reject")
+    assert _vote(admin, rejected["id"], "rejected", "Quality is insufficient for governed use").status_code == 201
+    assert analyst.get(f"{BASE}/versions/{rejected['id']}").json()["status"] == "rejected"
+    assert _vote(admin2, rejected["id"]).status_code == 409
+
+
+def test_v14_5_rechecks_policy_checksum_cross_org_and_unapproved_training(
+    env, analyst, admin, admin2
+) -> None:
+    import psycopg
+
+    blocked = _ready_for_review(analyst, admin, "approval-policy-recheck")
+    sql(env, """
+        INSERT INTO ml_data_finding(id,dataset_version_id,finding_type,severity,location_document)
+        VALUES(%s,%s,'quality','critical','{"code":"quality.late_blocker"}')
+    """, (uuid4(), UUID(blocked["id"])))
+    assert _vote(admin, blocked["id"]).status_code == 409
+
+    changed = _ready_for_review(analyst, admin, "approval-checksum-recheck")
+    sql(env, "UPDATE ml_dataset_profile SET checksum=%s WHERE dataset_version_id=%s",
+        ("d" * 64, UUID(changed["id"])))
+    assert _vote(admin, changed["id"]).status_code == 409
+
+    assert admin.get(f"{BASE}/versions/{uuid4()}/review-history").status_code == 404
+
+    unapproved = profiled_version(analyst, "approval-training-denied", unique_csv("a", ["1"]), target=None)
+    with pytest.raises(psycopg.errors.CheckViolation):
+        sql(env, """
+            INSERT INTO ml_training_run(
+                id,organization_id,external_dataset_version_id,algorithm,
+                feature_schema_version,random_seed,split_strategy,hyperparameters,created_by
+            ) VALUES(%s,%s,%s,'ridge','external-v1',1,'holdout','{}',%s)
+        """, (uuid4(), env["org_a"], UUID(unapproved["id"]), env["users"]["analyst"]))
+
+
+def test_v14_5_concurrent_second_decisions_are_serialized(
+    env, analyst, admin, admin2
+) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    report = _ready_for_review(analyst, admin, "approval-race")
+    assert _vote(admin, report["id"]).status_code == 201
+    # Two requests by the same second reviewer race: the unique vote and row lock
+    # permit exactly one decision and never two stale transitions.
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        statuses = list(pool.map(lambda _: _vote(admin2, report["id"]).status_code, range(2)))
+    assert sorted(statuses) == [201, 409]
+    history = analyst.get(f"{BASE}/versions/{report['id']}/review-history").json()
+    assert len(history["decisions"]) == 2
+
