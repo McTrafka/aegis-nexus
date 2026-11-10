@@ -308,7 +308,7 @@ chmod -R a+rX "$TEST_TREE"
 docker run --rm \
     --network bridge \
     --read-only \
-    --tmpfs /tmp:size=256m,mode=1777 \
+    --tmpfs /tmp:rw,exec,nosuid,nodev,size=256m,mode=1777 \
     --cap-drop ALL \
     --security-opt no-new-privileges:true \
     --volume "$TEST_TREE:/src:ro,Z" \

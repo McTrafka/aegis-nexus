@@ -80,5 +80,7 @@ def test_installer_and_smoke_are_present_and_strict() -> None:
         assert f"apply_migration {earlier}" not in installer
     for step in ("git status --porcelain", "aegis_backup.sh", "aegis_restore_verify.sh", "rollback_runtime"):
         assert step in installer
+    # Native test wheels (pydantic-core, argon2) must load even when the host's /tmp is noexec.
+    assert "--tmpfs /tmp:rw,exec,nosuid,nodev,size=256m,mode=1777" in installer
     for secret_output in ("set -x", "echo \"$PASSWORD", "cat \"$PROJECT_DIR/secrets"):
         assert secret_output not in installer and secret_output not in smoke
