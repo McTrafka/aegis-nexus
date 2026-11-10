@@ -216,6 +216,22 @@ for path in "$BACKUP_PARENT" "$DOCKER_ROOT"; do
     (( free_kb > 2 * 1024 * 1024 )) || fail "less than 2 GiB free on $path"
 done
 log "disk space: OK ($BACKUP_PARENT, $DOCKER_ROOT)"
+
+echo "--- SELinux ---"
+HOST_SELINUX=0
+DOCKER_SELINUX=0
+if command -v selinuxenabled >/dev/null && selinuxenabled; then HOST_SELINUX=1; fi
+DOCKER_SECURITY_OPTIONS="$(docker info --format '{{json .SecurityOptions}}')"
+if [[ "$DOCKER_SECURITY_OPTIONS" == *name=selinux* ]]; then DOCKER_SELINUX=1; fi
+if [[ "$HOST_SELINUX" == "1" && "$DOCKER_SELINUX" == "1" ]]; then
+    log "SELinux: host enabled, Docker daemon enforces container labels (:Z applies)"
+elif [[ "$HOST_SELINUX" == "1" ]]; then
+    log "WARNING: SELinux is enabled on the host, but the Docker daemon runs without SELinux support"
+    log "WARNING: (no \"selinux-enabled\": true in /etc/docker/daemon.json). :Z/:z mount labels are not applied"
+    log "WARNING: and containers are not confined by SELinux. See README_RELEASE_V14.md, SELinux."
+else
+    log "SELinux: not enabled on the host"
+fi
 API_RUNTIME_USER="$(docker inspect aegis-api --format '{{.Config.User}}')"
 [[ "$API_RUNTIME_USER" =~ ^[0-9]+:[0-9]+$ ]] || fail "running API user must be numeric uid:gid, got '$API_RUNTIME_USER'"
 
@@ -293,10 +309,10 @@ install -d -m 0755 -o root -g root /var/lib/aegis-nexus
 install -d -m 0700 -o "$API_UID" -g "$API_GID" "$QUARANTINE_DIR"
 chown "$API_UID:$API_GID" "$QUARANTINE_DIR"
 chmod 0700 "$QUARANTINE_DIR"
-if command -v selinuxenabled >/dev/null && selinuxenabled; then
-    log "SELinux enabled: the :Z mount option relabels $QUARANTINE_DIR to a private container context"
+if [[ "$DOCKER_SELINUX" == "1" ]]; then
+    log "SELinux: the :Z mount option relabels $QUARANTINE_DIR to a private container context on start"
 else
-    log "SELinux not enabled"
+    log "SELinux labels are not managed by Docker on this host (see SELinux warning above)"
 fi
 log "quarantine: $(stat -c '%U:%G %a' "$QUARANTINE_DIR") $QUARANTINE_DIR"
 
@@ -412,10 +428,18 @@ for container in aegis-api aegis-frontend; do
     [[ -n "$user_value" && "$user_value" != "0" && "${user_value%%:*}" != "root" ]] \
         || fail "$container runs as root"
 done
-if command -v selinuxenabled >/dev/null && selinuxenabled; then
-    ls -Zd "$QUARANTINE_DIR" | grep -q 'container_file_t' \
-        || fail "quarantine directory is not labelled container_file_t"
-    log "SELinux label: $(ls -Zd "$QUARANTINE_DIR" | awk '{print $1}')"
+if [[ "$DOCKER_SELINUX" == "1" ]]; then
+    # Docker enforces SELinux: the private :Z label and a confined process are required.
+    QUARANTINE_LABEL="$(ls -Zd "$QUARANTINE_DIR" | awk '{print $1}')"
+    API_PROCESS_LABEL="$(docker inspect aegis-api --format '{{.ProcessLabel}}')"
+    [[ "$QUARANTINE_LABEL" == *:container_file_t:* ]] \
+        || fail "quarantine directory is not labelled container_file_t ($QUARANTINE_LABEL)"
+    [[ "$API_PROCESS_LABEL" == *:container_t:* ]] \
+        || fail "aegis-api does not run with the container_t SELinux type ($API_PROCESS_LABEL)"
+    log "SELinux label: $QUARANTINE_LABEL, API process: $API_PROCESS_LABEL"
+elif [[ "$HOST_SELINUX" == "1" ]]; then
+    log "WARNING: SELinux label check skipped: Docker does not apply SELinux labels on this host"
+    log "WARNING: current label: $(ls -Zd "$QUARANTINE_DIR" | awk '{print $1}')"
 fi
 log "PASS: container hardening"
 
