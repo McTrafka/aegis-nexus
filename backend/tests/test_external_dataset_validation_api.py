@@ -544,7 +544,7 @@ def test_unsafe_dataset_cannot_be_approved(env, analyst, admin) -> None:
         )
 
 
-def test_reviewed_dataset_becomes_approvable_and_then_immutable(env, analyst, admin) -> None:
+def test_reviewed_dataset_becomes_approvable_and_then_immutable(env, analyst, admin, admin2) -> None:
     report = profiled_version(analyst, "governed-safe", governed_dataset(with_secret=False))
     report = resolve_all(admin, report)
     # Without provenance the accepted personal-data findings are also undeclared.
@@ -560,15 +560,11 @@ def test_reviewed_dataset_becomes_approvable_and_then_immutable(env, analyst, ad
     assert ready["policy"] == {"approvable": True, "blockers": []}
 
     version_id = UUID(report["id"])
-    sql(
-        env,
-        "INSERT INTO ml_dataset_approval (id, dataset_version_id, decision, submitted_by, decided_by, "
-        "rationale, profile_checksum) VALUES (%s, %s, 'approved', %s, %s, 'two-person review', %s)",
-        (uuid4(), version_id, env["users"]["analyst"], env["users"]["admin"], report["profile_checksum"]),
-    )
-    sql(env, "UPDATE ml_external_dataset_version SET status = 'approved', approved_at = now() WHERE id = %s", (version_id,))
+    assert analyst.post(f"{BASE}/versions/{report['id']}/review-submission").status_code == 201
+    assert _vote(admin, report["id"]).status_code == 201
+    assert _vote(admin2, report["id"]).status_code == 201
     approved = analyst.get(f"{BASE}/versions/{report['id']}").json()
-    assert approved["status"] == "approved" and approved["training_eligible"] is False
+    assert approved["status"] == "approved" and approved["training_eligible"] is True
     info = next(f for f in approved["findings"] if f["status"] == "open")
     frozen = admin.post(
         f"{BASE}/versions/{report['id']}/findings/{info['id']}/resolution",
