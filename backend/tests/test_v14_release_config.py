@@ -99,3 +99,13 @@ def test_server_tests_use_image_packages() -> None:
     assert '-name "*.so"' in script
     workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     assert "bash scripts/run_v14_server_tests.sh aegis-nexus-backend:ci" in workflow
+
+
+def test_selinux_check_follows_docker_daemon_support() -> None:
+    installer = (ROOT / "install_v14.sh").read_text(encoding="utf-8")
+    assert '"$DOCKER_SECURITY_OPTIONS" == *name=selinux*' in installer
+    hardening = installer.split('echo "--- container hardening ---"')[1].split('section "RESTORE VERIFICATION"')[0]
+    # Labels are enforced only when Docker applies them; otherwise a visible warning.
+    assert 'if [[ "$DOCKER_SELINUX" == "1" ]]; then' in hardening
+    assert "container_file_t" in hardening and "container_t" in hardening
+    assert "WARNING: SELinux label check skipped" in hardening

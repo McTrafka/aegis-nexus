@@ -26,6 +26,15 @@ Created by the installer if missing:
 - `/var/lib/aegis-nexus/ml-quarantine` — owner = API image user (`10001:10001`), mode `0700`, mounted with `:Z` (private SELinux label `container_file_t`);
 - `secrets/ml_fingerprint_key` — 48 random bytes (base64), owner `10001:10001`, mode `0400`, SELinux context copied from `secrets/app_db_password`. It is never printed. Keep it in your secret backup: without it new fingerprints cannot be correlated with old ones (report checksums do not depend on it).
 
+## SELinux
+
+The `:Z` option on the quarantine mount only takes effect when the Docker daemon runs with SELinux support (`docker info` lists `name=selinux` under Security Options). The installer checks this:
+
+- Docker with SELinux: the quarantine directory must be labelled `container_file_t` and `aegis-api` must run as `container_t`, otherwise the installation fails and rolls back.
+- Host SELinux enforcing, Docker without SELinux support: the installer prints a warning and continues. Containers are then not confined by SELinux (this applies to the whole stack, not only V14); the remaining isolation is the non-root user, read-only root filesystem, dropped capabilities and `no-new-privileges`.
+
+Enabling SELinux in Docker (`"selinux-enabled": true` in `/etc/docker/daemon.json`, daemon restart) is a separate, planned change: every bind mount (PostgreSQL data, secrets, imports, quarantine) must carry `:z`/`:Z` or a matching label first, otherwise the containers lose access. Test it in a maintenance window.
+
 ## Migrations
 
 | File | Registry | Content |
