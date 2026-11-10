@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0-working — 2026-11-10 — релиз V14
+
+Контракт `0.14.0-working` (меняется только `info.version`; пути и схемы как в 0.13.0-working после V14.5).
+nginx: `server_tokens off`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`; для `/api/` один набор
+заголовков безопасности без дублей (заголовки API скрываются, `Cache-Control: no-store` сохраняется).
+
 ## 0.4.0 — 2026-11-10 — V14.5: реестр и утверждение внешних датасетов
 
 Контракт `0.13.0-working` после Backend V14.5 (PR #21); типы `src/api/schema.d.ts` совпадают с генератором.

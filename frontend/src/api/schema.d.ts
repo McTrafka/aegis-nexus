@@ -1,5 +1,5 @@
 // АВТОГЕНЕРИРУЕМЫЙ ФАЙЛ — не редактировать вручную.
-// Источник: AEGIS NEXUS API 0.13.0-working (OpenAPI 3.1.0)
+// Источник: AEGIS NEXUS API 0.14.0-working (OpenAPI 3.1.0)
 // Обновление: npm run gen:api
 
 export interface components {

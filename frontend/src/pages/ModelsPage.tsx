@@ -11,7 +11,7 @@ import { ErrorPanel } from '../components/ErrorPanel';
 import { Card, Checksum, DateTime, Field, Id, Modal, PageHeader, Pager, Spinner, StatusBadge } from '../components/ui';
 import { useToast } from '../components/Toast';
 
-// Значения enum ModelRead.status из OpenAPI 0.13.0-working
+// Значения enum ModelRead.status из OpenAPI 0.14.0-working
 const STATUSES: ModelStatus[] = ['draft', 'validating', 'published', 'archived'];
 
 // Ограничения ModelCreate

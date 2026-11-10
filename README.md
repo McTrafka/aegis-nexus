@@ -4,12 +4,13 @@ On-premises platform for modelling cascading cyber risk, paired baseline/treated
 
 ## Current release
 
-- Backend/API: `0.13.0-working`
-- Frontend: `0.3.1-risk-response`
-- Runtime OpenAPI: `backend/src/aegis_nexus/openapi-v1.3.json`
+- Backend/API: `0.14.0-working`
+- Frontend: `0.4.0-working`
+- Runtime OpenAPI: `backend/src/aegis_nexus/openapi-v1.4.json` (frontend copy `frontend/contract/openapi-0.14.0-working.json`)
+- Installer: `install_v14.sh` (Git-based), smoke: `scripts/run_v14_external_dataset_smoke.sh` — see `README_RELEASE_V14.md`
 - Release status: **IN REVIEW / not production-certified**
 
-Implemented areas include infrastructure models, deterministic and Monte Carlo simulation, executable controls, paired comparison, exports, a typed web interface, local synthetic-only ML, and the V13 risk register with 5×5 assessments and response actions.
+Implemented areas include infrastructure models, deterministic and Monte Carlo simulation, executable controls, paired comparison, exports, a typed web interface, local synthetic-only ML, the V13 risk register with 5×5 assessments and response actions, and V14 governed external datasets (quarantine, validation and profiling, privacy/quality findings, provenance and two-person approval). External datasets are not used for training by the synthetic-only ML engine.
 
 The platform does not perform real cyberattacks and does not modify customer infrastructure.
 
