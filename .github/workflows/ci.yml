@@ -135,6 +135,103 @@ jobs:
           path: frontend/test-results/
           retention-days: 7
 
+  release-smoke:
+    name: Release · V14 external dataset smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [backend]
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Install backend
+        run: python -m pip install -r backend/requirements-resolved.txt
+
+      - name: Database, accounts and API (synthetic CI data only)
+        env:
+          PYTHONPATH: backend/src
+          RUNNER_TEMP_DIR: ${{ runner.temp }}
+        run: |
+          python - <<'PY'
+          import os, secrets, uuid
+          from pathlib import Path
+          import psycopg
+          from aegis_nexus.security import hash_password
+
+          work = Path(os.environ["RUNNER_TEMP_DIR"]) / "v14-smoke"
+          (work / "quarantine").mkdir(parents=True)
+          os.umask(0o077)
+          def secret(name, value):
+              path = work / name
+              path.write_text(value, encoding="utf-8")
+              path.chmod(0o600)
+          app_password = secrets.token_hex(16)
+          secret("db_password", app_password)
+          secret("fingerprint_key", secrets.token_hex(32))
+          admin = "host=localhost port=5432 user=postgres dbname=postgres"
+          with psycopg.connect(admin, autocommit=True) as c:
+              c.execute("CREATE DATABASE aegis_smoke")
+              c.execute("CREATE ROLE aegis_app LOGIN")
+              c.execute(f"ALTER ROLE aegis_app PASSWORD '{app_password}'")
+          migrations = [
+              "0001_foundation/0001_foundation.up.sql", "0002_simulation/0002_simulation.up.sql",
+              "0002_ml_foundation.sql", "0003_risk_response.sql", "0004_migration_registry_repair.sql",
+              "0005_external_ml_dataset_foundation.sql", "0006_external_dataset_validation_jobs.sql",
+              "0007_dataset_privacy_quality_provenance.sql", "0008_external_dataset_approval.sql",
+          ]
+          with psycopg.connect(admin.replace("dbname=postgres", "dbname=aegis_smoke"), autocommit=True) as c:
+              for migration in migrations:
+                  c.execute(Path("migrations", migration).read_text(encoding="utf-8"))
+              org = uuid.uuid4()
+              c.execute("INSERT INTO organization (id, name, organization_type, timezone, status) "
+                        "VALUES (%s, 'CI smoke org', 'bank', 'UTC', 'active')", (org,))
+              for username, role in (("smoke-uploader", "Analyst"), ("smoke-reviewer-1", "Admin"), ("smoke-reviewer-2", "Admin")):
+                  password = secrets.token_urlsafe(18)
+                  secret(f"{username}.password", password)
+                  user = uuid.uuid4()
+                  c.execute("INSERT INTO app_user (id, organization_id, username, password_hash, status) "
+                            "VALUES (%s, %s, %s, %s, 'active')", (user, org, username, hash_password(password)))
+                  c.execute("INSERT INTO user_role (user_id, role) VALUES (%s, %s)", (user, role))
+              print("registered:", c.execute("SELECT string_agg(version, ',' ORDER BY version) FROM schema_migrations").fetchone()[0])
+          PY
+          W="${{ runner.temp }}/v14-smoke"
+          AEGIS_DB_HOST=localhost AEGIS_DB_PORT=5432 AEGIS_DB_NAME=aegis_smoke AEGIS_DB_USER=aegis_app \
+          AEGIS_DB_PASSWORD_FILE="$W/db_password" AEGIS_COOKIE_SECURE=false \
+          AEGIS_ML_DATASET_QUARANTINE_ROOT="$W/quarantine" AEGIS_ML_FINGERPRINT_KEY_FILE="$W/fingerprint_key" \
+          nohup python -m uvicorn aegis_nexus.main:app --host 127.0.0.1 --port 8000 > "$W/api.log" 2>&1 &
+          for i in $(seq 1 30); do
+            curl -fsS -o /dev/null http://127.0.0.1:8000/api/v1/health/ready && exit 0
+            sleep 1
+          done
+          echo "API did not become ready"; tail -20 "$W/api.log"; exit 1
+
+      - name: Run V14 external dataset smoke
+        env:
+          AEGIS_SMOKE_BASE_URL: http://127.0.0.1:8000
+          AEGIS_SMOKE_FRONTEND_CHECK: "0"
+          AEGIS_SMOKE_UPLOADER: smoke-uploader
+          AEGIS_SMOKE_REVIEWER_1: smoke-reviewer-1
+          AEGIS_SMOKE_REVIEWER_2: smoke-reviewer-2
+          AEGIS_SMOKE_UPLOADER_PASSWORD_FILE: ${{ runner.temp }}/v14-smoke/smoke-uploader.password
+          AEGIS_SMOKE_REVIEWER_1_PASSWORD_FILE: ${{ runner.temp }}/v14-smoke/smoke-reviewer-1.password
+          AEGIS_SMOKE_REVIEWER_2_PASSWORD_FILE: ${{ runner.temp }}/v14-smoke/smoke-reviewer-2.password
+        run: bash scripts/run_v14_external_dataset_smoke.sh
+
   docker:
     name: Docker · build images
     runs-on: ubuntu-latest

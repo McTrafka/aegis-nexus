@@ -39,6 +39,9 @@ import uuid
 
 
 BASE = os.environ.get("AEGIS_SMOKE_BASE_URL", "http://192.168.1.192:8080").rstrip("/")
+# Set to 0 only when BASE points directly at the API (CI); production runs go
+# through the frontend proxy and check it.
+FRONTEND_CHECK = os.environ.get("AEGIS_SMOKE_FRONTEND_CHECK", "1") != "0"
 API = BASE + "/api/v1"
 EXPECTED_VERSION = "0.14.0-working"
 DATASETS = API + "/ml/external-datasets"
@@ -184,9 +187,10 @@ def multipart(filename: str, content: bytes) -> tuple[bytes, str]:
 
 def main() -> None:
     anonymous = Session("anonymous")
-    status, _ = anonymous.call("GET", BASE + "/")
-    if status != 200:
-        fail("frontend reachable", status)
+    if FRONTEND_CHECK:
+        status, _ = anonymous.call("GET", BASE + "/")
+        if status != 200:
+            fail("frontend reachable", status)
     _, version = anonymous.json("read API version", "GET", API + "/version", 200)
     if version.get("version") != EXPECTED_VERSION:
         fail(f"API version is {version.get('version')}, expected {EXPECTED_VERSION}")
