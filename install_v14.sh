@@ -74,7 +74,7 @@ rollback_runtime() {
     echo "ERROR: V14 installation failed (exit code ${exit_code})." >&2
     if [[ "$CHECKED_OUT" == "1" ]]; then
         echo "Rolling back source checkout to baseline ${BASELINE}" >&2
-        (cd "$PROJECT_DIR" && git checkout --quiet --detach "$BASELINE")
+        (cd "$PROJECT_DIR" && git checkout --quiet --force --detach "$BASELINE")
     fi
     if [[ "$DEPLOY_STARTED" == "1" ]]; then
         echo "Restoring baseline runtime images and containers" >&2
@@ -150,11 +150,21 @@ HEAD_COMMIT="$(git rev-parse HEAD)"
 [[ "$HEAD_COMMIT" == "$BASELINE" ]] \
     || fail "server HEAD ${HEAD_COMMIT} differs from AEGIS_BASELINE_COMMIT ${BASELINE}"
 git merge-base --is-ancestor "$BASELINE" "$RELEASE" || fail "baseline is not an ancestor of the release"
-DIRTY="$(git status --porcelain --untracked-files=all)"
-if [[ -n "$DIRTY" ]]; then
+# Clean means: nothing staged, no untracked files and no content changes. Some
+# baseline blobs were committed with CRLF although .gitattributes requires LF;
+# git status reports them as modified right after a fresh checkout. Differences
+# that consist only of line endings are therefore tolerated (and listed).
+UNTRACKED="$(git ls-files --others --exclude-standard)"
+if [[ -n "$UNTRACKED" ]] || ! git diff --cached --quiet \
+        || ! git diff --quiet --ignore-cr-at-eol HEAD --; then
     echo "Uncommitted or untracked files (paths only):" >&2
     git status --porcelain --untracked-files=all | awk '{print "  " $2}' | head -50 >&2
     fail "Git worktree must be clean (see README_RELEASE_V14.md, Preconditions)"
+fi
+EOL_ONLY="$(git status --porcelain --untracked-files=no | awk '{print $2}')"
+if [[ -n "$EOL_ONLY" ]]; then
+    log "line-ending-only differences tolerated (CRLF blobs):"
+    printf '  %s\n' $EOL_ONLY
 fi
 log "baseline: $BASELINE (clean worktree)"
 
@@ -235,7 +245,8 @@ log "runtime rollback images: $API_ROLLBACK_REF, $FRONTEND_ROLLBACK_REF"
 
 # ------------------------------------------------------------------ checkout
 section "CHECKOUT RELEASE"
-git checkout --quiet --detach "$RELEASE"
+# -f is safe here: the precheck proved that only line endings differ.
+git checkout --quiet --force --detach "$RELEASE"
 CHECKED_OUT=1
 log "HEAD: $(git rev-parse HEAD)"
 
