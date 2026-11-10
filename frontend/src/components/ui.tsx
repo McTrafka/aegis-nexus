@@ -78,6 +78,9 @@ const STATUS_TONE: Record<string, string> = {
   review_required: 'warn',
   approved: 'ok',
   approvable: 'ok',
+  pending: 'info',
+  rejected: 'error',
+  superseded: 'muted',
   error: 'error',
   open: 'warn',
   accepted: 'ok',
@@ -90,9 +93,9 @@ const STATUS_TONE: Record<string, string> = {
   restricted: 'error',
 };
 
-export function StatusBadge({ status }: { status: string | null | undefined }) {
+export function StatusBadge({ status, label }: { status: string | null | undefined; label?: string }) {
   const s = status ?? 'unknown';
-  return <span className={`badge badge--${STATUS_TONE[s] ?? 'neutral'}`}>{s}</span>;
+  return <span className={`badge badge--${STATUS_TONE[s] ?? 'neutral'}`}>{label ?? s}</span>;
 }
 
 export function CopyButton({ value, label = 'Копировать' }: { value: string; label?: string }) {
@@ -193,6 +196,7 @@ export function ConfirmDialog({
   confirmLabel = 'Подтвердить',
   danger = false,
   busy = false,
+  confirmDisabled = false,
   onConfirm,
   onCancel,
 }: {
@@ -202,6 +206,8 @@ export function ConfirmDialog({
   confirmLabel?: string;
   danger?: boolean;
   busy?: boolean;
+  /** Например, пока не заполнено обязательное обоснование. */
+  confirmDisabled?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -218,7 +224,7 @@ export function ConfirmDialog({
       <div className="dialog__body">{children}</div>
       <div className="dialog__actions">
         <button type="button" className="btn" onClick={onCancel} disabled={busy}>Отмена</button>
-        <button type="button" className={`btn ${danger ? 'btn--danger' : 'btn--primary'}`} onClick={onConfirm} disabled={busy} autoFocus>
+        <button type="button" className={`btn ${danger ? 'btn--danger' : 'btn--primary'}`} onClick={onConfirm} disabled={busy || confirmDisabled} autoFocus>
           {busy ? <Spinner inline label="Выполняется…" /> : confirmLabel}
         </button>
       </div>

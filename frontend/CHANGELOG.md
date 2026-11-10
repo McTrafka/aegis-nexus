@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.4.0 — 2026-11-10 — V14.5: реестр и утверждение внешних датасетов
+
+Контракт `0.13.0-working` после Backend V14.5 (PR #21); типы `src/api/schema.d.ts` совпадают с генератором.
+
+- **Реестр загрузок** (`GET /ml/external-datasets/uploads`): файл, формат, размер, статус, дата, последняя версия,
+  число блокеров политики, состояние approval; фильтр по статусу, порядок newest/oldest, размер страницы 20–200,
+  пагинация `limit/offset`; параметры в адресе. Ручной ввод asset ID удалён — строка реестра открывает датасет.
+- **Рассмотрение версии**: этап, контрольная сумма профиля и checksum заявки, policy blockers, история
+  (отправка и голоса), первый и второй approver, ожидание второго независимого решения, итог rejected/approved.
+- **Действия** submit for review / approve / reject — только при праве из `permissions.json`
+  (`ml_external_dataset:validate` / `:approve`); перед каждым — confirm-диалог, для решений обязательное
+  обоснование 10–2000 символов.
+- **Self-approval** блокируется в UI с объяснением; повторный голос, смена checksum, завершённое рассмотрение и
+  блокеры (для approve) тоже блокируют кнопку с причиной. Backend остаётся окончательным арбитром.
+- Ошибки 403 / 404 / 409 / 412 / 428 / 422 и коды `ml.dataset.review.submit_forbidden`,
+  `ml.dataset.review.duplicate_vote`, `ml.dataset.policy_violation` показываются с пояснением.
+- Значения датасета, персональные данные, секреты и rationale не отображаются (API их не возвращает).
+- External и synthetic разделены: страница внешних датасетов помечена `dataset_mode: external`, Synthetic ML
+  остаётся отдельным блоком.
+- **Ожидает Backend:** uploader в `ExternalDatasetAssetRead`, текст причины отклонения.
+- Тесты: contract (list с query, submit без тела, history, decisions с отсечением лишних полей), unit lifecycle
+  (`lib/datasetReview.test.ts`), Playwright smoke реестра и двухэтапного approval тремя пользователями,
+  `npm run check:dist` — поиск фикстур `e2e/mockApi.ts` в production-сборке (заменяет grep в CI).
+
 ## 0.3.1 — 2026-11-08 — Risk & Response на контракте 0.13.0-working
 
 - Подключены живые KPI риска: критические риски, открытые и просроченные меры, общее число рисков.

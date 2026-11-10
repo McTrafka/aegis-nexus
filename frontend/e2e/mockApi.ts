@@ -33,6 +33,9 @@ const XJ = 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd01';
 const XV = 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd02';
 const XF1 = 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd03';
 const XF2 = 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd04';
+const XB = 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd10';
+const XBV = 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd11';
+const xreg = (n: number) => `cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcc${String(n).padStart(2, '0')}`;
 export const IMPORTED_MODEL = '11111111-1111-4111-8111-1111111111aa';
 
 /** Фикстура, проверенная по схеме ответа из OpenAPI. */
@@ -42,7 +45,15 @@ export function fx<T>(schema: string, value: T): T {
   return value;
 }
 
-const user = fx('UserSummary', { id: U, username: 'a.kim', roles: ['Admin'] });
+const U2 = '00000000-0000-4000-8000-0000000000bb';
+const U3 = '00000000-0000-4000-8000-0000000000cc';
+/** Пользователи мока: a.kim загружает и отправляет датасет, b.lee и c.ng — независимые рецензенты (Admin). */
+export const USERS = {
+  'a.kim': fx('UserSummary', { id: U, username: 'a.kim', roles: ['Admin'] }),
+  'b.lee': fx('UserSummary', { id: U2, username: 'b.lee', roles: ['Admin'] }),
+  'c.ng': fx('UserSummary', { id: U3, username: 'c.ng', roles: ['Admin'] }),
+} as const;
+export type MockUser = keyof typeof USERS;
 const mk = (id: string, name: string, status: 'published' | 'validating', v: number) =>
   fx('aegis_nexus__routers__infrastructure__ModelRead', {
     id, organization_id: ORG, version_no: v, status, name, description: null, checksum: 'sha256:' + 'a'.repeat(64),
@@ -119,17 +130,42 @@ const mlModel = (status: 'draft' | 'published') =>
 const json = (route: Route, body: unknown, status = 200, headers: Record<string, string> = {}) =>
   route.fulfill({ status, contentType: status >= 400 ? 'application/problem+json' : 'application/json', body: JSON.stringify(body), headers });
 
-export async function mockApi(pg: Page, opts: { loggedIn?: boolean } = {}) {
+export async function mockApi(pg: Page, opts: { loggedIn?: boolean; as?: MockUser; dataset?: 'fresh' | 'ready' } = {}) {
   let loggedIn = !!opts.loggedIn;
+  let me: MockUser = opts.as ?? 'a.kim';
   let mlStatus: 'draft' | 'published' = 'draft';
   // внешний датасет (V14): состояние меняется по мере действий пользователя
-  let extJob: 'none' | 'running' | 'completed' = 'none';
+  const ready = opts.dataset === 'ready';
+  let extJob: 'none' | 'running' | 'completed' = ready ? 'completed' : 'none';
   let extJobPolls = 0;
-  let extProvenance: Record<string, unknown> | null = null;
-  let extSecretResolved = false;
+  let extProvenance: Record<string, unknown> | null = ready
+    ? { source_owner: 'Risk Office', source_uri: null, lawful_basis: 'no_personal_data', permitted_purposes: ['cyber_risk_modelling'], license_or_terms: 'internal use', contains_personal_data: false, retention_until: null, recorded_by: U, recorded_at: T0 }
+    : null;
+  let extSecretResolved = ready;
+  // V14.5: заявка и голоса по версии XV (правила повторяют триггеры migration 0008)
+  let extSubmission: { id: string; dataset_version_id: string; submitted_by: string; profile_checksum: string; status: 'pending' | 'approved' | 'rejected' | 'superseded'; submitted_at: string; decided_at: string | null } | null = null;
+  const extVotes: Array<{ id: string; decision: 'approved' | 'rejected'; decided_by: string; decided_at: string; profile_checksum: string }> = [];
+  const extReviewStatus = () => (extSubmission?.status === 'approved' ? 'approved' : extSubmission?.status === 'rejected' ? 'rejected' : null);
+  const extHistory = () => fx('ExternalDatasetReviewHistoryRead', { submission: extSubmission, decisions: extVotes });
+  // реестр: 24 исторические загрузки + XA (если загружен или подготовлен)
+  const REG_STATUS = ['quarantined', 'validating', 'profiled', 'failed', 'rejected', 'approved'] as const;
+  const regAsset = (n: number) => fx('ExternalDatasetAssetRead', {
+    id: n === 0 ? XB : xreg(n), original_filename: n === 0 ? 'incidents_2025.parquet' : `vendor_feed_${String(n).padStart(2, '0')}.ndjson`,
+    asset_format: n === 0 ? 'parquet' : 'ndjson', declared_media_type: null, detected_media_type: n === 0 ? 'application/vnd.apache.parquet' : 'application/x-ndjson',
+    byte_size: 10_000 + n * 1024, sha256: String(n % 10).repeat(64), status: n === 0 ? 'approved' : REG_STATUS[n % REG_STATUS.length],
+    created_at: `2026-10-${String(1 + n).padStart(2, '0')}T09:00:00Z`,
+  });
+  const registry = Array.from({ length: 24 }, (_, n) => regAsset(n)).reverse(); // новые сверху
+  let extUploaded = ready;
+  const xbVersion = () => fx('ExternalDatasetVersionRead', {
+    id: XBV, asset_id: XB, name: 'incidents_2025', version_no: 2, dataset_mode: 'external', status: 'approved', training_eligible: true,
+    target_column: null, row_count: 5000, column_count: 2, missing_cell_count: 0, duplicate_row_count: 0, profiler_version: 'profiler-1.0',
+    report_format: 'aegis-profile-1', detector_ruleset: 'detectors-1.0', profile_checksum: 'd'.repeat(64), failure_code: null, created_at: T0, profiled_at: T0,
+    policy: { approvable: true, blockers: [] }, columns: [], findings: [],
+  });
   const extAsset = () => fx('ExternalDatasetAssetRead', {
     id: XA, original_filename: 'customers.csv', asset_format: 'csv', declared_media_type: 'text/csv', detected_media_type: 'text/csv',
-    byte_size: 2048, sha256: 'a'.repeat(64), status: extJob === 'completed' ? 'review_required' : extJob === 'running' ? 'validating' : 'quarantined', created_at: T0,
+    byte_size: 2048, sha256: 'a'.repeat(64), status: extReviewStatus() ?? (extJob === 'completed' ? 'review_required' : extJob === 'running' ? 'validating' : 'quarantined'), created_at: '2026-11-04T08:00:00Z',
   });
   const extJobRead = () => fx('ExternalDatasetValidationJobRead', {
     id: XJ, asset_id: XA, dataset_name: 'customers', target_column: null, status: extJob === 'completed' ? 'completed' : 'running',
@@ -142,7 +178,7 @@ export async function mockApi(pg: Page, opts: { loggedIn?: boolean } = {}) {
       ...(extSecretResolved ? [] : [{ reason: 'policy.finding_unresolved', finding_id: XF1 }]),
     ];
     return fx('ExternalDatasetVersionRead', {
-      id: XV, asset_id: XA, name: 'customers', version_no: 1, dataset_mode: 'external', status: 'review_required', training_eligible: false,
+      id: XV, asset_id: XA, name: 'customers', version_no: 1, dataset_mode: 'external', status: extReviewStatus() ?? 'review_required', training_eligible: extReviewStatus() === 'approved',
       target_column: null, row_count: 1200, column_count: 3, missing_cell_count: 14, duplicate_row_count: 2, profiler_version: 'profiler-1.0',
       report_format: 'aegis-profile-1', detector_ruleset: 'detectors-1.0', profile_checksum: 'b'.repeat(64), failure_code: null, created_at: T0, profiled_at: T0,
       policy: { approvable: blockers.length === 0, blockers },
@@ -188,7 +224,7 @@ export async function mockApi(pg: Page, opts: { loggedIn?: boolean } = {}) {
     if (check.match) seen.push(`${check.match.method} ${check.match.template}`);
     if (m !== 'GET' && p !== '/auth/login' && req.headers()['x-csrf-token'] !== 'csrf-1') violations.push(`${m} ${p}: нет X-CSRF-Token`);
 
-    if (p === '/auth/me') return loggedIn ? json(route, user) : json(route, { status: 401, title: 'Unauthorized' }, 401);
+    if (p === '/auth/me') return loggedIn ? json(route, USERS[me]) : json(route, { status: 401, title: 'Unauthorized' }, 401);
     if (p === '/auth/login') {
       if (body.password !== 'secret') return json(route, { status: 401, title: 'Unauthorized', code: 'auth.invalid' }, 401);
       loggedIn = true;
@@ -252,7 +288,46 @@ export async function mockApi(pg: Page, opts: { loggedIn?: boolean } = {}) {
     if (p === '/simulation-comparisons') return json(route, { baseline_impact_score: 80, treated_impact_score: 60, absolute_reduction: 20, relative_reduction_percent: 25, paired: true });
     if (p === '/simulation-comparisons/export') return route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}', headers: { 'Content-Disposition': 'attachment; filename="comparison.json"' } });
     // --- external datasets (V14) ---
-    if (p === '/ml/external-datasets/uploads' && m === 'POST') return json(route, extAsset(), 201);
+    if (p === '/ml/external-datasets/uploads' && m === 'POST') { extUploaded = true; return json(route, extAsset(), 201); }
+    if (p === '/ml/external-datasets/uploads' && m === 'GET') {
+      const st = url.searchParams.get('status');
+      const limit = Number(url.searchParams.get('limit') ?? 50);
+      const offset = Number(url.searchParams.get('offset') ?? 0);
+      let all = [...(extUploaded ? [extAsset()] : []), ...registry];
+      if (url.searchParams.get('sort') === 'oldest') all = all.reverse();
+      if (st) all = all.filter((a) => a.status === st);
+      return json(route, fx('ExternalDatasetAssetPage', { items: all.slice(offset, offset + limit), total: all.length, limit, offset }));
+    }
+    if (p === `/ml/external-datasets/uploads/${XB}/profiles`) return json(route, [xbVersion()]);
+    if (/^\/ml\/external-datasets\/uploads\/[0-9a-f-]+\/profiles$/.test(p) && !p.includes(XA)) return json(route, []);
+    if (p === `/ml/external-datasets/versions/${XBV}/review-history`) {
+      return json(route, fx('ExternalDatasetReviewHistoryRead', {
+        submission: { id: XBV.replace(/11$/, '12'), dataset_version_id: XBV, submitted_by: U, profile_checksum: 'd'.repeat(64), status: 'approved', submitted_at: T0, decided_at: T0 },
+        decisions: [
+          { id: XBV.replace(/11$/, '13'), decision: 'approved', decided_by: U2, decided_at: T0, profile_checksum: 'd'.repeat(64) },
+          { id: XBV.replace(/11$/, '14'), decision: 'approved', decided_by: U3, decided_at: '2026-11-04T09:00:00Z', profile_checksum: 'd'.repeat(64) },
+        ],
+      }));
+    }
+    if (p === `/ml/external-datasets/versions/${XV}/review-history`) return json(route, extHistory());
+    if (p === `/ml/external-datasets/versions/${XV}/review-submission` && m === 'POST') {
+      const v = extVersion();
+      if (USERS[me].id !== U) return json(route, { status: 403, title: 'Submission forbidden', code: 'ml.dataset.review.submit_forbidden', detail: 'Only the dataset version creator may submit it for review' }, 403);
+      if (extSubmission || v.policy.blockers.length) return json(route, { status: 409, title: 'Dataset policy violation', code: 'ml.dataset.policy_violation', detail: 'dataset version has unresolved blocking conditions' }, 409);
+      extSubmission = { id: XV.replace(/02$/, '20'), dataset_version_id: XV, submitted_by: U, profile_checksum: v.profile_checksum as string, status: 'pending', submitted_at: '2026-11-10T08:00:00Z', decided_at: null };
+      return json(route, extHistory(), 201);
+    }
+    if (p === `/ml/external-datasets/versions/${XV}/review-decisions` && m === 'POST') {
+      const who = USERS[me].id;
+      if (!extSubmission || extSubmission.status !== 'pending') return json(route, { status: 409, title: 'Dataset policy violation', code: 'ml.dataset.policy_violation', detail: 'dataset review is no longer pending' }, 409);
+      if (who === extSubmission.submitted_by) return json(route, { status: 409, title: 'Dataset policy violation', code: 'ml.dataset.policy_violation', detail: 'the dataset uploader or submitter cannot review their own version' }, 409);
+      if (extVotes.some((d) => d.decided_by === who)) return json(route, { status: 409, title: 'Duplicate review vote', code: 'ml.dataset.review.duplicate_vote', detail: 'This reviewer has already voted on this dataset version' }, 409);
+      const at = `2026-11-10T0${8 + extVotes.length + 1}:00:00Z`;
+      extVotes.push({ id: XV.replace(/02$/, `3${extVotes.length}`), decision: body.decision, decided_by: who, decided_at: at, profile_checksum: extSubmission.profile_checksum });
+      if (body.decision === 'rejected') extSubmission = { ...extSubmission, status: 'rejected', decided_at: at };
+      else if (extVotes.filter((d) => d.decision === 'approved').length >= 2) extSubmission = { ...extSubmission, status: 'approved', decided_at: at };
+      return json(route, extHistory(), 201);
+    }
     if (p === `/ml/external-datasets/uploads/${XA}`) return json(route, extAsset());
     if (p === `/ml/external-datasets/uploads/${XA}/validation-jobs` && m === 'POST') { extJob = 'running'; return json(route, extJobRead(), 202); }
     if (p === `/ml/external-datasets/uploads/${XA}/validation-jobs`) {
@@ -305,5 +380,7 @@ export async function mockApi(pg: Page, opts: { loggedIn?: boolean } = {}) {
     }
     return json(route, { status: 404, title: 'Not Found' }, 404);
   });
-  return { violations, seen };
+  /** Сменить текущего пользователя (/auth/me); затем перезагрузить страницу. */
+  const as = (u: MockUser) => { me = u; };
+  return { violations, seen, as };
 }

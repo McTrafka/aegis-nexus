@@ -1,8 +1,8 @@
 // TanStack Query поверх типизированного клиента (src/api/client.ts).
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { config } from '../config';
-import { api, type ExportFormat } from './client';
+import { api, type ExportFormat, type ExternalDatasetListQuery } from './client';
 import type {
   ComparisonCreate,
   ControlSetCreate,
@@ -11,6 +11,7 @@ import type {
   ComponentUpdate,
   DatasetCreate,
   ExternalDatasetFindingResolutionCreate,
+  ExternalDatasetReviewDecisionCreate,
   ExternalDatasetProvenanceCreate,
   ExternalDatasetValidationJobCreate,
   DependencyCreate,
@@ -433,5 +434,51 @@ export function useRecordProvenance(versionId: string) {
       qc.invalidateQueries({ queryKey: ['ext-version', versionId] });
       qc.invalidateQueries({ queryKey: ['ext-profiles'] });
     },
+  });
+}
+
+// ---------- external datasets V14.5: реестр и рассмотрение ----------
+export function useExternalUploads(q: ExternalDatasetListQuery) {
+  return useQuery({
+    queryKey: ['ext-uploads', q.status ?? null, q.sort ?? 'newest', q.limit ?? 50, q.offset ?? 0],
+    queryFn: ({ signal }) => api.externalDatasets.list(q, signal),
+    placeholderData: keepPreviousData,
+  });
+}
+/** История рассмотрения; 404 не повторяется — версия не найдена в организации. */
+export function useReviewHistory(versionId: string | null | undefined) {
+  return useQuery({
+    queryKey: ['ext-review', versionId],
+    queryFn: ({ signal }) => api.externalDatasets.reviewHistory(versionId as string, signal),
+    enabled: !!versionId,
+    retry: false,
+  });
+}
+function refreshAfterReview(qc: ReturnType<typeof useQueryClient>, versionId: string) {
+  qc.invalidateQueries({ queryKey: ['ext-version', versionId] });
+  qc.invalidateQueries({ queryKey: ['ext-profiles'] });
+  qc.invalidateQueries({ queryKey: ['ext-uploads'] });
+  qc.invalidateQueries({ queryKey: ['ext-asset'] });
+}
+export function useSubmitReview(versionId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.externalDatasets.submitReview(versionId),
+    onSuccess: (h) => {
+      qc.setQueryData(['ext-review', versionId], h);
+      refreshAfterReview(qc, versionId);
+    },
+  });
+}
+export function useDecideReview(versionId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: ExternalDatasetReviewDecisionCreate) => api.externalDatasets.decideReview(versionId, body),
+    onSuccess: (h) => {
+      qc.setQueryData(['ext-review', versionId], h);
+      refreshAfterReview(qc, versionId);
+    },
+    // 409 (повторный голос, смена состояния): перечитать историю, чтобы показать актуальное
+    onError: () => qc.invalidateQueries({ queryKey: ['ext-review', versionId] }),
   });
 }

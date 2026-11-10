@@ -1,7 +1,7 @@
 {
   "name": "aegis-nexus-frontend",
   "private": true,
-  "version": "0.3.1",
+  "version": "0.4.0",
   "type": "module",
   "engines": {
     "node": ">=20"
@@ -14,6 +14,7 @@
     "gen:api": "node scripts/generate-api-types.mjs contract/openapi-0.13.0-working.json src/api/schema.d.ts",
     "test": "vitest run",
     "test:watch": "vitest",
+    "check:dist": "node scripts/check-dist-no-mocks.mjs",
     "e2e": "playwright test",
     "e2e:install": "playwright install --with-deps chromium"
   },

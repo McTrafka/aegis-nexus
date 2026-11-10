@@ -82,6 +82,9 @@ export const endpoints = {
     findingResolution: (versionId: string, findingId: string) =>
       `/ml/external-datasets/versions/${enc(versionId)}/findings/${enc(findingId)}/resolution`,
     provenance: (versionId: string) => `/ml/external-datasets/versions/${enc(versionId)}/provenance`,
+    reviewSubmission: (versionId: string) => `/ml/external-datasets/versions/${enc(versionId)}/review-submission`,
+    reviewHistory: (versionId: string) => `/ml/external-datasets/versions/${enc(versionId)}/review-history`,
+    reviewDecisions: (versionId: string) => `/ml/external-datasets/versions/${enc(versionId)}/review-decisions`,
     detectorRules: '/ml/external-datasets/detector-rules',
   },
   risks: {

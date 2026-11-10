@@ -2,10 +2,11 @@
 
 **Контракт:** AEGIS NEXUS API `0.13.0-working` (OpenAPI 3.1.0), файл `contract/openapi-0.13.0-working.json` (= `backend/src/aegis_nexus/openapi-v1.3.json` из V13)
 
-## External datasets V14 (UI: Риски → Внешние датасеты)
+## External datasets V14–V14.5 (UI: Риски → Внешние датасеты, `/risks/datasets`)
 
 | Метод | Путь | Назначение |
 |---|---|---|
+| GET | `/api/v1/ml/external-datasets/uploads` | **V14.5.** Реестр загрузок организации; query `status`, `sort` (`newest`/`oldest`), `limit` 1–200, `offset` |
 | POST | `/api/v1/ml/external-datasets/uploads` | Загрузка файла в карантин (multipart, поле `file`) |
 | GET | `/api/v1/ml/external-datasets/uploads/{asset_id}` | Актив в карантине и его статус |
 | POST | `/api/v1/ml/external-datasets/uploads/{asset_id}/validation-jobs` | Запуск проверки (202 новое / 200 существующее задание), тело `{dataset_name, target_column?}` |
@@ -13,15 +14,24 @@
 | GET | `/api/v1/ml/external-datasets/validation-jobs/{job_id}` | Статус задания и сохранённый отчёт |
 | GET | `/api/v1/ml/external-datasets/uploads/{asset_id}/profiles` | Версии профиля |
 | GET | `/api/v1/ml/external-datasets/versions/{version_id}` | Отчёт версии |
-
 | POST | `/api/v1/ml/external-datasets/versions/{version_id}/findings/{finding_id}/resolution` | Решение по находке (Admin) |
 | POST, GET | `/api/v1/ml/external-datasets/versions/{version_id}/provenance` | Provenance (однократная запись) |
 | GET | `/api/v1/ml/external-datasets/detector-rules` | Каталог эвристических правил |
+| POST | `/api/v1/ml/external-datasets/versions/{version_id}/review-submission` | **V14.5.** Отправка на рассмотрение, без тела; только создатель версии (`ml_external_dataset:validate`) |
+| GET | `/api/v1/ml/external-datasets/versions/{version_id}/review-history` | **V14.5.** Заявка и голоса: кто, когда, checksum — без rationale и значений датасета |
+| POST | `/api/v1/ml/external-datasets/versions/{version_id}/review-decisions` | **V14.5.** `{decision: approved\|rejected, rationale}`; Admin (`ml_external_dataset:approve`) |
 
-Ожидает Backend (в OpenAPI 0.13.0 нет): список загрузок организации; утверждение / отклонение версии датасета (V14.5). UI: `/risks/datasets`.
+Правила рассмотрения (Backend, migration 0008): отправитель, загрузивший и создатель версии не голосуют;
+одобряют два разных администратора за неизменный `profile_checksum`; одно отклонение сразу переводит версию в
+`rejected`; повторный голос — `409 ml.dataset.review.duplicate_vote`; нарушения политики — `409 ml.dataset.policy_violation`
+с текстом причины; чужая организация — `404`. UI заранее блокирует заведомо отклоняемые действия и объясняет причину.
 
-`training_eligible` во всех ответах — константа `false`. Отчёт версии содержит `policy` (`approvable`, `blockers`) —
-результат той же SQL-политики, что блокирует утверждение в БД.
+**Ожидает Backend:** поле uploader в `ExternalDatasetAssetRead` (колонка «Загрузил» реестра) и текст причины
+отклонения — `review-history` намеренно не возвращает rationale. Последняя версия, число блокеров и состояние
+approval в реестре вычисляются по `profiles` и `review-history` для строки.
+
+`training_eligible` у заданий проверки — константа `false`; у версии — `true` только после утверждения.
+Отчёт версии содержит `policy` (`approvable`, `blockers`) — результат той же SQL-политики, что блокирует утверждение в БД.
 
 ## Risk & Response V13
 

@@ -98,11 +98,7 @@ jobs:
         run: npm run build
 
       - name: No mock data in production bundle
-        run: |
-          if grep -rlE "mockApi|page\.route|openapiValidator" dist/; then
-            echo "::error::Тестовый код попал в production-сборку"
-            exit 1
-          fi
+        run: npm run check:dist
 
   e2e:
     name: Frontend · Playwright smoke

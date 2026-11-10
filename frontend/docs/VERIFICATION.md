@@ -1,3 +1,27 @@
+# Verification — frontend 0.4.0
+
+**Date:** 2026-11-10  
+**Contract:** `0.13.0-working` / `contract/openapi-0.13.0-working.json` (после Backend V14.5)
+
+| Check | Result |
+|---|---|
+| OpenAPI-generated TypeScript freshness (`gen:api` → `schema.d.ts`) | PASS — без изменений |
+| Strict TypeScript (`tsc`, src + e2e) | PASS |
+| Vitest unit + contract tests | 159/159 PASS |
+| Playwright smoke (Chromium) | 9/9 PASS |
+| `npm run check:dist` (мок-данные в production-сборке) | PASS; негативная проверка с подложенной фикстурой — FAIL, как ожидается |
+| CI (GitHub Actions) | см. PR — Backend pytest, Frontend test + build, Playwright smoke, Docker, secret scan |
+
+V14.5 smoke covers: registry (25 uploads, pagination, status filter, row → asset), submission by the creator,
+self-approval blocked for the submitter, first approval by a second admin, «awaiting second decision»,
+duplicate vote blocked, second independent approval → `approved`. Every mocked request and fixture is
+validated against OpenAPI; the suite fails on any contract violation.
+
+Runtime verification after deployment: open «Риски → Внешние датасеты», upload a file, run validation,
+record provenance, submit as the creator, approve as two other Admin users.
+
+---
+
 # Verification — frontend 0.3.1
 
 **Date:** 2026-11-08  

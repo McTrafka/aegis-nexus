@@ -1,7 +1,7 @@
-// Внешние датасеты (V14): загрузка в карантин → проверка и профилирование → находки приватности
-// и качества → provenance → политика допуска → версии. Только операции /api/v1/ml/external-datasets
-// из OpenAPI 0.13.0-working. Списка загрузок и операции утверждения в контракте нет — эти блоки
-// помечены «ожидает Backend». Состояние страницы в адресе: ?asset=<id>&version=<id>.
+// Внешние датасеты (V14–V14.5): реестр загрузок → карантин → проверка и профилирование → находки
+// приватности и качества → provenance → рассмотрение двумя независимыми администраторами.
+// Только операции /api/v1/ml/external-datasets из OpenAPI 0.13.0-working.
+// Состояние страницы в адресе: ?asset=<id>&version=<id> (реестр: ?status=&sort=&limit=&offset=).
 
 import { useState, type ChangeEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
@@ -12,16 +12,17 @@ import {
 } from '../api/queries';
 import type { ExternalDatasetDetectorRuleRead, ExternalDatasetValidationJobRead, ExternalDatasetVersionRead } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
-import { NotInApi } from '../components/blocks';
 import { DataTable, type Column } from '../components/DataTable';
 import { ErrorPanel } from '../components/ErrorPanel';
 import { Icon } from '../components/Icon';
 import { Card, Checksum, DateTime, EmptyState, Field, Id, KeyValue, Modal, Notice, PageHeader, Spinner, StatusBadge } from '../components/ui';
 import { useToast } from '../components/Toast';
+import { DatasetRegistry } from './DatasetRegistry';
+import { ReviewCard } from './DatasetReview';
 import { formatNumber, formatPercent } from '../lib/format';
 import {
-  allowedDecisions, BLOCKER_LABEL, buildProvenance, checkDatasetFile, checkRationale, DATASET_FORMATS, FINDING_LABEL, formatBytes,
-  LAWFUL_BASES, PURPOSES, splitFindings, UUID_RE, type Finding, type ProvenanceForm,
+  allowedDecisions, buildProvenance, checkDatasetFile, checkRationale, DATASET_FORMATS, FINDING_LABEL, formatBytes,
+  LAWFUL_BASES, PURPOSES, splitFindings, type Finding, type ProvenanceForm,
 } from '../lib/externalDatasets';
 
 type Version = ExternalDatasetVersionRead;
@@ -55,20 +56,6 @@ function UploadCard({ onUploaded }: { onUploaded: (id: string) => void }) {
   );
 }
 
-function OpenCard({ onOpen }: { onOpen: (id: string) => void }) {
-  const [id, setId] = useState('');
-  const ok = UUID_RE.test(id.trim());
-  return (
-    <Card title="Открыть датасет">
-      <Field label="ID актива" htmlFor="ext-open" hint="UUID, полученный при загрузке">
-        <input id="ext-open" className="mono" value={id} onChange={(e) => setId(e.target.value)} placeholder="00000000-0000-0000-0000-000000000000" />
-      </Field>
-      <div className="form__actions"><button type="button" className="btn" disabled={!ok} onClick={() => onOpen(id.trim())}>Открыть</button></div>
-      <NotInApi title="Список загрузок — ожидает Backend" needs={['GET-список внешних датасетов организации (в OpenAPI 0.13.0 есть только чтение по ID)']} />
-    </Card>
-  );
-}
-
 // ---------- карантин ----------
 function QuarantineCard({ assetId }: { assetId: string }) {
   const asset = useExternalAsset(assetId);
@@ -86,6 +73,7 @@ function QuarantineCard({ assetId }: { assetId: string }) {
           ['Размер', formatBytes(a.byte_size)],
           ['SHA-256', <Checksum key="c" value={a.sha256} />],
           ['Загружен', <DateTime key="d" value={a.created_at} />],
+          ['Загрузил', <span key="u" className="muted small">ожидает Backend — поля нет в ExternalDatasetAssetRead</span>],
         ]} />
       )}
     </Card>
@@ -298,27 +286,6 @@ function ProvenanceCard({ versionId }: { versionId: string }) {
   );
 }
 
-// ---------- политика и утверждение ----------
-function ApprovalCard({ v }: { v: Version }) {
-  return (
-    <Card title="Утверждение" actions={<StatusBadge status={v.status} />}>
-      <KeyValue items={[
-        ['Политика допуска', v.policy.approvable ? <strong key="a">можно утверждать</strong> : 'есть блокеры'],
-        ['Пригодность для обучения', v.training_eligible ? 'да' : 'нет'],
-        ['Режим', v.dataset_mode],
-        ['Детекторы / профайлер', `${v.detector_ruleset ?? '—'} / ${v.profiler_version ?? '—'}`],
-        ['Контрольная сумма профиля', <Checksum key="c" value={v.profile_checksum} />],
-      ]} />
-      {v.policy.blockers.length > 0 && (
-        <ul className="na__list">
-          {v.policy.blockers.map((b, i) => <li key={`${b.reason}-${i}`}><Icon name="alert" size={14} /> {BLOCKER_LABEL[b.reason] ?? b.reason}{b.finding_id && <span className="muted small"> · находка <Id value={b.finding_id} /></span>}</li>)}
-        </ul>
-      )}
-      <NotInApi title="Утверждение версии — ожидает Backend (V14.5)" needs={['Операция утверждения / отклонения версии внешнего датасета — в OpenAPI 0.13.0 отсутствует']} />
-    </Card>
-  );
-}
-
 function VersionDetail({ versionId }: { versionId: string }) {
   const version = useExternalVersion(versionId);
   const v = version.data;
@@ -331,7 +298,7 @@ function VersionDetail({ versionId }: { versionId: string }) {
       <h2 className="section-title">Версия v{v.version_no} · {v.name}</h2>
       {v.failure_code && <Notice tone="error">Профилирование завершилось ошибкой: <code>{v.failure_code}</code></Notice>}
       <div className="grid-2">
-        <ApprovalCard v={v} />
+        <ReviewCard v={v} />
         <ProvenanceCard versionId={v.id} />
       </div>
       <FindingsTable title="Находки приватности" rows={privacy} versionId={v.id} />
@@ -389,19 +356,22 @@ export function ExternalDatasetsPage() {
     <>
       <PageHeader
         title="Внешние датасеты"
-        subtitle="Карантин, проверка, приватность и происхождение внешних данных"
+        subtitle="Реестр, карантин, проверка, приватность, происхождение и утверждение внешних данных"
         actions={assetId ? <Link className="btn" to="/risks/datasets">Все датасеты</Link> : undefined}
       />
-      <Notice tone="info">ML-модели платформы по-прежнему обучаются только на синтетических данных. Внешний датасет проходит карантин и проверку; использование в обучении возможно лишь после утверждения, которое ожидает Backend.</Notice>
+      <Notice tone="info">
+        Здесь — только <strong>внешние</strong> датасеты (dataset_mode: external). Встроенные ML-модели платформы остаются synthetic-only
+        и описаны в разделе «Риски → Synthetic ML»; утверждение внешнего датасета обучение не запускает.
+      </Notice>
       {assetId ? (
         <AssetView assetId={assetId} versionId={versionId} onVersion={(v) => open(assetId, v)} />
       ) : (
         <>
+          <DatasetRegistry onOpen={(id) => open(id)} />
           <div className="grid-2">
             <UploadCard onUploaded={(id) => open(id)} />
-            <OpenCard onOpen={(id) => open(id)} />
+            <RulesCard />
           </div>
-          <RulesCard />
         </>
       )}
     </>
