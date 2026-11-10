@@ -23,7 +23,11 @@ import type {
   DatasetCreate,
   DatasetPage,
   DatasetRead,
+  ExternalDatasetAssetPage,
   ExternalDatasetAssetRead,
+  ExternalDatasetAssetStatus,
+  ExternalDatasetReviewDecisionCreate,
+  ExternalDatasetReviewHistoryRead,
   ImportCommitted,
   ImportPreview,
   ImportUploaded,
@@ -92,6 +96,14 @@ export function pickFields<T extends object>(src: T, keys: readonly (keyof T)[])
     if (v !== undefined) out[k] = v;
   }
   return out;
+}
+
+/** Параметры GET /ml/external-datasets/uploads ровно по OpenAPI. */
+export interface ExternalDatasetListQuery {
+  status?: ExternalDatasetAssetStatus | null;
+  sort?: 'newest' | 'oldest';
+  limit?: number;
+  offset?: number;
 }
 
 const page = (q?: PageQuery) => ({ limit: q?.limit, offset: q?.offset });
@@ -313,6 +325,12 @@ export const api = {
       form.append('file', file, file.name);
       return data(apiRequest<ExternalDatasetAssetRead>(E.externalDatasets.uploads, { method: 'POST', form }));
     },
+    /** Реестр загрузок организации: фильтр по статусу, порядок по времени, limit 1..200, offset ≥ 0. */
+    list: (q: ExternalDatasetListQuery = {}, signal?: AbortSignal) =>
+      data(apiRequest<ExternalDatasetAssetPage>(E.externalDatasets.uploads, {
+        query: { status: q.status ?? undefined, sort: q.sort, limit: q.limit, offset: q.offset },
+        signal,
+      })),
     asset: (id: string, signal?: AbortSignal) =>
       data(apiRequest<ExternalDatasetAssetRead>(E.externalDatasets.asset(id), { signal })),
     // 202 — новое задание, 200 — повтор возвращает существующее (идемпотентно).
@@ -339,6 +357,15 @@ export const api = {
       data(apiRequest<ExternalDatasetProvenanceRead>(E.externalDatasets.provenance(versionId), { signal })),
     detectorRules: (signal?: AbortSignal) =>
       data(apiRequest<ExternalDatasetDetectorRuleRead[]>(E.externalDatasets.detectorRules, { signal })),
+    // V14.5: рассмотрение версии. Отправляет только создатель версии; тела у запроса нет.
+    submitReview: (versionId: string) =>
+      data(apiRequest<ExternalDatasetReviewHistoryRead>(E.externalDatasets.reviewSubmission(versionId), { method: 'POST' })),
+    // Ответ не содержит rationale и значений датасета — только метаданные решений.
+    reviewHistory: (versionId: string, signal?: AbortSignal) =>
+      data(apiRequest<ExternalDatasetReviewHistoryRead>(E.externalDatasets.reviewHistory(versionId), { signal })),
+    // Admin; два независимых approve утверждают версию, один reject отклоняет сразу.
+    decideReview: (versionId: string, body: ExternalDatasetReviewDecisionCreate) =>
+      data(apiRequest<ExternalDatasetReviewHistoryRead>(E.externalDatasets.reviewDecisions(versionId), { method: 'POST', json: pickFields(body, ['decision', 'rationale']) })),
   },
   risks: {
     list: (q?: PageQuery, signal?: AbortSignal) => data(apiRequest<RiskPage>(E.risks.list, { query: page(q), signal })),
@@ -436,6 +463,10 @@ export const USED_OPERATIONS: ReadonlyArray<{ method: string; path: string; purp
   { method: 'GET', path: '/api/v1/imports/{import_id}/preview', purpose: 'Предпросмотр и отчёт проверки' },
   { method: 'POST', path: '/api/v1/imports/{import_id}/commit', purpose: 'Создание draft-модели из импорта' },
   { method: 'POST', path: '/api/v1/ml/external-datasets/uploads', purpose: 'Загрузка внешнего датасета в карантин' },
+  { method: 'GET', path: '/api/v1/ml/external-datasets/uploads', purpose: 'Реестр загрузок организации (V14.5)' },
+  { method: 'POST', path: '/api/v1/ml/external-datasets/versions/{version_id}/review-submission', purpose: 'Отправка версии на рассмотрение (V14.5)' },
+  { method: 'GET', path: '/api/v1/ml/external-datasets/versions/{version_id}/review-history', purpose: 'История рассмотрения (V14.5)' },
+  { method: 'POST', path: '/api/v1/ml/external-datasets/versions/{version_id}/review-decisions', purpose: 'Approve / reject версии (V14.5)' },
   { method: 'GET', path: '/api/v1/ml/external-datasets/uploads/{asset_id}', purpose: 'Внешний датасет в карантине' },
   { method: 'POST', path: '/api/v1/ml/external-datasets/uploads/{asset_id}/validation-jobs', purpose: 'Запуск проверки и профилирования' },
   { method: 'GET', path: '/api/v1/ml/external-datasets/uploads/{asset_id}/validation-jobs', purpose: 'Задания проверки датасета' },

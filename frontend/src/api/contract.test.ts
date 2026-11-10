@@ -276,6 +276,35 @@ describe('synthetic ML', () => {
   });
 });
 
+describe('external datasets V14.5: реестр и рассмотрение', () => {
+  it('list: без параметров — только путь; с фильтрами — ровно status/sort/limit/offset', async () => {
+    const r0 = await call(() => api.externalDatasets.list());
+    expect([r0.method, r0.url, r0.body]).toEqual(['GET', '/api/v1/ml/external-datasets/uploads', undefined]);
+    recorded = [];
+    const r = await call(() => api.externalDatasets.list({ status: 'review_required', sort: 'oldest', limit: 50, offset: 100 }));
+    expect([r.method, r.url]).toEqual(['GET', '/api/v1/ml/external-datasets/uploads?status=review_required&sort=oldest&limit=50&offset=100']);
+    recorded = [];
+    const n = await call(() => api.externalDatasets.list({ status: null, limit: 20 }));
+    expect(n.url).toBe('/api/v1/ml/external-datasets/uploads?limit=20');
+  });
+  it('submitReview: POST без тела', async () => {
+    const r = await call(() => api.externalDatasets.submitReview(XV));
+    expect([r.method, r.url, r.body]).toEqual(['POST', `/api/v1/ml/external-datasets/versions/${XV}/review-submission`, undefined]);
+  });
+  it('reviewHistory: GET', async () => {
+    const r = await call(() => api.externalDatasets.reviewHistory(XV));
+    expect([r.method, r.url, r.body]).toEqual(['GET', `/api/v1/ml/external-datasets/versions/${XV}/review-history`, undefined]);
+  });
+  it('decideReview: только decision и rationale', async () => {
+    const extra = { decision: 'approved', rationale: 'Проверено двумя людьми', profile_checksum: 'x', decided_by: XF } as unknown as { decision: 'approved'; rationale: string };
+    const r = await call(() => api.externalDatasets.decideReview(XV, extra));
+    expect([r.method, r.url, r.body]).toEqual(['POST', `/api/v1/ml/external-datasets/versions/${XV}/review-decisions`, { decision: 'approved', rationale: 'Проверено двумя людьми' }]);
+    recorded = [];
+    const j = await call(() => api.externalDatasets.decideReview(XV, { decision: 'rejected', rationale: 'Нет согласия владельца' }));
+    expect(j.body).toEqual({ decision: 'rejected', rationale: 'Нет согласия владельца' });
+  });
+});
+
 describe('external datasets (V14.3.2)', () => {
   it('upload: multipart, единственное поле file', async () => {
     const f = new File(['a,b\n1,2\n'], 'customers.csv', { type: 'text/csv' });

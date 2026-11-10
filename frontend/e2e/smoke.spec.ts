@@ -204,11 +204,12 @@ test('внешний датасет: карантин → проверка → �
   const { violations } = await mockApi(pg, { loggedIn: true });
   await pg.goto('/risks/datasets');
   await expect(pg.getByText('API-ключи и токены')).toBeVisible();
-  await expect(pg.getByText('Список загрузок — ожидает Backend')).toBeVisible();
+  await expect(pg.getByText('Реестр загрузок')).toBeVisible();
   await pg.locator('input[type=file]').setInputFiles({ name: 'customers.csv', mimeType: 'text/csv', buffer: Buffer.from('customer_id,email\n1,a@example.test\n') });
   await pg.getByRole('button', { name: 'Загрузить в карантин' }).click();
-  await expect(pg.getByText('quarantined')).toBeVisible();
   await expect(pg).toHaveURL(new RegExp(`asset=${XA}`));
+  await expect(pg.getByRole('heading', { name: 'Карантин' })).toBeVisible();
+  await expect(pg.locator('.card').filter({ hasText: 'SHA-256' }).getByText('quarantined')).toBeVisible();
 
   await expect(pg.getByLabel('Название датасета')).toHaveValue('customers');
   await pg.getByRole('button', { name: 'Запустить проверку' }).click();
@@ -216,7 +217,8 @@ test('внешний датасет: карантин → проверка → �
   await pg.getByText('блокеров: 2').click();
   await expect(pg.getByText('Версия v1 · customers')).toBeVisible();
   await expect(pg.getByText('Не записано происхождение (provenance)')).toBeVisible();
-  await expect(pg.getByText('Утверждение версии — ожидает Backend (V14.5)')).toBeVisible();
+  await expect(pg.getByText('Рассмотрение и утверждение')).toBeVisible();
+  await expect(pg.getByText('Сначала устраните блокеры политики: 2.')).toBeVisible();
 
   await pg.getByRole('button', { name: 'Решение' }).first().click();
   const d = pg.getByRole('dialog');
@@ -229,6 +231,70 @@ test('внешний датасет: карантин → проверка → �
   await pg.getByLabel('Лицензия или условия использования').fill('internal use');
   await pg.getByRole('button', { name: 'Записать provenance' }).click();
   await expect(pg.getByText('Provenance записан').first()).toBeVisible();
-  await expect(pg.getByText('можно утверждать')).toBeVisible();
+  await expect(pg.getByText('блокеров нет')).toBeVisible();
   expect(violations).toEqual([]);
+});
+
+test('V14.5: реестр датасетов, фильтр и пагинация', async ({ page: pg }) => {
+  const { violations } = await mockApi(pg, { loggedIn: true, dataset: 'ready' });
+  await pg.goto('/risks/datasets');
+  await expect(pg.getByText('всего: 25')).toBeVisible();
+  await expect(pg.getByText('customers.csv')).toBeVisible();
+  await expect(pg.getByText('1–20 из 25')).toBeVisible();
+  await pg.getByRole('button', { name: 'Вперёд →' }).click();
+  await expect(pg).toHaveURL(/offset=20/);
+  await expect(pg.getByText('incidents_2025.parquet')).toBeVisible();
+  await expect(pg.getByText('утверждён').first()).toBeVisible();
+  await pg.getByLabel('Статус', { exact: true }).selectOption('approved');
+  await expect(pg).toHaveURL(/status=approved/);
+  await expect(pg.getByText('всего: 5')).toBeVisible();
+  await pg.getByText('incidents_2025.parquet').click();
+  await expect(pg).toHaveURL(/asset=/);
+  await expect(pg.getByRole('heading', { name: 'Карантин' })).toBeVisible();
+  expect(violations).toEqual([]);
+});
+
+test('V14.5: отправка на рассмотрение и двухэтапное утверждение', async ({ page: pg }) => {
+  const api = await mockApi(pg, { loggedIn: true, dataset: 'ready' });
+  const openVersion = async () => {
+    await pg.goto('/risks/datasets');
+    await pg.getByText('customers.csv').click();
+    await pg.getByText('approvable').first().click();
+    await expect(pg.getByText('Рассмотрение и утверждение')).toBeVisible();
+  };
+
+  // a.kim — создатель версии: отправляет, но голосовать не может
+  await openVersion();
+  await expect(pg.getByText('Не отправлена на рассмотрение')).toBeVisible();
+  await pg.getByRole('button', { name: 'Отправить на рассмотрение' }).click();
+  await expect(pg.getByRole('dialog').getByText(/вы сами голосовать не сможете/)).toBeVisible();
+  await pg.getByRole('dialog').getByRole('button', { name: 'Отправить' }).click();
+  await expect(pg.getByText('Ожидает первого решения')).toBeVisible();
+  await expect(pg.getByText(/Self-approval запрещён/)).toBeVisible();
+  await expect(pg.getByRole('button', { name: 'Одобрить' })).toBeDisabled();
+
+  // b.lee — первое одобрение
+  api.as('b.lee');
+  await openVersion();
+  await pg.getByRole('button', { name: 'Одобрить' }).click();
+  const d1 = pg.getByRole('dialog').filter({ hasText: 'Одобрить версию v1?' });
+  await expect(d1.getByText(/Это первое одобрение/)).toBeVisible();
+  await expect(d1.getByRole('button', { name: 'Одобрить' })).toBeDisabled();
+  await d1.getByLabel('Обоснование').fill('Provenance и профиль проверены');
+  await d1.getByRole('button', { name: 'Одобрить' }).click();
+  await expect(pg.getByText(/ожидает второго независимого решения/).first()).toBeVisible();
+  await expect(pg.getByText('1 из 2').first()).toBeVisible();
+  await expect(pg.getByText(/Вы уже проголосовали/)).toBeVisible();
+
+  // c.ng — второе независимое одобрение утверждает версию
+  api.as('c.ng');
+  await openVersion();
+  await pg.getByRole('button', { name: 'Одобрить' }).click();
+  const d2 = pg.getByRole('dialog').filter({ hasText: 'Одобрить версию v1?' });
+  await expect(d2.getByText(/Это второе одобрение/)).toBeVisible();
+  await d2.getByLabel('Обоснование').fill('Независимая проверка пройдена');
+  await d2.getByRole('button', { name: 'Одобрить' }).click();
+  await expect(pg.getByText('Утверждена двумя рецензентами')).toBeVisible();
+  await expect(pg.getByText('2 из 2')).toBeVisible();
+  expect(api.violations).toEqual([]);
 });

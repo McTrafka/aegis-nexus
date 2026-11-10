@@ -70,6 +70,12 @@ export type ImportPreview = S['ImportPreview'];
 export type ImportCommitted = S['ImportCommitted'];
 
 export type ExternalDatasetAssetRead = S['ExternalDatasetAssetRead'];
+export type ExternalDatasetAssetPage = S['ExternalDatasetAssetPage'];
+export type ExternalDatasetAssetStatus = ExternalDatasetAssetRead['status'];
+export type ExternalDatasetReviewDecisionCreate = S['ExternalDatasetReviewDecisionCreate'];
+export type ExternalDatasetReviewDecisionRead = S['ExternalDatasetReviewDecisionRead'];
+export type ExternalDatasetReviewSubmissionRead = S['ExternalDatasetReviewSubmissionRead'];
+export type ExternalDatasetReviewHistoryRead = S['ExternalDatasetReviewHistoryRead'];
 export type ExternalDatasetValidationJobCreate = S['ExternalDatasetValidationJobCreate'];
 export type ExternalDatasetValidationJobRead = S['ExternalDatasetValidationJobRead'];
 export type ExternalDatasetValidationJobDetail = S['ExternalDatasetValidationJobDetail'];
