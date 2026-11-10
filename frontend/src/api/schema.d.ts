@@ -6,71 +6,71 @@ export interface components {
   schemas: {
     ActionCreate: {
       action_type: "mitigate" | "transfer" | "accept" | "avoid";
-      title: string;
       description?: string | null;
-      owner_user_id?: string | null;
       due_date?: string | null;
+      owner_user_id?: string | null;
+      title: string;
     };
     ActionPage: {
       items: (components["schemas"]["ActionRead"])[];
       total: number;
     };
     ActionRead: {
-      id: string;
-      risk_id: string;
       action_type: string;
-      title: string;
-      description: string | null;
-      owner_user_id: string | null;
-      due_date: string | null;
-      status: string;
-      evidence: string | null;
-      version_no: number;
-      created_by: string;
-      created_at: string;
-      updated_at: string;
       completed_at: string | null;
+      created_at: string;
+      created_by: string;
+      description: string | null;
+      due_date: string | null;
+      evidence: string | null;
+      id: string;
+      owner_user_id: string | null;
+      risk_id: string;
+      status: string;
+      title: string;
+      updated_at: string;
+      version_no: number;
     };
     ActionUpdate: {
-      title?: string | null;
       description?: string | null;
-      owner_user_id?: string | null;
       due_date?: string | null;
-      status?: "planned" | "in_progress" | "completed" | "cancelled" | null;
       evidence?: string | null;
+      owner_user_id?: string | null;
+      status?: "planned" | "in_progress" | "completed" | "cancelled" | null;
+      title?: string | null;
     };
     ApiContractResponse: {
-      version: string;
-      status: string;
       openapi_url: string;
+      status: string;
+      version: string;
     };
     AssessmentCreate: {
-      likelihood: number;
       impact: number;
-      residual_likelihood?: number | null;
-      residual_impact?: number | null;
+      likelihood: number;
       rationale?: string | null;
+      residual_impact?: number | null;
+      residual_likelihood?: number | null;
     };
     AssessmentPage: {
       items: (components["schemas"]["AssessmentRead"])[];
       total: number;
     };
     AssessmentRead: {
-      id: string;
-      risk_id: string;
-      method_version: string;
-      likelihood: number;
-      impact: number;
-      inherent_score: number;
-      inherent_band: string;
-      residual_likelihood: number | null;
-      residual_impact: number | null;
-      residual_score: number | null;
-      residual_band: string | null;
-      rationale: string | null;
-      checksum: string;
-      assessed_by: string;
       assessed_at: string;
+      assessed_by: string;
+      checksum: string;
+      id: string;
+      impact: number;
+      inherent_band: string;
+      inherent_score: number;
+      likelihood: number;
+      method_version: string;
+      rationale: string | null;
+      residual_band: string | null;
+      residual_impact: number | null;
+      residual_likelihood: number | null;
+      residual_score: number | null;
+      risk_id: string;
     };
     Body_upload_external_dataset_api_v1_ml_external_datasets_uploads_post: {
       file: string;
@@ -79,11 +79,11 @@ export interface components {
       files: (string)[];
     };
     CommonCauseCreate: {
+      conditional_probability?: number | string | null;
       external_key: string;
       name: string;
-      start_step?: number;
-      conditional_probability?: number | string | null;
       shock_strength: number | string;
+      start_step?: number;
       target_component_ids: (string)[];
     };
     ComparisonCreate: {
@@ -91,266 +91,296 @@ export interface components {
       treated_run_id: string;
     };
     ComponentCreate: {
-      external_key: string;
-      name: string;
+      capacity?: number | string | null;
       component_type: string;
       criticality: "low" | "medium" | "high" | "critical";
-      capacity?: number | string | null;
+      external_key: string;
+      name: string;
     };
     ComponentPage: {
       items: (components["schemas"]["ComponentRead"])[];
-      total: number;
       limit: number;
       offset: number;
+      total: number;
     };
     ComponentRead: {
+      capacity: string | null;
+      component_type: string;
+      created_at: string;
+      criticality: "low" | "medium" | "high" | "critical";
+      external_key: string;
       id: string;
       model_id: string;
-      external_key: string;
       name: string;
-      component_type: string;
-      criticality: "low" | "medium" | "high" | "critical";
-      capacity: string | null;
-      created_at: string;
       updated_at: string;
     };
     ComponentUpdate: {
-      external_key?: string | null;
-      name?: string | null;
+      capacity?: number | string | null;
       component_type?: string | null;
       criticality?: "low" | "medium" | "high" | "critical" | null;
-      capacity?: number | string | null;
+      external_key?: string | null;
+      name?: string | null;
     };
     ControlEffectCreate: {
-      protective_control_id: string;
-      target_type: "component" | "dependency" | "redundancy_group";
-      target_id: string;
-      parameter_name: "failure_probability_multiplier" | "propagation_probability_multiplier" | "recovery_time_multiplier";
       multiplier: number | string;
+      parameter_name: "failure_probability_multiplier" | "propagation_probability_multiplier" | "recovery_time_multiplier";
+      protective_control_id: string;
+      target_id: string;
+      target_type: "component" | "dependency" | "redundancy_group";
     };
     ControlSetCreate: {
+      effects: (components["schemas"]["ControlEffectCreate"])[];
       model_id: string;
       name: string;
-      effects: (components["schemas"]["ControlEffectCreate"])[];
     };
     ControlSetPage: {
       items: (components["schemas"]["ControlSetRead"])[];
-      total: number;
       limit: number;
       offset: number;
+      total: number;
     };
     ControlSetRead: {
+      checksum: string | null;
+      created_at: string;
+      effect_count: number;
       id: string;
-      organization_id: string;
       model_id: string;
       name: string;
-      version_no: number;
-      status: string;
-      checksum: string | null;
-      effect_count: number;
-      created_at: string;
+      organization_id: string;
       published_at: string | null;
+      status: string;
+      version_no: number;
     };
     DatasetCreate: {
-      name: string;
       max_runs?: number;
+      name: string;
     };
     DatasetPage: {
       items: (components["schemas"]["DatasetRead"])[];
       total: number;
     };
     DatasetRead: {
+      checksum: string;
+      created_at: string;
+      feature_schema_version: string;
       id: string;
       name: string;
-      version_no: number;
-      feature_schema_version: string;
       row_count: number;
-      checksum: string;
       validation_status: string;
-      created_at: string;
+      version_no: number;
     };
     DependencyCreate: {
-      provider_id: string;
-      dependent_id: string;
-      dependency_type: "hard" | "soft" | "capacity" | "data" | "control";
-      weight: number | string;
-      propagation_probability?: number | string | null;
       delay_steps?: number;
+      dependency_type: "hard" | "soft" | "capacity" | "data" | "control";
+      dependent_id: string;
+      propagation_probability?: number | string | null;
+      provider_id: string;
+      weight: number | string;
     };
     DependencyPage: {
       items: (components["schemas"]["DependencyRead"])[];
-      total: number;
       limit: number;
       offset: number;
+      total: number;
     };
     DependencyRead: {
+      created_at: string;
+      delay_steps: number;
+      dependency_type: "hard" | "soft" | "capacity" | "data" | "control";
+      dependent_id: string;
       id: string;
       model_id: string;
-      provider_id: string;
-      dependent_id: string;
-      dependency_type: "hard" | "soft" | "capacity" | "data" | "control";
-      weight: string;
       propagation_probability: string | null;
-      delay_steps: number;
-      created_at: string;
+      provider_id: string;
       updated_at: string;
+      weight: string;
     };
     DependencyUpdate: {
-      provider_id?: string | null;
-      dependent_id?: string | null;
-      dependency_type?: "hard" | "soft" | "capacity" | "data" | "control" | null;
-      weight?: number | string | null;
-      propagation_probability?: number | string | null;
       delay_steps?: number | null;
+      dependency_type?: "hard" | "soft" | "capacity" | "data" | "control" | null;
+      dependent_id?: string | null;
+      propagation_probability?: number | string | null;
+      provider_id?: string | null;
+      weight?: number | string | null;
+    };
+    ExternalDatasetAssetPage: {
+      items: (components["schemas"]["ExternalDatasetAssetRead"])[];
+      limit: number;
+      offset: number;
+      total: number;
     };
     ExternalDatasetAssetRead: {
-      id: string;
-      original_filename: string;
       asset_format: "csv" | "json" | "ndjson" | "parquet" | "xlsx";
+      byte_size: number;
+      created_at: string;
       declared_media_type: string | null;
       detected_media_type: string;
-      byte_size: number;
+      id: string;
+      original_filename: string;
       sha256: string;
-      status: "quarantined" | "validating" | "profiled" | "review_required" | "failed";
-      created_at: string;
+      status: "quarantined" | "validating" | "profiled" | "review_required" | "approved" | "rejected" | "failed";
     };
     ExternalDatasetColumnRead: {
-      ordinal_no: number;
-      source_name: string;
-      normalized_name: string;
-      inferred_type: "string" | "integer" | "number" | "boolean" | "date" | "datetime";
       column_role: "feature" | "target" | "identifier" | "group" | "ignored";
-      nullable: boolean;
-      sensitivity: "none" | "personal" | "secret" | "restricted";
+      distinct_count_capped: boolean;
+      distinct_count_lower_bound: number;
+      expected_max: number | null;
+      expected_min: number | null;
+      inferred_type: "string" | "integer" | "number" | "boolean" | "date" | "datetime";
       missing_count: number;
       missing_ratio: number;
-      distinct_count_lower_bound: number;
-      distinct_count_capped: boolean;
+      normalized_name: string;
+      nullable: boolean;
+      ordinal_no: number;
+      out_of_range_count: number;
+      sensitivity: "none" | "personal" | "secret" | "restricted";
+      source_name: string;
       type_counts: {
         [key: string]: number;
       };
-      expected_min: number | null;
-      expected_max: number | null;
-      out_of_range_count: number;
     };
     ExternalDatasetDetectorRuleRead: {
+      acceptable: boolean;
       code: string;
       finding_type: string;
       severity: "info" | "warning" | "critical";
       title: string;
-      acceptable: boolean;
     };
     ExternalDatasetFindingRead: {
-      id: string;
-      finding_type: "personal_data" | "secret" | "duplicate" | "missing_value" | "schema" | "quality" | "target_leakage";
-      severity: "info" | "warning" | "critical";
-      column_name: string | null;
-      occurrence_count: number;
-      status: "open" | "accepted" | "resolved" | "false_positive";
-      code: string | null;
-      title: string | null;
       acceptable: boolean;
       blocking: boolean;
+      code: string | null;
+      column_name: string | null;
+      finding_type: "personal_data" | "secret" | "duplicate" | "missing_value" | "schema" | "quality" | "target_leakage";
+      id: string;
+      occurrence_count: number;
       resolution: components["schemas"]["ExternalDatasetFindingResolutionRead"] | null;
+      severity: "info" | "warning" | "critical";
+      status: "open" | "accepted" | "resolved" | "false_positive";
+      title: string | null;
     };
     ExternalDatasetFindingResolutionCreate: {
       decision: "accepted" | "false_positive";
       rationale: string;
     };
     ExternalDatasetFindingResolutionRead: {
+      decided_at: string;
+      decided_by: string;
       decision: "accepted" | "false_positive";
       rationale: string;
-      decided_by: string;
-      decided_at: string;
     };
     ExternalDatasetPolicyBlockerRead: {
-      reason: "policy.version_not_reviewable" | "policy.profile_missing" | "policy.provenance_missing" | "policy.retention_expired" | "policy.finding_unresolved" | "policy.finding_not_acceptable" | "policy.personal_data_undeclared";
       finding_id: string | null;
+      reason: "policy.version_not_reviewable" | "policy.profile_missing" | "policy.provenance_missing" | "policy.retention_expired" | "policy.finding_unresolved" | "policy.finding_not_acceptable" | "policy.personal_data_undeclared";
     };
     ExternalDatasetPolicyRead: {
       approvable: boolean;
       blockers: (components["schemas"]["ExternalDatasetPolicyBlockerRead"])[];
     };
     ExternalDatasetProvenanceCreate: {
+      contains_personal_data: boolean;
+      lawful_basis: "consent" | "contract" | "legal_obligation" | "vital_interests" | "public_task" | "legitimate_interests" | "no_personal_data";
+      license_or_terms: string;
+      permitted_purposes: ("cyber_risk_modelling" | "model_training" | "model_validation" | "reporting" | "research")[];
+      retention_until?: string | null;
       source_owner: string;
       source_uri?: string | null;
-      lawful_basis: "consent" | "contract" | "legal_obligation" | "vital_interests" | "public_task" | "legitimate_interests" | "no_personal_data";
-      permitted_purposes: ("cyber_risk_modelling" | "model_training" | "model_validation" | "reporting" | "research")[];
-      license_or_terms: string;
-      contains_personal_data: boolean;
-      retention_until?: string | null;
     };
     ExternalDatasetProvenanceRead: {
+      contains_personal_data: boolean;
+      lawful_basis: "consent" | "contract" | "legal_obligation" | "vital_interests" | "public_task" | "legitimate_interests" | "no_personal_data";
+      license_or_terms: string;
+      permitted_purposes: (string)[];
+      recorded_at: string;
+      recorded_by: string;
+      retention_until: string | null;
       source_owner: string;
       source_uri: string | null;
-      lawful_basis: "consent" | "contract" | "legal_obligation" | "vital_interests" | "public_task" | "legitimate_interests" | "no_personal_data";
-      permitted_purposes: (string)[];
-      license_or_terms: string;
-      contains_personal_data: boolean;
-      retention_until: string | null;
-      recorded_by: string;
-      recorded_at: string;
+    };
+    ExternalDatasetReviewDecisionCreate: {
+      decision: "approved" | "rejected";
+      rationale: string;
+    };
+    ExternalDatasetReviewDecisionRead: {
+      decided_at: string;
+      decided_by: string;
+      decision: "approved" | "rejected";
+      id: string;
+      profile_checksum: string;
+    };
+    ExternalDatasetReviewHistoryRead: {
+      decisions: (components["schemas"]["ExternalDatasetReviewDecisionRead"])[];
+      submission: components["schemas"]["ExternalDatasetReviewSubmissionRead"] | null;
+    };
+    ExternalDatasetReviewSubmissionRead: {
+      dataset_version_id: string;
+      decided_at: string | null;
+      id: string;
+      profile_checksum: string;
+      status: "pending" | "approved" | "rejected" | "superseded";
+      submitted_at: string;
+      submitted_by: string;
     };
     ExternalDatasetValidationJobCreate: {
       dataset_name: string;
       target_column?: string | null;
     };
     ExternalDatasetValidationJobDetail: {
-      id: string;
       asset_id: string;
+      completed_at: string | null;
+      created_at: string;
       dataset_name: string;
-      target_column: string | null;
-      status: "queued" | "running" | "completed" | "error";
-      profiler_version: string;
+      dataset_version_id: string | null;
+      failure_code: string | null;
+      id: string;
       max_rows: number;
       outcome: "profiled" | "review_required" | "failed" | null;
-      failure_code: string | null;
-      dataset_version_id: string | null;
-      training_eligible: false;
-      created_at: string;
-      started_at: string | null;
-      completed_at: string | null;
+      profiler_version: string;
       report: components["schemas"]["ExternalDatasetVersionRead"] | null;
+      started_at: string | null;
+      status: "queued" | "running" | "completed" | "error";
+      target_column: string | null;
+      training_eligible: false;
     };
     ExternalDatasetValidationJobRead: {
-      id: string;
       asset_id: string;
+      completed_at: string | null;
+      created_at: string;
       dataset_name: string;
-      target_column: string | null;
-      status: "queued" | "running" | "completed" | "error";
-      profiler_version: string;
+      dataset_version_id: string | null;
+      failure_code: string | null;
+      id: string;
       max_rows: number;
       outcome: "profiled" | "review_required" | "failed" | null;
-      failure_code: string | null;
-      dataset_version_id: string | null;
-      training_eligible: false;
-      created_at: string;
+      profiler_version: string;
       started_at: string | null;
-      completed_at: string | null;
+      status: "queued" | "running" | "completed" | "error";
+      target_column: string | null;
+      training_eligible: false;
     };
     ExternalDatasetVersionRead: {
-      id: string;
       asset_id: string;
-      name: string;
-      version_no: number;
-      dataset_mode: "external";
-      status: "profiled" | "review_required" | "failed" | "approved";
-      training_eligible: false;
-      target_column: string | null;
-      row_count: number | null;
       column_count: number | null;
-      missing_cell_count: number | null;
+      columns: (components["schemas"]["ExternalDatasetColumnRead"])[];
+      created_at: string;
+      dataset_mode: "external";
+      detector_ruleset: string | null;
       duplicate_row_count: number | null;
+      failure_code: string | null;
+      findings: (components["schemas"]["ExternalDatasetFindingRead"])[];
+      id: string;
+      missing_cell_count: number | null;
+      name: string;
+      policy: components["schemas"]["ExternalDatasetPolicyRead"];
+      profile_checksum: string | null;
+      profiled_at: string | null;
       profiler_version: string | null;
       report_format: string | null;
-      detector_ruleset: string | null;
-      profile_checksum: string | null;
-      failure_code: string | null;
-      created_at: string;
-      profiled_at: string | null;
-      policy: components["schemas"]["ExternalDatasetPolicyRead"];
-      columns: (components["schemas"]["ExternalDatasetColumnRead"])[];
-      findings: (components["schemas"]["ExternalDatasetFindingRead"])[];
+      row_count: number | null;
+      status: "profiled" | "review_required" | "failed" | "approved" | "rejected";
+      target_column: string | null;
+      training_eligible: boolean;
+      version_no: number;
     };
     HTTPValidationError: {
       detail?: (components["schemas"]["ValidationError"])[];
@@ -362,247 +392,247 @@ export interface components {
       model_url: string;
     };
     ImportPreview: {
-      import_id: string;
-      status: string;
+      committed_model_id: string | null;
+      content_sha256: string;
       format: string;
+      import_id: string;
       original_filename: string;
       size_bytes: number;
-      content_sha256: string;
+      status: string;
       validation_report: {
         [key: string]: unknown;
       } | null;
-      committed_model_id: string | null;
     };
     ImportUploaded: {
-      import_id: string;
-      format: string;
-      status: string;
-      size_bytes: number;
       content_sha256: string;
-      validate_url: string;
+      format: string;
+      import_id: string;
       preview_url: string;
+      size_bytes: number;
+      status: string;
+      validate_url: string;
     };
     ImportValidationAccepted: {
       import_id: string;
+      issue_count: number;
+      preview_url: string;
       status: string;
       validation_status: string;
-      preview_url: string;
-      issue_count: number;
     };
     LiveResponse: {
       status: string;
     };
     LoginRequest: {
-      username: string;
       password: string;
+      username: string;
     };
     ModelCreate: {
-      name: string;
       description?: string | null;
+      name: string;
     };
     ModelUpdate: {
-      name?: string | null;
       description?: string | null;
+      name?: string | null;
     };
     ModelValidationReport: {
-      status: "valid" | "invalid";
-      model_id: string;
       counts: {
         [key: string]: number;
       };
       issues: ({
         [key: string]: unknown;
       })[];
+      model_id: string;
+      status: "valid" | "invalid";
     };
     ModelVersionCreate: {
-      name?: string | null;
       description?: string | null;
+      name?: string | null;
     };
     ParameterSetCreate: {
-      model_id: string;
-      name: string;
-      mode?: "deterministic" | "monte_carlo";
       max_steps?: number;
-      step_duration_minutes?: number | string;
+      mode?: "deterministic" | "monte_carlo";
+      model_id: string;
       monte_carlo_iterations?: number | null;
+      name: string;
       parameters?: {
         [key: string]: unknown;
       };
+      step_duration_minutes?: number | string;
     };
     ParameterSetPage: {
       items: (components["schemas"]["ParameterSetRead"])[];
-      total: number;
       limit: number;
       offset: number;
+      total: number;
     };
     ParameterSetRead: {
+      checksum: string | null;
+      created_at: string;
       id: string;
-      organization_id: string;
-      model_id: string;
-      name: string;
-      version_no: number;
-      mode: string;
       max_steps: number;
-      step_duration_minutes: string;
+      mode: string;
+      model_id: string;
       monte_carlo_iterations: number | null;
+      name: string;
+      organization_id: string;
       parameters: {
         [key: string]: unknown;
       };
-      checksum: string | null;
-      status: string;
-      created_at: string;
       published_at: string | null;
+      status: string;
+      step_duration_minutes: string;
+      version_no: number;
     };
     PredictionCreate: {
       run_id: string;
     };
     PredictionRead: {
+      created_at: string;
+      feature_checksum: string;
       id: string;
       model_id: string;
-      run_id: string;
       predicted_impact_score: number;
-      risk_band: string;
-      validation_status: string;
-      feature_checksum: string;
       prediction_checksum: string;
-      created_at: string;
+      risk_band: string;
+      run_id: string;
+      validation_status: string;
     };
     ProtectiveControlCreate: {
-      name: string;
       control_type: string;
       description?: string | null;
+      name: string;
     };
     ProtectiveControlRead: {
-      id: string;
-      organization_id: string;
-      name: string;
-      control_type: string;
-      version_no: number;
-      status: string;
-      description: string | null;
       checksum: string | null;
+      control_type: string;
       created_at: string;
+      description: string | null;
+      id: string;
+      name: string;
+      organization_id: string;
       published_at: string | null;
+      status: string;
+      version_no: number;
     };
     PublicationDecision: {
       decision_note?: string | null;
     };
     ReadyResponse: {
-      status: string;
       database: string;
+      status: string;
     };
     RiskCreate: {
-      code: string;
-      title: string;
-      description?: string | null;
-      category: "cyber" | "availability" | "confidentiality" | "integrity" | "third_party" | "compliance" | "operational";
-      owner_user_id?: string | null;
-      model_id?: string | null;
-      source_run_id?: string | null;
       asset_ids?: (string)[];
+      category: "cyber" | "availability" | "confidentiality" | "integrity" | "third_party" | "compliance" | "operational";
+      code: string;
+      description?: string | null;
+      model_id?: string | null;
+      owner_user_id?: string | null;
+      source_run_id?: string | null;
+      title: string;
     };
     RiskDashboard: {
-      total: number;
-      by_status: {
-        [key: string]: number;
-      };
       by_band: {
         [key: string]: number;
       };
-      overdue_actions: number;
+      by_status: {
+        [key: string]: number;
+      };
       open_actions: number;
+      overdue_actions: number;
+      total: number;
     };
     RiskPage: {
       items: (components["schemas"]["RiskRead"])[];
-      total: number;
       limit: number;
       offset: number;
+      total: number;
     };
     RiskRead: {
-      id: string;
-      organization_id: string;
-      code: string;
-      title: string;
-      description: string | null;
-      category: string;
-      status: string;
-      owner_user_id: string | null;
-      model_id: string | null;
-      source_run_id: string | null;
-      version_no: number;
-      asset_ids: (string)[];
-      latest_inherent_score: number | null;
-      latest_inherent_band: string | null;
-      latest_residual_score: number | null;
-      latest_residual_band: string | null;
-      assessment_count: number;
       action_count: number;
-      open_action_count: number;
-      created_by: string;
+      assessment_count: number;
+      asset_ids: (string)[];
+      category: string;
+      code: string;
       created_at: string;
+      created_by: string;
+      description: string | null;
+      id: string;
+      latest_inherent_band: string | null;
+      latest_inherent_score: number | null;
+      latest_residual_band: string | null;
+      latest_residual_score: number | null;
+      model_id: string | null;
+      open_action_count: number;
+      organization_id: string;
+      owner_user_id: string | null;
+      source_run_id: string | null;
+      status: string;
+      title: string;
       updated_at: string;
+      version_no: number;
     };
     RiskUpdate: {
-      title?: string | null;
-      description?: string | null;
       category?: "cyber" | "availability" | "confidentiality" | "integrity" | "third_party" | "compliance" | "operational" | null;
-      status?: "identified" | "assessed" | "treatment_planned" | "accepted" | "closed" | null;
+      description?: string | null;
       owner_user_id?: string | null;
+      status?: "identified" | "assessed" | "treatment_planned" | "accepted" | "closed" | null;
+      title?: string | null;
     };
     Role: "Admin" | "Modeler" | "Analyst" | "Viewer";
     RunAccepted: {
+      correlation_id: string;
+      result_url: string;
       run_id: string;
       status: string;
       status_url: string;
-      result_url: string;
-      correlation_id: string;
     };
     RunCreate: {
-      scenario_version_id: string;
-      parameter_set_version_id: string;
       control_set_id?: string | null;
-      master_seed: number;
-      iterations?: number | null;
       include_trace?: boolean;
+      iterations?: number | null;
+      master_seed: number;
+      parameter_set_version_id: string;
+      scenario_version_id: string;
     };
     RunPage: {
       items: (components["schemas"]["RunRead"])[];
-      total: number;
       limit: number;
       offset: number;
+      total: number;
     };
     RunRead: {
-      id: string;
-      model_id: string;
-      scenario_version_id: string;
-      parameter_set_version_id: string;
-      mode: string;
       control_set_id: string | null;
-      status: string;
-      phase: string;
-      progress_percent: number;
+      created_at: string;
       current_step: number | null;
-      iterations_completed: number | null;
-      iteration_count: number | null;
-      simulator_version: string;
-      impact_method_version: string;
-      master_seed: number;
-      validation_status: string;
       error: {
         [key: string]: unknown;
       } | null;
-      created_at: string;
-      updated_at: string;
-      started_at: string | null;
       finished_at: string | null;
+      id: string;
+      impact_method_version: string;
+      iteration_count: number | null;
+      iterations_completed: number | null;
+      master_seed: number;
+      mode: string;
+      model_id: string;
+      parameter_set_version_id: string;
+      phase: string;
+      progress_percent: number;
+      scenario_version_id: string;
+      simulator_version: string;
+      started_at: string | null;
+      status: string;
+      updated_at: string;
+      validation_status: string;
     };
     ScenarioCreate: {
-      name: string;
+      common_cause_events?: (components["schemas"]["CommonCauseCreate"])[];
       description?: string | null;
       model_id: string;
-      seeds?: (components["schemas"]["ScenarioSeedCreate"])[];
+      name: string;
       recoveries?: (components["schemas"]["ScenarioRecoveryCreate"])[];
-      common_cause_events?: (components["schemas"]["CommonCauseCreate"])[];
+      seeds?: (components["schemas"]["ScenarioSeedCreate"])[];
     };
     ScenarioRecoveryCreate: {
       component_id: string;
@@ -611,96 +641,96 @@ export interface components {
     };
     ScenarioSeedCreate: {
       component_id: string;
+      initial_failure_probability?: number | string | null;
       initial_state: "degraded" | "failed";
       start_step?: number;
-      initial_failure_probability?: number | string | null;
     };
     ScenarioVersionPage: {
       items: (components["schemas"]["ScenarioVersionRead"])[];
-      total: number;
       limit: number;
       offset: number;
+      total: number;
     };
     ScenarioVersionRead: {
-      scenario_id: string;
-      version_id: string;
-      organization_id: string;
-      model_id: string;
-      name: string;
-      description: string | null;
-      version_no: number;
-      status: string;
-      validation_status: string;
       checksum: string | null;
       created_at: string;
+      description: string | null;
+      model_id: string;
+      name: string;
+      organization_id: string;
       published_at: string | null;
+      scenario_id: string;
+      status: string;
+      validation_status: string;
+      version_id: string;
+      version_no: number;
     };
     TrainCreate: {
+      alpha?: number;
       dataset_id: string;
       name: string;
-      alpha?: number;
     };
     UserSummary: {
       id: string;
-      username: string;
       roles: (components["schemas"]["Role"])[];
+      username: string;
     };
     ValidationError: {
-      loc: (string | number)[];
-      msg: string;
-      type: string;
-      input?: {
-        [key: string]: unknown;
-      };
       ctx?: {
         [key: string]: unknown;
       };
+      input?: {
+        [key: string]: unknown;
+      };
+      loc: (string | number)[];
+      msg: string;
+      type: string;
     };
     VersionResponse: {
-      name: string;
-      version: string;
+      checked_at: string;
       document_status: string;
       environment: string;
-      checked_at: string;
+      name: string;
+      version: string;
     };
     aegis_nexus__routers__infrastructure__ModelPage: {
       items: (components["schemas"]["aegis_nexus__routers__infrastructure__ModelRead"])[];
-      total: number;
       limit: number;
       offset: number;
+      total: number;
     };
     aegis_nexus__routers__infrastructure__ModelRead: {
-      id: string;
-      organization_id: string;
-      version_no: number;
-      status: "draft" | "validating" | "published" | "archived";
-      name: string;
-      description: string | null;
-      checksum: string | null;
-      created_by: string;
-      created_at: string;
-      updated_at: string;
-      published_at: string | null;
       archived_at: string | null;
+      checksum: string | null;
+      created_at: string;
+      created_by: string;
+      description: string | null;
+      id: string;
+      name: string;
+      organization_id: string;
+      published_at: string | null;
+      status: "draft" | "validating" | "published" | "archived";
+      updated_at: string;
+      version_no: number;
     };
     aegis_nexus__routers__ml__ModelPage: {
       items: (components["schemas"]["aegis_nexus__routers__ml__ModelRead"])[];
       total: number;
     };
     aegis_nexus__routers__ml__ModelRead: {
-      id: string;
-      dataset_id: string;
-      name: string;
-      version_no: number;
-      status: "draft" | "published" | "archived";
       algorithm: string;
+      checksum: string;
+      created_at: string;
+      dataset_id: string;
       feature_schema_version: string;
+      id: string;
       metrics: {
         [key: string]: unknown;
       };
-      checksum: string;
-      created_at: string;
+      name: string;
       published_at?: string | null;
+      status: "draft" | "published" | "archived";
+      version_no: number;
     };
   };
 }

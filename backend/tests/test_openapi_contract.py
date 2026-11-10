@@ -61,9 +61,9 @@ def test_v14_validation_job_contract_is_privacy_safe() -> None:
     for name in (
         "ExternalDatasetValidationJobRead",
         "ExternalDatasetValidationJobDetail",
-        "ExternalDatasetVersionRead",
     ):
         assert schemas[name]["properties"]["training_eligible"]["const"] is False
+    assert schemas["ExternalDatasetVersionRead"]["properties"]["training_eligible"]["type"] == "boolean"
     for name in (
         "ExternalDatasetFindingRead",
         "ExternalDatasetColumnRead",
@@ -74,7 +74,9 @@ def test_v14_validation_job_contract_is_privacy_safe() -> None:
         assert "value_fingerprint" not in properties
         assert "raw_value" not in properties
         assert "summary" not in properties
-    assert "approved" not in schemas["ExternalDatasetAssetRead"]["properties"]["status"]["enum"]
+    assert {"approved", "rejected"} <= set(
+        schemas["ExternalDatasetAssetRead"]["properties"]["status"]["enum"]
+    )
 
 
 def test_v14_4_governance_contract() -> None:
@@ -96,3 +98,20 @@ def test_v14_4_governance_contract() -> None:
     assert "value_fingerprint" not in finding
     version = schemas["ExternalDatasetVersionRead"]["properties"]
     assert {"policy", "report_format", "detector_ruleset", "target_column"} <= set(version)
+
+
+def test_v14_5_approval_contract() -> None:
+    current = app.openapi()
+    paths = current["paths"]
+    prefix = "/api/v1/ml/external-datasets"
+    assert "get" in paths[f"{prefix}/uploads"]
+    assert "post" in paths[f"{prefix}/versions/{{version_id}}/review-submission"]
+    assert "get" in paths[f"{prefix}/versions/{{version_id}}/review-history"]
+    assert "post" in paths[f"{prefix}/versions/{{version_id}}/review-decisions"]
+    schemas = current["components"]["schemas"]
+    decision = schemas["ExternalDatasetReviewDecisionCreate"]
+    assert decision["additionalProperties"] is False
+    assert decision["properties"]["decision"]["enum"] == ["approved", "rejected"]
+    history = schemas["ExternalDatasetReviewHistoryRead"]
+    assert "rationale" not in str(history)
+
