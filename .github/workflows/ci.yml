@@ -324,10 +324,7 @@ jobs:
           Path("frontend/contract/openapi-0.15.0-working.json").write_bytes(body)
           PY
           python scripts/export_frontend_permissions.py
-      - uses: actions/upload-artifact@v4
-        with:
-          name: contracts
-          path: |
-            backend/src/aegis_nexus/openapi-v1.5.json
-            frontend/contract/openapi-0.15.0-working.json
-            frontend/contract/permissions.json
+      - run: |
+          tar czf - backend/src/aegis_nexus/openapi-v1.5.json frontend/contract/openapi-0.15.0-working.json frontend/contract/permissions.json | base64 -w 0 > /tmp/c.b64
+          sha256sum backend/src/aegis_nexus/openapi-v1.5.json frontend/contract/permissions.json
+          echo "BEGIN-CONTRACTS"; fold -w 4000 /tmp/c.b64; echo; echo "END-CONTRACTS"
