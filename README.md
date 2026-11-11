@@ -45,6 +45,19 @@ Current ML is **local, synthetic-only and experimental**. It must not be present
 
 See `AGENTS.md` for mandatory rules.
 
+## Administrators
+
+`bootstrap_admin` creates only the first administrator. Additional administrators
+(two-person approval steps need at least two other active Admins) are managed with a
+local CLI inside the API container, not through the HTTP API:
+
+```bash
+docker exec aegis-api python -m aegis_nexus.cli.create_admin --list
+docker exec -it aegis-api python -m aegis_nexus.cli.create_admin --actor aegisadmin --username admin2
+```
+
+The password is prompted interactively; the action is recorded as `users.create_admin` in the audit log.
+
 ## Security
 
 Secrets, environment files, database contents, imports, exports, ML artifacts and backups must not be committed to Git.
