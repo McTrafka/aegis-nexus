@@ -1,5 +1,12 @@
 # Changelog
 
+## Контракт 0.15.0-working — V14.6a (без изменений UI)
+
+Обновлены только контракт и сгенерированные типы: `contract/openapi-0.15.0-working.json`,
+`src/api/schema.d.ts`, `src/api/contractVersion.ts`, `contract/permissions.json` (новые пути
+`/api/v1/ml/external-training/*` и права `ml_external_training:read`, `ml_external_mapping:*`).
+Экраны для eligibility и mapping в этом этапе не реализуются.
+
 ## 0.4.0-working — 2026-11-10 — релиз V14
 
 Контракт `0.14.0-working` (меняется только `info.version`; пути и схемы как в 0.13.0-working после V14.5).

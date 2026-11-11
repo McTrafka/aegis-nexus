@@ -26,6 +26,10 @@
       "ml_external_dataset:read",
       "ml_external_dataset:upload",
       "ml_external_dataset:validate",
+      "ml_external_mapping:approve",
+      "ml_external_mapping:edit",
+      "ml_external_mapping:revoke",
+      "ml_external_training:read",
       "ml_model:publish",
       "ml_model:train",
       "model:publish",
@@ -74,6 +78,8 @@
       "ml_external_dataset:read",
       "ml_external_dataset:upload",
       "ml_external_dataset:validate",
+      "ml_external_mapping:edit",
+      "ml_external_training:read",
       "ml_model:train",
       "published_model:read",
       "result:export",
@@ -94,6 +100,7 @@
       "infrastructure_published:read",
       "ml:read",
       "ml_external_dataset:read",
+      "ml_external_training:read",
       "published_model:read",
       "result:export",
       "result:read",
@@ -154,6 +161,15 @@
     ],
     "GET /api/v1/ml/external-datasets/versions/{version_id}/review-history": [
       "ml_external_dataset:read"
+    ],
+    "GET /api/v1/ml/external-training/dataset-versions/{version_id}/mappings": [
+      "ml_external_training:read"
+    ],
+    "GET /api/v1/ml/external-training/dataset-versions/{version_id}/training-eligibility": [
+      "ml_external_training:read"
+    ],
+    "GET /api/v1/ml/external-training/mappings/{mapping_id}": [
+      "ml_external_training:read"
     ],
     "GET /api/v1/ml/models": [
       "ml:read"
@@ -258,6 +274,15 @@
     "POST /api/v1/ml/external-datasets/versions/{version_id}/review-submission": [
       "ml_external_dataset:validate"
     ],
+    "POST /api/v1/ml/external-training/dataset-versions/{version_id}/mappings": [
+      "ml_external_mapping:edit"
+    ],
+    "POST /api/v1/ml/external-training/mappings/{mapping_id}/decisions": [
+      "ml_external_mapping:approve"
+    ],
+    "POST /api/v1/ml/external-training/mappings/{mapping_id}/submission": [
+      "ml_external_mapping:edit"
+    ],
     "POST /api/v1/ml/models/train": [
       "ml_model:train"
     ],
@@ -332,6 +357,9 @@
     ],
     "POST /api/v1/simulation-runs/{run_id}/publication/approve": [
       "result_publication:manage"
+    ],
+    "PUT /api/v1/ml/external-training/mappings/{mapping_id}": [
+      "ml_external_mapping:edit"
     ]
   }
 }

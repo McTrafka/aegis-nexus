@@ -766,3 +766,26 @@ def test_secret_columns_are_ignore_only_in_database_policy(env, clients) -> None
     violations = {row[0] for row in sql(env, "SELECT code FROM ml_feature_mapping_violations(%s, %s, 'incident')",
                                         (UUID(report["id"]), document))}
     assert {"mapping.sensitive_column_role", "mapping.column_missing", "mapping.target_count"} <= violations
+
+
+def test_revoke_cli_requires_revoke_permission(env, clients, monkeypatch) -> None:
+    import io
+
+    from aegis_nexus.cli.revoke_feature_mapping import main
+
+    report, _ = approved_version(clients, "revoke-cli")
+    mapping = submitted_mapping(clients, report["id"])
+    assert vote(clients["admin"], mapping).status_code == 201
+    assert vote(clients["admin2"], mapping).json()["status"] == "approved"
+    arguments = ["--mapping-id", mapping["id"], "--actor"]
+    monkeypatch.setattr("sys.stdin", io.StringIO("Revoked by the governance board"))
+    assert main([*arguments, "analyst"]) == 1
+    monkeypatch.setattr("sys.stdin", io.StringIO("short"))
+    assert main([*arguments, "admin3"]) == 2
+    monkeypatch.setattr("sys.stdin", io.StringIO("Revoked by the governance board"))
+    assert main([*arguments, "admin3"]) == 0
+    assert clients["viewer"].get(f"{TRAINING}/mappings/{mapping['id']}").json()["status"] == "revoked"
+    assert eligibility(clients["viewer"], report["id"])["approved_mapping"] is None
+    audit = sql(env, "SELECT details::text FROM audit_event WHERE action = 'ml.external_mapping.revoke' "
+                     "AND object_id = %s", (UUID(mapping["id"]),))
+    assert len(audit) == 1 and "governance board" not in audit[0][0]
