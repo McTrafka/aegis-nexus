@@ -16,11 +16,11 @@ def test_frozen_v1_paths_remain_available_in_extended_runtime() -> None:
                 assert method in current["paths"][path]
 
 
-def test_v14_runtime_snapshot_matches_application() -> None:
-    snapshot = Path(aegis_nexus.__file__).with_name("openapi-v1.4.json")
+def test_v14_6a_runtime_snapshot_matches_application() -> None:
+    snapshot = Path(aegis_nexus.__file__).with_name("openapi-v1.5.json")
     expected = json.loads(snapshot.read_text(encoding="utf-8"))
     assert expected == app.openapi()
-    assert expected["info"]["version"] == "0.14.0-working"
+    assert expected["info"]["version"] == "0.15.0-working"
     assert "/api/v1/risks" in expected["paths"]
     assert "/api/v1/risk-dashboard" in expected["paths"]
 
@@ -115,3 +115,53 @@ def test_v14_5_approval_contract() -> None:
     history = schemas["ExternalDatasetReviewHistoryRead"]
     assert "rationale" not in str(history)
 
+
+
+V14_6A_OPERATIONS = {
+    ("get", "/api/v1/ml/external-training/dataset-versions/{version_id}/training-eligibility"):
+        "get_external_training_eligibility_api_v1_ml_external_training_dataset_versions__version_id__training_eligibility_get",
+    ("post", "/api/v1/ml/external-training/dataset-versions/{version_id}/mappings"):
+        "create_feature_mapping_api_v1_ml_external_training_dataset_versions__version_id__mappings_post",
+    ("get", "/api/v1/ml/external-training/dataset-versions/{version_id}/mappings"):
+        "list_feature_mappings_api_v1_ml_external_training_dataset_versions__version_id__mappings_get",
+    ("get", "/api/v1/ml/external-training/mappings/{mapping_id}"):
+        "get_feature_mapping_api_v1_ml_external_training_mappings__mapping_id__get",
+    ("put", "/api/v1/ml/external-training/mappings/{mapping_id}"):
+        "update_feature_mapping_api_v1_ml_external_training_mappings__mapping_id__put",
+    ("post", "/api/v1/ml/external-training/mappings/{mapping_id}/submission"):
+        "submit_feature_mapping_api_v1_ml_external_training_mappings__mapping_id__submission_post",
+    ("post", "/api/v1/ml/external-training/mappings/{mapping_id}/decisions"):
+        "decide_feature_mapping_api_v1_ml_external_training_mappings__mapping_id__decisions_post",
+}
+
+
+def test_v14_6a_external_training_contract_is_exact_and_additive() -> None:
+    current = app.openapi()
+    paths = current["paths"]
+    found = {
+        (method, path): operation["operationId"]
+        for path, operations in paths.items()
+        if path.startswith("/api/v1/ml/external-training")
+        for method, operation in operations.items()
+        if method in {"get", "post", "put", "patch", "delete"}
+    }
+    assert found == V14_6A_OPERATIONS
+    # No training-job, model, inference or publication route on external data.
+    for path in paths:
+        if path.startswith("/api/v1/ml/external"):
+            for word in ("training-job", "/models", "predict", "inference", "publication", "publish"):
+                assert word not in path
+    put = paths["/api/v1/ml/external-training/mappings/{mapping_id}"]["put"]
+    assert {"412", "428"} <= set(put["responses"])
+    assert any(p["name"] == "If-Match" and p["in"] == "header" for p in put["parameters"])
+    schemas = current["components"]["schemas"]
+    for name in (
+        "FeatureMappingCreate", "FeatureMappingUpdate", "FeatureMappingDecisionCreate", "FeatureMappingColumn",
+        "FeatureMappingSplit", "FeatureMappingTarget", "NumericTransform", "CategoricalTransform",
+        "BooleanTransform", "SplitFractions", "SplitMinimums",
+    ):
+        assert schemas[name]["additionalProperties"] is False, name
+    decision = schemas["FeatureMappingDecisionCreate"]["properties"]
+    assert decision["decision"]["enum"] == ["approve", "reject"]
+    assert schemas["ExternalTrainingEligibilityRead"]["properties"]["training_enabled"]["const"] is False
+    assert "rationale" not in schemas["FeatureMappingDecisionRead"]["properties"]

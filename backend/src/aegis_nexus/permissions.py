@@ -46,6 +46,10 @@ class Permission(StrEnum):
     ML_EXTERNAL_DATASET_VALIDATE = "ml_external_dataset:validate"
     ML_EXTERNAL_DATASET_APPROVE = "ml_external_dataset:approve"
     ML_EXTERNAL_DATASET_READ = "ml_external_dataset:read"
+    ML_EXTERNAL_TRAINING_READ = "ml_external_training:read"
+    ML_EXTERNAL_MAPPING_EDIT = "ml_external_mapping:edit"
+    ML_EXTERNAL_MAPPING_APPROVE = "ml_external_mapping:approve"
+    ML_EXTERNAL_MAPPING_REVOKE = "ml_external_mapping:revoke"
     RISK_READ = "risk:read"
     RISK_MANAGE = "risk:manage"
     RISK_ASSESS = "risk:assess"
@@ -98,6 +102,8 @@ _ANALYST_PERMISSIONS = frozenset(
         Permission.ML_EXTERNAL_DATASET_UPLOAD,
         Permission.ML_EXTERNAL_DATASET_VALIDATE,
         Permission.ML_EXTERNAL_DATASET_READ,
+        Permission.ML_EXTERNAL_TRAINING_READ,
+        Permission.ML_EXTERNAL_MAPPING_EDIT,
         Permission.RISK_READ,
         Permission.RISK_MANAGE,
         Permission.RISK_ASSESS,
@@ -117,6 +123,7 @@ _VIEWER_PERMISSIONS = frozenset(
         Permission.RESULT_EXPORT,
         Permission.ML_READ,
         Permission.ML_EXTERNAL_DATASET_READ,
+        Permission.ML_EXTERNAL_TRAINING_READ,
         Permission.RISK_READ,
     }
 )

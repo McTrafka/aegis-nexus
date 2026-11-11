@@ -4,13 +4,13 @@ On-premises platform for modelling cascading cyber risk, paired baseline/treated
 
 ## Current release
 
-- Backend/API: `0.14.0-working`
-- Frontend: `0.4.0-working`
-- Runtime OpenAPI: `backend/src/aegis_nexus/openapi-v1.4.json` (frontend copy `frontend/contract/openapi-0.14.0-working.json`)
-- Installer: `install_v14.sh` (Git-based), smoke: `scripts/run_v14_external_dataset_smoke.sh` — see `README_RELEASE_V14.md`
+- Backend/API: `0.15.0-working` (V14.6a in development; the deployed release is V14 `0.14.0-working`)
+- Frontend: `0.4.0-working` (contract `0.15.0-working`)
+- Runtime OpenAPI: `backend/src/aegis_nexus/openapi-v1.5.json` (frontend copy `frontend/contract/openapi-0.15.0-working.json`); V14 release snapshot `openapi-v1.4.json`, frozen v1.0 `openapi-v1.0.json`
+- Installer: `install_v14.sh` (Git-based, V14 `0.14.0-working` only), smoke: `scripts/run_v14_external_dataset_smoke.sh` — see `README_RELEASE_V14.md`. A V14.6a release installer is not part of this stage.
 - Release status: **IN REVIEW / not production-certified**
 
-Implemented areas include infrastructure models, deterministic and Monte Carlo simulation, executable controls, paired comparison, exports, a typed web interface, local synthetic-only ML, the V13 risk register with 5×5 assessments and response actions, and V14 governed external datasets (quarantine, validation and profiling, privacy/quality findings, provenance and two-person approval). External datasets are not used for training by the synthetic-only ML engine.
+Implemented areas include infrastructure models, deterministic and Monte Carlo simulation, executable controls, paired comparison, exports, a typed web interface, local synthetic-only ML, the V13 risk register with 5×5 assessments and response actions, and V14 governed external datasets (quarantine, validation and profiling, privacy/quality findings, provenance and two-person approval). V14.6a adds external training eligibility and two-person-approved feature mappings (`/api/v1/ml/external-training`, see `V14_6A_IMPLEMENTATION_NOTES.md`). External datasets are not used for training: external training, inference and publication are disabled and the synthetic-only ML engine is unchanged.
 
 The platform does not perform real cyberattacks and does not modify customer infrastructure.
 
@@ -26,8 +26,10 @@ Migration files are forward-only after deployment. Never rename or rewrite an ap
 - `0005_external_ml_dataset_foundation.sql`: governed external-dataset assets, profiling, findings, provenance, approvals and training runs.
 - `0006_external_dataset_validation_jobs.sql`: validation jobs, asset state-transition guard, approval and training guards, finding location restriction.
 - `0007_dataset_privacy_quality_provenance.sql`: finding resolutions, provenance validation, approval blocking policy (`ml_dataset_version_blockers`), two-person approval guard.
+- `0008_external_dataset_approval.sql`: governed review submissions and four-eyes dataset approval.
+- `0009_external_training_mapping.sql`: training blocker policy (`ml_external_training_blockers`), versioned feature mappings with two-person approval, administrative revocation, `ml_training_run` closed for the application.
 
-New migrations must use the next unused numeric prefix; the next feature migration is `0008`.
+New migrations must use the next unused numeric prefix; the next feature migration is `0010`.
 
 ## ML boundary
 

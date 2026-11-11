@@ -32,6 +32,7 @@ MIGRATIONS = [
     "0006_external_dataset_validation_jobs.sql",
     "0007_dataset_privacy_quality_provenance.sql",
     "0008_external_dataset_approval.sql",
+    "0009_external_training_mapping.sql",
 ]
 PASSWORD = "it-" + secrets.token_hex(12)
 APP_PASSWORD = "app-" + secrets.token_hex(8)
@@ -564,7 +565,8 @@ def test_reviewed_dataset_becomes_approvable_and_then_immutable(env, analyst, ad
     assert _vote(admin, report["id"]).status_code == 201
     assert _vote(admin2, report["id"]).status_code == 201
     approved = analyst.get(f"{BASE}/versions/{report['id']}").json()
-    assert approved["status"] == "approved" and approved["training_eligible"] is True
+    # V14.6a (B1): provenance without the model_training purpose is not eligible.
+    assert approved["status"] == "approved" and approved["training_eligible"] is False
     info = next(f for f in approved["findings"] if f["status"] == "open")
     frozen = admin.post(
         f"{BASE}/versions/{report['id']}/findings/{info['id']}/resolution",
@@ -678,18 +680,22 @@ def test_v14_5_two_person_happy_path_and_training_guard(env, analyst, admin, adm
     assert second.status_code == 201
     assert second.json()["submission"]["status"] == "approved"
     approved = analyst.get(f"{BASE}/versions/{report['id']}").json()
-    assert approved["status"] == "approved" and approved["training_eligible"] is True
-
-    run_id = uuid4()
-    sql(env, """
-        INSERT INTO ml_training_run(
-            id, organization_id, external_dataset_version_id, algorithm,
-            feature_schema_version, random_seed, split_strategy, hyperparameters, created_by
-        ) VALUES (%s,%s,%s,'ridge','external-v1',42,'holdout','{}',%s)
-    """, (run_id, env["org_a"], UUID(report["id"]), env["users"]["analyst"]))
-    assert sql(env, "SELECT count(*) FROM ml_training_run WHERE id=%s", (run_id,))[0][0] == 1
+    # V14.6a (B1): purposes are cyber_risk_modelling + model_validation only.
+    assert approved["status"] == "approved" and approved["training_eligible"] is False
 
     import psycopg
+
+    # V14.6a (B6): external training stays disabled even for privileged sessions.
+    run_id = uuid4()
+    with pytest.raises(psycopg.errors.CheckViolation):
+        sql(env, """
+            INSERT INTO ml_training_run(
+                id, organization_id, external_dataset_version_id, algorithm,
+                feature_schema_version, random_seed, split_strategy, hyperparameters, created_by
+            ) VALUES (%s,%s,%s,'ridge','external-v1',42,'holdout','{}',%s)
+        """, (run_id, env["org_a"], UUID(report["id"]), env["users"]["analyst"]))
+    assert sql(env, "SELECT count(*) FROM ml_training_run WHERE id=%s", (run_id,))[0][0] == 0
+
     with pytest.raises(psycopg.errors.CheckViolation):
         sql(env, "UPDATE ml_external_dataset_version SET name='mutated' WHERE id=%s", (UUID(report["id"]),))
 

@@ -14,7 +14,7 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "AEGIS NEXUS API"
-    app_version: str = "0.14.0-working"
+    app_version: str = "0.15.0-working"
     document_status: str = "IN REVIEW"
     environment: str = "demo"
 

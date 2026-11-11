@@ -316,6 +316,41 @@
         "title": "ApiContractResponse",
         "type": "object"
       },
+      "ApprovedMappingSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "mapping_checksum": {
+            "title": "Mapping Checksum",
+            "type": "string"
+          },
+          "policy_snapshot_checksum": {
+            "title": "Policy Snapshot Checksum",
+            "type": "string"
+          },
+          "snapshot_valid": {
+            "title": "Snapshot Valid",
+            "type": "boolean"
+          },
+          "version_no": {
+            "title": "Version No",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version_no",
+          "mapping_checksum",
+          "policy_snapshot_checksum",
+          "snapshot_valid"
+        ],
+        "title": "ApprovedMappingSummary",
+        "type": "object"
+      },
       "AssessmentCreate": {
         "additionalProperties": false,
         "properties": {
@@ -553,6 +588,69 @@
           "files"
         ],
         "title": "Body_upload_import_api_v1_imports_post",
+        "type": "object"
+      },
+      "BooleanTransform": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "boolean",
+            "title": "Kind",
+            "type": "string"
+          },
+          "missing": {
+            "enum": [
+              "false",
+              "true",
+              "category"
+            ],
+            "title": "Missing",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "missing"
+        ],
+        "title": "BooleanTransform",
+        "type": "object"
+      },
+      "CategoricalTransform": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "categorical",
+            "title": "Kind",
+            "type": "string"
+          },
+          "max_categories": {
+            "maximum": 100.0,
+            "minimum": 2.0,
+            "title": "Max Categories",
+            "type": "integer"
+          },
+          "min_frequency": {
+            "maximum": 100000.0,
+            "minimum": 1.0,
+            "title": "Min Frequency",
+            "type": "integer"
+          },
+          "missing": {
+            "enum": [
+              "category",
+              "mode"
+            ],
+            "title": "Missing",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "missing",
+          "max_categories",
+          "min_frequency"
+        ],
+        "title": "CategoricalTransform",
         "type": "object"
       },
       "CommonCauseCreate": {
@@ -2809,6 +2907,773 @@
         "title": "ExternalDatasetVersionRead",
         "type": "object"
       },
+      "ExternalTrainingEligibilityRead": {
+        "additionalProperties": false,
+        "properties": {
+          "approved_mapping": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApprovedMappingSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "blockers": {
+            "items": {
+              "$ref": "#/components/schemas/TrainingBlockerRead"
+            },
+            "title": "Blockers",
+            "type": "array"
+          },
+          "dataset_version_id": {
+            "format": "uuid",
+            "title": "Dataset Version Id",
+            "type": "string"
+          },
+          "eligible": {
+            "title": "Eligible",
+            "type": "boolean"
+          },
+          "evaluated_at": {
+            "format": "date-time",
+            "title": "Evaluated At",
+            "type": "string"
+          },
+          "rule_version": {
+            "title": "Rule Version",
+            "type": "string"
+          },
+          "training_enabled": {
+            "const": false,
+            "description": "External training is disabled in V14.6a",
+            "title": "Training Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "dataset_version_id",
+          "evaluated_at",
+          "rule_version",
+          "eligible",
+          "blockers",
+          "approved_mapping",
+          "training_enabled"
+        ],
+        "title": "ExternalTrainingEligibilityRead",
+        "type": "object"
+      },
+      "FeatureMappingColumn": {
+        "additionalProperties": false,
+        "properties": {
+          "column": {
+            "description": "Normalized column name from the profile",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Column",
+            "type": "string"
+          },
+          "feature_type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "numeric",
+                  "categorical",
+                  "boolean",
+                  "datetime"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feature Type"
+          },
+          "role": {
+            "enum": [
+              "feature",
+              "target",
+              "identifier",
+              "group",
+              "time",
+              "ignore"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "transform": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "boolean": "#/components/schemas/BooleanTransform",
+                    "categorical": "#/components/schemas/CategoricalTransform",
+                    "numeric": "#/components/schemas/NumericTransform"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/NumericTransform"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CategoricalTransform"
+                  },
+                  {
+                    "$ref": "#/components/schemas/BooleanTransform"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transform"
+          }
+        },
+        "required": [
+          "column",
+          "role"
+        ],
+        "title": "FeatureMappingColumn",
+        "type": "object"
+      },
+      "FeatureMappingCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "based_on_mapping_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Based On Mapping Id"
+          },
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/FeatureMappingColumn"
+            },
+            "maxItems": 512,
+            "minItems": 1,
+            "title": "Columns",
+            "type": "array"
+          },
+          "feature_schema_version": {
+            "pattern": "^[a-z0-9][a-z0-9.-]{0,63}$",
+            "title": "Feature Schema Version",
+            "type": "string"
+          },
+          "split": {
+            "$ref": "#/components/schemas/FeatureMappingSplit"
+          },
+          "target": {
+            "$ref": "#/components/schemas/FeatureMappingTarget"
+          }
+        },
+        "required": [
+          "feature_schema_version",
+          "target",
+          "split",
+          "columns"
+        ],
+        "title": "FeatureMappingCreate",
+        "type": "object"
+      },
+      "FeatureMappingDecisionCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "decision": {
+            "enum": [
+              "approve",
+              "reject"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "mapping_checksum": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Mapping Checksum",
+            "type": "string"
+          },
+          "policy_snapshot_checksum": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Policy Snapshot Checksum",
+            "type": "string"
+          },
+          "rationale": {
+            "maxLength": 2000,
+            "minLength": 10,
+            "title": "Rationale",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision",
+          "rationale",
+          "mapping_checksum",
+          "policy_snapshot_checksum"
+        ],
+        "title": "FeatureMappingDecisionCreate",
+        "type": "object"
+      },
+      "FeatureMappingDecisionRead": {
+        "additionalProperties": false,
+        "properties": {
+          "decided_at": {
+            "format": "date-time",
+            "title": "Decided At",
+            "type": "string"
+          },
+          "decision": {
+            "enum": [
+              "approve",
+              "reject"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "voter_id": {
+            "format": "uuid",
+            "title": "Voter Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "voter_id",
+          "decision",
+          "decided_at"
+        ],
+        "title": "FeatureMappingDecisionRead",
+        "type": "object"
+      },
+      "FeatureMappingPage": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FeatureMappingSummary"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "FeatureMappingPage",
+        "type": "object"
+      },
+      "FeatureMappingRead": {
+        "additionalProperties": false,
+        "properties": {
+          "approvals_count": {
+            "title": "Approvals Count",
+            "type": "integer"
+          },
+          "approvals_required": {
+            "title": "Approvals Required",
+            "type": "integer"
+          },
+          "based_on_mapping_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Based On Mapping Id"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "format": "uuid",
+            "title": "Created By",
+            "type": "string"
+          },
+          "dataset_version_id": {
+            "format": "uuid",
+            "title": "Dataset Version Id",
+            "type": "string"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "decisions": {
+            "items": {
+              "$ref": "#/components/schemas/FeatureMappingDecisionRead"
+            },
+            "title": "Decisions",
+            "type": "array"
+          },
+          "feature_schema_version": {
+            "title": "Feature Schema Version",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "mapping_checksum": {
+            "title": "Mapping Checksum",
+            "type": "string"
+          },
+          "mapping_document": {
+            "additionalProperties": true,
+            "title": "Mapping Document",
+            "type": "object"
+          },
+          "policy_snapshot": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Policy Snapshot"
+          },
+          "policy_snapshot_checksum": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Policy Snapshot Checksum"
+          },
+          "positive_label": {
+            "enum": [
+              "1",
+              "true"
+            ],
+            "title": "Positive Label",
+            "type": "string"
+          },
+          "profile_checksum": {
+            "title": "Profile Checksum",
+            "type": "string"
+          },
+          "provenance_checksum": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provenance Checksum"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          },
+          "revoked_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked By"
+          },
+          "row_version": {
+            "title": "Row Version",
+            "type": "integer"
+          },
+          "split_strategy": {
+            "enum": [
+              "group_time",
+              "group",
+              "time",
+              "random_stratified"
+            ],
+            "title": "Split Strategy",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "submitted",
+              "approved",
+              "rejected",
+              "superseded",
+              "revoked"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "submitted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted At"
+          },
+          "submitted_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted By"
+          },
+          "superseded_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Superseded At"
+          },
+          "superseded_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Superseded By"
+          },
+          "target_column": {
+            "title": "Target Column",
+            "type": "string"
+          },
+          "target_kind": {
+            "const": "binary",
+            "title": "Target Kind",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version_no": {
+            "title": "Version No",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "dataset_version_id",
+          "version_no",
+          "based_on_mapping_id",
+          "status",
+          "row_version",
+          "feature_schema_version",
+          "split_strategy",
+          "target_column",
+          "target_kind",
+          "positive_label",
+          "mapping_document",
+          "mapping_checksum",
+          "profile_checksum",
+          "provenance_checksum",
+          "policy_snapshot",
+          "policy_snapshot_checksum",
+          "created_by",
+          "created_at",
+          "updated_at",
+          "submitted_by",
+          "submitted_at",
+          "decided_at",
+          "superseded_by",
+          "superseded_at",
+          "revoked_at",
+          "revoked_by",
+          "approvals_required",
+          "approvals_count",
+          "decisions"
+        ],
+        "title": "FeatureMappingRead",
+        "type": "object"
+      },
+      "FeatureMappingSplit": {
+        "additionalProperties": false,
+        "properties": {
+          "dedup": {
+            "default": "none",
+            "enum": [
+              "exact",
+              "none"
+            ],
+            "title": "Dedup",
+            "type": "string"
+          },
+          "embargo_seconds": {
+            "default": 0,
+            "maximum": 31536000.0,
+            "minimum": 0.0,
+            "title": "Embargo Seconds",
+            "type": "integer"
+          },
+          "fractions_percent": {
+            "$ref": "#/components/schemas/SplitFractions"
+          },
+          "justification": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "minLength": 20,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Justification"
+          },
+          "min_positive": {
+            "$ref": "#/components/schemas/SplitMinimums"
+          },
+          "min_rows": {
+            "$ref": "#/components/schemas/SplitMinimums"
+          },
+          "strategy": {
+            "enum": [
+              "group_time",
+              "group",
+              "time",
+              "random_stratified"
+            ],
+            "title": "Strategy",
+            "type": "string"
+          }
+        },
+        "required": [
+          "strategy",
+          "fractions_percent",
+          "min_rows",
+          "min_positive"
+        ],
+        "title": "FeatureMappingSplit",
+        "type": "object"
+      },
+      "FeatureMappingSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "format": "uuid",
+            "title": "Created By",
+            "type": "string"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "mapping_checksum": {
+            "title": "Mapping Checksum",
+            "type": "string"
+          },
+          "row_version": {
+            "title": "Row Version",
+            "type": "integer"
+          },
+          "split_strategy": {
+            "title": "Split Strategy",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "submitted",
+              "approved",
+              "rejected",
+              "superseded",
+              "revoked"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "submitted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted At"
+          },
+          "version_no": {
+            "title": "Version No",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version_no",
+          "status",
+          "row_version",
+          "mapping_checksum",
+          "split_strategy",
+          "created_by",
+          "created_at",
+          "submitted_at",
+          "decided_at"
+        ],
+        "title": "FeatureMappingSummary",
+        "type": "object"
+      },
+      "FeatureMappingTarget": {
+        "additionalProperties": false,
+        "properties": {
+          "column": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Column",
+            "type": "string"
+          },
+          "kind": {
+            "const": "binary",
+            "title": "Kind",
+            "type": "string"
+          },
+          "positive_label": {
+            "enum": [
+              "1",
+              "true"
+            ],
+            "title": "Positive Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "column",
+          "kind",
+          "positive_label"
+        ],
+        "title": "FeatureMappingTarget",
+        "type": "object"
+      },
+      "FeatureMappingUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/FeatureMappingColumn"
+            },
+            "maxItems": 512,
+            "minItems": 1,
+            "title": "Columns",
+            "type": "array"
+          },
+          "feature_schema_version": {
+            "pattern": "^[a-z0-9][a-z0-9.-]{0,63}$",
+            "title": "Feature Schema Version",
+            "type": "string"
+          },
+          "split": {
+            "$ref": "#/components/schemas/FeatureMappingSplit"
+          },
+          "target": {
+            "$ref": "#/components/schemas/FeatureMappingTarget"
+          }
+        },
+        "required": [
+          "feature_schema_version",
+          "target",
+          "split",
+          "columns"
+        ],
+        "title": "FeatureMappingUpdate",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -3166,6 +4031,51 @@
           }
         },
         "title": "ModelVersionCreate",
+        "type": "object"
+      },
+      "NumericTransform": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "numeric",
+            "title": "Kind",
+            "type": "string"
+          },
+          "missing": {
+            "enum": [
+              "median",
+              "mean",
+              "zero"
+            ],
+            "title": "Missing",
+            "type": "string"
+          },
+          "outliers": {
+            "enum": [
+              "none",
+              "clip",
+              "winsorize"
+            ],
+            "title": "Outliers",
+            "type": "string"
+          },
+          "scale": {
+            "enum": [
+              "zscore",
+              "minmax",
+              "none"
+            ],
+            "title": "Scale",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "missing",
+          "scale",
+          "outliers"
+        ],
+        "title": "NumericTransform",
         "type": "object"
       },
       "ParameterSetCreate": {
@@ -4607,6 +5517,66 @@
         "title": "ScenarioVersionRead",
         "type": "object"
       },
+      "SplitFractions": {
+        "additionalProperties": false,
+        "properties": {
+          "test": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Test",
+            "type": "integer"
+          },
+          "train": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Train",
+            "type": "integer"
+          },
+          "validation": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Validation",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "train",
+          "validation",
+          "test"
+        ],
+        "title": "SplitFractions",
+        "type": "object"
+      },
+      "SplitMinimums": {
+        "additionalProperties": false,
+        "properties": {
+          "test": {
+            "maximum": 1000000000.0,
+            "minimum": 1.0,
+            "title": "Test",
+            "type": "integer"
+          },
+          "train": {
+            "maximum": 1000000000.0,
+            "minimum": 1.0,
+            "title": "Train",
+            "type": "integer"
+          },
+          "validation": {
+            "maximum": 1000000000.0,
+            "minimum": 1.0,
+            "title": "Validation",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "train",
+          "validation",
+          "test"
+        ],
+        "title": "SplitMinimums",
+        "type": "object"
+      },
       "TrainCreate": {
         "additionalProperties": false,
         "properties": {
@@ -4634,6 +5604,20 @@
           "name"
         ],
         "title": "TrainCreate",
+        "type": "object"
+      },
+      "TrainingBlockerRead": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "TrainingBlockerRead",
         "type": "object"
       },
       "UserSummary": {
@@ -4983,7 +5967,7 @@
   "info": {
     "description": "AEGIS NEXUS API with local synthetic-only ML analytics.",
     "title": "AEGIS NEXUS API",
-    "version": "0.14.0-working"
+    "version": "0.15.0-working"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -6333,6 +7317,440 @@
         "summary": "Submit External Dataset Review",
         "tags": [
           "External ML datasets"
+        ]
+      }
+    },
+    "/api/v1/ml/external-training/dataset-versions/{version_id}/mappings": {
+      "get": {
+        "operationId": "list_feature_mappings_api_v1_ml_external_training_dataset_versions__version_id__mappings_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "draft",
+                    "submitted",
+                    "approved",
+                    "rejected",
+                    "superseded",
+                    "revoked"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureMappingPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Mapping or dataset version not found in the organization"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Feature Mappings",
+        "tags": [
+          "External ML training governance"
+        ]
+      },
+      "post": {
+        "operationId": "create_feature_mapping_api_v1_ml_external_training_dataset_versions__version_id__mappings_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeatureMappingCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureMappingRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Mapping or dataset version not found in the organization"
+          },
+          "409": {
+            "description": "Dataset version not eligible"
+          },
+          "422": {
+            "description": "Mapping violates the mapping policy"
+          }
+        },
+        "summary": "Create Feature Mapping",
+        "tags": [
+          "External ML training governance"
+        ]
+      }
+    },
+    "/api/v1/ml/external-training/dataset-versions/{version_id}/training-eligibility": {
+      "get": {
+        "operationId": "get_external_training_eligibility_api_v1_ml_external_training_dataset_versions__version_id__training_eligibility_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalTrainingEligibilityRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Mapping or dataset version not found in the organization"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get External Training Eligibility",
+        "tags": [
+          "External ML training governance"
+        ]
+      }
+    },
+    "/api/v1/ml/external-training/mappings/{mapping_id}": {
+      "get": {
+        "operationId": "get_feature_mapping_api_v1_ml_external_training_mappings__mapping_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "mapping_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Mapping Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureMappingRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Mapping or dataset version not found in the organization"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Feature Mapping",
+        "tags": [
+          "External ML training governance"
+        ]
+      },
+      "put": {
+        "operationId": "update_feature_mapping_api_v1_ml_external_training_mappings__mapping_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "mapping_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Mapping Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeatureMappingUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureMappingRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Mapping or dataset version not found in the organization"
+          },
+          "412": {
+            "description": "Stale ETag"
+          },
+          "422": {
+            "description": "Mapping violates the mapping policy"
+          },
+          "428": {
+            "description": "If-Match required"
+          }
+        },
+        "summary": "Update Feature Mapping",
+        "tags": [
+          "External ML training governance"
+        ]
+      }
+    },
+    "/api/v1/ml/external-training/mappings/{mapping_id}/decisions": {
+      "post": {
+        "operationId": "decide_feature_mapping_api_v1_ml_external_training_mappings__mapping_id__decisions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "mapping_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Mapping Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeatureMappingDecisionCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureMappingRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Mapping or dataset version not found in the organization"
+          },
+          "409": {
+            "description": "Duplicate decision, wrong state or checksum mismatch"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Decide Feature Mapping",
+        "tags": [
+          "External ML training governance"
+        ]
+      }
+    },
+    "/api/v1/ml/external-training/mappings/{mapping_id}/submission": {
+      "post": {
+        "operationId": "submit_feature_mapping_api_v1_ml_external_training_mappings__mapping_id__submission_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "mapping_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Mapping Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureMappingRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Mapping or dataset version not found in the organization"
+          },
+          "409": {
+            "description": "Not eligible or wrong state"
+          },
+          "412": {
+            "description": "Stale ETag"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "428": {
+            "description": "If-Match required"
+          }
+        },
+        "summary": "Submit Feature Mapping",
+        "tags": [
+          "External ML training governance"
         ]
       }
     },

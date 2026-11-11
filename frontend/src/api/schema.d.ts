@@ -1,5 +1,5 @@
 // АВТОГЕНЕРИРУЕМЫЙ ФАЙЛ — не редактировать вручную.
-// Источник: AEGIS NEXUS API 0.14.0-working (OpenAPI 3.1.0)
+// Источник: AEGIS NEXUS API 0.15.0-working (OpenAPI 3.1.0)
 // Обновление: npm run gen:api
 
 export interface components {
@@ -44,6 +44,13 @@ export interface components {
       status: string;
       version: string;
     };
+    ApprovedMappingSummary: {
+      id: string;
+      mapping_checksum: string;
+      policy_snapshot_checksum: string;
+      snapshot_valid: boolean;
+      version_no: number;
+    };
     AssessmentCreate: {
       impact: number;
       likelihood: number;
@@ -77,6 +84,16 @@ export interface components {
     };
     Body_upload_import_api_v1_imports_post: {
       files: (string)[];
+    };
+    BooleanTransform: {
+      kind: "boolean";
+      missing: "false" | "true" | "category";
+    };
+    CategoricalTransform: {
+      kind: "categorical";
+      max_categories: number;
+      min_frequency: number;
+      missing: "category" | "mode";
     };
     CommonCauseCreate: {
       conditional_probability?: number | string | null;
@@ -382,6 +399,114 @@ export interface components {
       training_eligible: boolean;
       version_no: number;
     };
+    ExternalTrainingEligibilityRead: {
+      approved_mapping: components["schemas"]["ApprovedMappingSummary"] | null;
+      blockers: (components["schemas"]["TrainingBlockerRead"])[];
+      dataset_version_id: string;
+      eligible: boolean;
+      evaluated_at: string;
+      rule_version: string;
+      training_enabled: false;
+    };
+    FeatureMappingColumn: {
+      column: string;
+      feature_type?: "numeric" | "categorical" | "boolean" | "datetime" | null;
+      role: "feature" | "target" | "identifier" | "group" | "time" | "ignore";
+      transform?: components["schemas"]["NumericTransform"] | components["schemas"]["CategoricalTransform"] | components["schemas"]["BooleanTransform"] | null;
+    };
+    FeatureMappingCreate: {
+      based_on_mapping_id?: string | null;
+      columns: (components["schemas"]["FeatureMappingColumn"])[];
+      feature_schema_version: string;
+      split: components["schemas"]["FeatureMappingSplit"];
+      target: components["schemas"]["FeatureMappingTarget"];
+    };
+    FeatureMappingDecisionCreate: {
+      decision: "approve" | "reject";
+      mapping_checksum: string;
+      policy_snapshot_checksum: string;
+      rationale: string;
+    };
+    FeatureMappingDecisionRead: {
+      decided_at: string;
+      decision: "approve" | "reject";
+      id: string;
+      voter_id: string;
+    };
+    FeatureMappingPage: {
+      items: (components["schemas"]["FeatureMappingSummary"])[];
+      limit: number;
+      offset: number;
+      total: number;
+    };
+    FeatureMappingRead: {
+      approvals_count: number;
+      approvals_required: number;
+      based_on_mapping_id: string | null;
+      created_at: string;
+      created_by: string;
+      dataset_version_id: string;
+      decided_at: string | null;
+      decisions: (components["schemas"]["FeatureMappingDecisionRead"])[];
+      feature_schema_version: string;
+      id: string;
+      mapping_checksum: string;
+      mapping_document: {
+        [key: string]: unknown;
+      };
+      policy_snapshot: {
+        [key: string]: unknown;
+      } | null;
+      policy_snapshot_checksum: string | null;
+      positive_label: "1" | "true";
+      profile_checksum: string;
+      provenance_checksum: string | null;
+      revoked_at: string | null;
+      revoked_by: string | null;
+      row_version: number;
+      split_strategy: "group_time" | "group" | "time" | "random_stratified";
+      status: "draft" | "submitted" | "approved" | "rejected" | "superseded" | "revoked";
+      submitted_at: string | null;
+      submitted_by: string | null;
+      superseded_at: string | null;
+      superseded_by: string | null;
+      target_column: string;
+      target_kind: "binary";
+      updated_at: string;
+      version_no: number;
+    };
+    FeatureMappingSplit: {
+      dedup?: "exact" | "none";
+      embargo_seconds?: number;
+      fractions_percent: components["schemas"]["SplitFractions"];
+      justification?: string | null;
+      min_positive: components["schemas"]["SplitMinimums"];
+      min_rows: components["schemas"]["SplitMinimums"];
+      strategy: "group_time" | "group" | "time" | "random_stratified";
+    };
+    FeatureMappingSummary: {
+      created_at: string;
+      created_by: string;
+      decided_at: string | null;
+      id: string;
+      mapping_checksum: string;
+      row_version: number;
+      split_strategy: string;
+      status: "draft" | "submitted" | "approved" | "rejected" | "superseded" | "revoked";
+      submitted_at: string | null;
+      version_no: number;
+    };
+    FeatureMappingTarget: {
+      column: string;
+      kind: "binary";
+      positive_label: "1" | "true";
+    };
+    FeatureMappingUpdate: {
+      columns: (components["schemas"]["FeatureMappingColumn"])[];
+      feature_schema_version: string;
+      split: components["schemas"]["FeatureMappingSplit"];
+      target: components["schemas"]["FeatureMappingTarget"];
+    };
     HTTPValidationError: {
       detail?: (components["schemas"]["ValidationError"])[];
     };
@@ -447,6 +572,12 @@ export interface components {
     ModelVersionCreate: {
       description?: string | null;
       name?: string | null;
+    };
+    NumericTransform: {
+      kind: "numeric";
+      missing: "median" | "mean" | "zero";
+      outliers: "none" | "clip" | "winsorize";
+      scale: "zscore" | "minmax" | "none";
     };
     ParameterSetCreate: {
       max_steps?: number;
@@ -665,10 +796,23 @@ export interface components {
       version_id: string;
       version_no: number;
     };
+    SplitFractions: {
+      test: number;
+      train: number;
+      validation: number;
+    };
+    SplitMinimums: {
+      test: number;
+      train: number;
+      validation: number;
+    };
     TrainCreate: {
       alpha?: number;
       dataset_id: string;
       name: string;
+    };
+    TrainingBlockerRead: {
+      code: string;
     };
     UserSummary: {
       id: string;

@@ -243,20 +243,16 @@ def version_details(connection: Connection, row) -> dict[str, Any]:
                 },
             }
         )
+    # V14.6a: one database policy (purpose, retention, checksums, approvals,
+    # blockers, target) decides training eligibility.
     training_eligible = bool(connection.execute(
         text("""
-            SELECT EXISTS (
-                SELECT 1 FROM ml_dataset_review_submission s
-                WHERE s.dataset_version_id = :id AND s.status = 'approved'
-                  AND s.profile_checksum = :checksum
-                  AND (SELECT count(DISTINCT a.decided_by)
-                         FROM ml_dataset_approval a
-                        WHERE a.review_submission_id = s.id
-                          AND a.decision = 'approved'
-                          AND a.profile_checksum = :checksum) >= 2
+            SELECT NOT EXISTS (
+                SELECT 1 FROM ml_external_training_blockers(
+                    :id, (SELECT organization_id FROM ml_external_dataset_version WHERE id = :id))
             )
         """),
-        {"id": row["id"], "checksum": row["profile_checksum"]},
+        {"id": row["id"]},
     ).scalar_one()) if row["status"] == "approved" else False
     return {
         "id": row["id"],
