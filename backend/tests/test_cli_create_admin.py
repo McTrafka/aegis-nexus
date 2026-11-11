@@ -30,6 +30,9 @@ def env(tmp_path_factory):
     db_name = "aegis_it_" + secrets.token_hex(4)
     with psycopg.connect(PG_DSN, autocommit=True) as admin:
         admin.execute(f'CREATE DATABASE "{db_name}"')
+        admin.execute(
+            "DO $$BEGIN CREATE ROLE aegis_app LOGIN; EXCEPTION WHEN duplicate_object THEN NULL; END$$"
+        )
     params = conninfo_to_dict(PG_DSN)
     db_dsn = make_conninfo(PG_DSN, dbname=db_name)
     with psycopg.connect(db_dsn, autocommit=True) as connection:
