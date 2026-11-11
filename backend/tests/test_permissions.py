@@ -65,3 +65,18 @@ def test_external_dataset_governance_separates_operating_roles() -> None:
 
     admin = {Role.ADMIN}
     assert has_permission(admin, Permission.ML_EXTERNAL_DATASET_APPROVE)
+
+
+def test_v14_6a_external_training_permissions() -> None:
+    new = {
+        Permission.ML_EXTERNAL_TRAINING_READ,
+        Permission.ML_EXTERNAL_MAPPING_EDIT,
+        Permission.ML_EXTERNAL_MAPPING_APPROVE,
+        Permission.ML_EXTERNAL_MAPPING_REVOKE,
+    }
+    granted = {role: {p for p in new if has_permission({role}, p)} for role in Role}
+    assert granted[Role.ADMIN] == new
+    assert granted[Role.ANALYST] == {Permission.ML_EXTERNAL_TRAINING_READ, Permission.ML_EXTERNAL_MAPPING_EDIT}
+    assert granted[Role.VIEWER] == {Permission.ML_EXTERNAL_TRAINING_READ}
+    assert granted[Role.MODELER] == set()
+    assert Permission.ML_EXTERNAL_MAPPING_REVOKE.value == "ml_external_mapping:revoke"

@@ -43,7 +43,7 @@ BASE = os.environ.get("AEGIS_SMOKE_BASE_URL", "http://192.168.1.192:8080").rstri
 # through the frontend proxy and check it.
 FRONTEND_CHECK = os.environ.get("AEGIS_SMOKE_FRONTEND_CHECK", "1") != "0"
 API = BASE + "/api/v1"
-EXPECTED_VERSION = "0.14.0-working"
+EXPECTED_VERSION = "0.15.0-working"
 DATASETS = API + "/ml/external-datasets"
 TIMEOUT = 60
 
@@ -296,6 +296,10 @@ def main() -> None:
     _, version = uploader.json("read approved version", "GET", version_url, 200)
     if version["status"] != "approved":
         fail(f"version status is {version['status']}, expected approved")
+    # V14.6a (B1): provenance permits only model_validation, so the approved
+    # version must not be eligible for external training.
+    if version["training_eligible"] is not False:
+        fail("a version without the model_training purpose must not be training eligible")
     ok("second approval", f"status=approved training_eligible={version['training_eligible']}")
 
     immutable_checks = [
