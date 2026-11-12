@@ -12,6 +12,11 @@ def write(path: Path, content: str) -> Path:
     return path
 
 
+def write_bytes(path: Path, content: bytes) -> Path:
+    path.write_bytes(content)
+    return path
+
+
 def test_csv_reader_preserves_named_records(tmp_path: Path) -> None:
     path = write(tmp_path / "dataset.csv", "feature,target\n1,2\n3,4\n")
     assert list(records_for_asset(path, "csv")) == [
@@ -81,11 +86,56 @@ def test_csv_reader_rejects_narrower_rows(tmp_path: Path) -> None:
 
 
 def test_csv_reader_keeps_quoted_newlines_and_skips_blank_lines(tmp_path: Path) -> None:
-    path = write(tmp_path / "dataset.csv", '﻿note,score\n"two\nlines",1\n\n"x",2\n')
+    # Bytes make the physical LF line ending explicit on every OS.
+    path = write_bytes(tmp_path / "dataset.csv", b'\xef\xbb\xbfnote,score\n"two\nlines",1\n\n"x",2\n')
     assert list(records_for_asset(path, "csv")) == [
         {"note": "two\nlines", "score": "1"},
         {"note": "x", "score": "2"},
     ]
+
+
+def test_csv_reader_accepts_utf8_bom_without_prefixing_first_header(tmp_path: Path) -> None:
+    path = write_bytes(tmp_path / "dataset-bom.csv", b"\xef\xbb\xbffeature,target\n1,2\n")
+    assert list(records_for_asset(path, "csv")) == [{"feature": "1", "target": "2"}]
+
+
+def test_csv_reader_accepts_cyrillic_and_both_record_line_endings(tmp_path: Path) -> None:
+    expected = [{"система": "платёж", "оценка": "0.75"}]
+    for suffix, ending in (("lf", b"\n"), ("crlf", b"\r\n")):
+        path = write_bytes(
+            tmp_path / f"dataset-{suffix}.csv",
+            "система,оценка".encode("utf-8") + ending
+            + "платёж,0.75".encode("utf-8") + ending,
+        )
+        assert list(records_for_asset(path, "csv")) == expected
+
+
+def test_csv_reader_preserves_quoted_crlf_without_hidden_normalization(tmp_path: Path) -> None:
+    path = write_bytes(tmp_path / "dataset-crlf.csv", b'note,score\r\n"two\r\nlines",1\r\n')
+    assert list(records_for_asset(path, "csv")) == [{"note": "two\r\nlines", "score": "1"}]
+
+
+def test_csv_reader_rejects_missing_header(tmp_path: Path) -> None:
+    assert error_for(write_bytes(tmp_path / "no-header.csv", b"\r\n"), "csv").code == "schema.columns_missing"
+
+
+def test_csv_reader_does_not_guess_non_comma_delimiters(tmp_path: Path) -> None:
+    """A generic one-column CSV is valid; delimiter policy needs a schema contract."""
+    path = write_bytes(tmp_path / "semicolon.csv", b"feature;target\n1;2\n")
+    assert list(records_for_asset(path, "csv")) == [{"feature;target": "1;2"}]
+
+
+def test_csv_reader_rejects_fields_above_csv_parser_limit_without_echoing_content(tmp_path: Path) -> None:
+    import csv
+
+    marker = "SECRET-LARGE-FIELD"
+    path = write(
+        tmp_path / "too-wide.csv",
+        "feature\n" + marker + "x" * csv.field_size_limit() + "\n",
+    )
+    error = error_for(path, "csv")
+    assert error.code == "schema.csv_invalid"
+    assert marker not in error.detail
 
 
 def test_csv_parser_errors_do_not_echo_values(tmp_path: Path) -> None:
