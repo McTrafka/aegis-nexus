@@ -285,6 +285,42 @@ def test_invalid_input_gets_safe_failed_report(analyst, name: str, content: byte
     assert analyst.get(f"{BASE}/uploads/{asset['id']}").json()["status"] == "failed"
 
 
+def test_v14_6a2_multibyte_character_across_8192_bytes_is_accepted_and_profiled(analyst) -> None:
+    """Incident V14.6a.2: a valid UTF-8 file must not fail on the former 8192-byte prefix."""
+    import hashlib
+
+    # 40 long rows (> 8192 bytes) stay below the module's profile row limit.
+    rows = "".join(f"узел-{i % 7},{'описание зоны ' * 20},{i % 2}\n" for i in range(40)).encode("utf-8")
+    # Pad the header name so that a two-byte Cyrillic character starts at offset 8191.
+    content = next(
+        candidate
+        for pad in range(4)
+        for candidate in [("компонент" + "_" * pad + ",зона,инцидент\n").encode("utf-8") + rows]
+        if 0xC2 <= candidate[8191] <= 0xDF
+    )
+    assert 0x80 <= content[8192] <= 0xBF
+    content.decode("utf-8")
+    response = analyst.post(f"{BASE}/uploads", files={"file": ("boundary.csv", content, "text/csv")})
+    assert response.status_code == 201, response.text
+    asset = response.json()
+    assert asset["sha256"] == hashlib.sha256(content).hexdigest()
+    assert asset["byte_size"] == len(content)
+    job = analyst.post(f"{BASE}/uploads/{asset['id']}/validation-jobs", json={"dataset_name": "boundary-utf8"})
+    assert job.status_code == 202, job.text
+    detail = analyst.get(f"{BASE}/validation-jobs/{job.json()['id']}").json()
+    assert detail["status"] == "completed" and detail["outcome"] in {"profiled", "review_required"}
+    assert detail["report"]["row_count"] == 40
+
+
+def test_v14_6a2_invalid_utf8_after_8192_bytes_is_rejected_at_upload(analyst) -> None:
+    content = b"a,b\n" + b"x,1\n" * 3000 + b"\xc3\x28SECRET-RAW-6\n"
+    assert len(content) > 8192
+    response = analyst.post(f"{BASE}/uploads", files={"file": ("late.csv", content)})
+    assert response.status_code == 422
+    assert response.json()["code"] == "ml.dataset.encoding_invalid"
+    assert "SECRET-RAW" not in response.text
+
+
 def test_invalid_utf8_is_rejected_at_upload_without_echo(analyst) -> None:
     response = analyst.post(f"{BASE}/uploads", files={"file": ("bad.csv", b"a\n\xff\xfeSECRET-RAW-5\n")})
     assert response.status_code == 422
