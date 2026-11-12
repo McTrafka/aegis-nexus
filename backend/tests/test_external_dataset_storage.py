@@ -1,5 +1,7 @@
 import asyncio
+from hashlib import sha256
 from io import BytesIO
+import os
 from pathlib import Path
 from uuid import uuid4
 from zipfile import ZipFile
@@ -46,12 +48,53 @@ def test_csv_is_streamed_to_opaque_quarantine_key(tmp_path: Path) -> None:
     )
     stored = tmp_path / str(asset_id)
     assert stored.read_bytes() == b"feature,target\n1,2\n"
-    assert stored.stat().st_mode & 0o777 == 0o600
+    if os.name == "posix":
+        assert stored.stat().st_mode & 0o777 == 0o600
     assert result.storage_key == str(asset_id)
     assert result.asset_format == "csv"
     assert result.detected_media_type == "text/csv"
     assert len(result.content_sha256) == 64
     assert not list(tmp_path.glob(".upload-*"))
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"feature,target\n1,2\n",
+        b"\xef\xbb\xbffeature,target\n1,2\n",
+        "система,оценка\nплатёж,0.75\n".encode("utf-8"),
+    ],
+)
+def test_utf8_csv_is_quarantined_as_original_bytes_with_original_checksum(
+    tmp_path: Path, content: bytes
+) -> None:
+    asset_id, result = stage(upload("research.csv", content), tmp_path)
+    stored = tmp_path / str(asset_id)
+    assert stored.read_bytes() == content
+    assert result.byte_size == len(content)
+    assert result.content_sha256 == sha256(content).hexdigest()
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"\xff\xfeinvalid\n",
+        "система,оценка\nплатёж,0.75\n".encode("cp1251"),
+    ],
+)
+def test_non_utf8_csv_is_rejected_without_leaving_user_bytes(tmp_path: Path, content: bytes) -> None:
+    with pytest.raises(AssetUploadError) as error:
+        stage(upload("non-utf8.csv", content), tmp_path)
+    assert error.value.code == "ml.dataset.encoding_invalid"
+    assert "платёж" not in error.value.detail
+    assert not list(tmp_path.iterdir())
+
+
+def test_empty_csv_is_rejected_without_leaving_user_bytes(tmp_path: Path) -> None:
+    with pytest.raises(AssetUploadError) as error:
+        stage(upload("empty.csv", b""), tmp_path)
+    assert error.value.code == "ml.dataset.empty"
+    assert not list(tmp_path.iterdir())
 
 
 def test_size_limit_removes_partial_upload(tmp_path: Path) -> None:
