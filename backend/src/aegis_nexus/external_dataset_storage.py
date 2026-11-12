@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import codecs
 from dataclasses import dataclass
 from hashlib import sha256
 import os
@@ -23,6 +24,9 @@ _FORMATS = {
     ),
 }
 _CHUNK_SIZE = 1024 * 1024
+# Read size of the streaming text validation. Any value is correct: the incremental
+# decoder carries an incomplete multi-byte sequence over to the next chunk.
+_TEXT_VALIDATION_CHUNK = 64 * 1024
 _XLSX_REQUIRED = {"[Content_Types].xml", "xl/workbook.xml"}
 _XLSX_FORBIDDEN_SUFFIXES = ("vbaproject.bin",)
 _XLSX_FORBIDDEN_PREFIXES = ("xl/externallinks/",)
@@ -77,30 +81,48 @@ def safe_filename(filename: str | None) -> str:
     return filename
 
 
-def _read_prefix(path: Path, size: int = 8192) -> bytes:
-    with path.open("rb") as source:
-        return source.read(size)
+def _encoding_invalid() -> AssetUploadError:
+    return AssetUploadError(
+        status=422,
+        code="ml.dataset.encoding_invalid",
+        title="Invalid dataset encoding",
+        detail="CSV, JSON and NDJSON datasets must use UTF-8",
+    )
 
 
 def _validate_text(path: Path, asset_format: str) -> None:
-    prefix = _read_prefix(path)
-    if b"\x00" in prefix:
-        raise AssetUploadError(
-            status=422,
-            code="ml.dataset.content_invalid",
-            title="Invalid dataset content",
-            detail="Text datasets cannot contain NUL bytes",
-        )
+    """Strict streaming UTF-8 check of the whole text file.
+
+    A fixed-size prefix must not be decoded on its own: a valid multi-byte
+    character crossing the prefix boundary would raise a false
+    UnicodeDecodeError (incident V14.6a.2). The incremental ``utf-8-sig``
+    decoder keeps an incomplete sequence between chunks, strips an optional
+    UTF-8 BOM and fails only on really invalid bytes or a truncated final
+    sequence. Memory use is bounded by the chunk size.
+    """
+    decoder = codecs.getincrementaldecoder("utf-8-sig")(errors="strict")
+    first = ""
+    with path.open("rb") as source:
+        while chunk := source.read(_TEXT_VALIDATION_CHUNK):
+            if b"\x00" in chunk:
+                raise AssetUploadError(
+                    status=422,
+                    code="ml.dataset.content_invalid",
+                    title="Invalid dataset content",
+                    detail="Text datasets cannot contain NUL bytes",
+                )
+            try:
+                text = decoder.decode(chunk, final=False)
+            except UnicodeDecodeError as exc:
+                raise _encoding_invalid() from exc
+            if not first:
+                first = text.lstrip()[:1]
     try:
-        text = prefix.decode("utf-8-sig")
+        tail = decoder.decode(b"", final=True)
     except UnicodeDecodeError as exc:
-        raise AssetUploadError(
-            status=422,
-            code="ml.dataset.encoding_invalid",
-            title="Invalid dataset encoding",
-            detail="CSV, JSON and NDJSON datasets must use UTF-8",
-        ) from exc
-    first = text.lstrip()[:1]
+        raise _encoding_invalid() from exc
+    if not first:
+        first = tail.lstrip()[:1]
     if asset_format == "json" and first not in {"{", "["}:
         raise AssetUploadError(
             status=422,
