@@ -1,5 +1,10 @@
 # Changelog
 
+## Контракт 0.14.1-working — hotfix V14.0.1 (без изменений UI)
+
+Только номер версии контракта: `contract/openapi-0.14.1-working.json`, `src/api/schema.d.ts`,
+`src/api/contractVersion.ts`. Пути и схемы API не менялись.
+
 ## 0.4.0-working — 2026-11-10 — релиз V14
 
 Контракт `0.14.0-working` (меняется только `info.version`; пути и схемы как в 0.13.0-working после V14.5).

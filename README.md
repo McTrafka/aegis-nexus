@@ -4,9 +4,9 @@ On-premises platform for modelling cascading cyber risk, paired baseline/treated
 
 ## Current release
 
-- Backend/API: `0.14.0-working`
+- Backend/API: `0.14.1-working` (V14 hotfix line `release/v14.x`)
 - Frontend: `0.4.0-working`
-- Runtime OpenAPI: `backend/src/aegis_nexus/openapi-v1.4.json` (frontend copy `frontend/contract/openapi-0.14.0-working.json`)
+- Runtime OpenAPI: `backend/src/aegis_nexus/openapi-v1.4.json` (frontend copy `frontend/contract/openapi-0.14.1-working.json`)
 - Installer: `install_v14.sh` (Git-based), smoke: `scripts/run_v14_external_dataset_smoke.sh` — see `README_RELEASE_V14.md`
 - Release status: **IN REVIEW / not production-certified**
 
