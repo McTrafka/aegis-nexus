@@ -20,7 +20,7 @@ def test_v14_runtime_snapshot_matches_application() -> None:
     snapshot = Path(aegis_nexus.__file__).with_name("openapi-v1.4.json")
     expected = json.loads(snapshot.read_text(encoding="utf-8"))
     assert expected == app.openapi()
-    assert expected["info"]["version"] == "0.14.0-working"
+    assert expected["info"]["version"] == "0.14.1-working"
     assert "/api/v1/risks" in expected["paths"]
     assert "/api/v1/risk-dashboard" in expected["paths"]
 

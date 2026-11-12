@@ -1,6 +1,6 @@
 // Внешние датасеты (V14–V14.5): реестр загрузок → карантин → проверка и профилирование → находки
 // приватности и качества → provenance → рассмотрение двумя независимыми администраторами.
-// Только операции /api/v1/ml/external-datasets из OpenAPI 0.14.0-working.
+// Только операции /api/v1/ml/external-datasets из OpenAPI 0.14.1-working.
 // Состояние страницы в адресе: ?asset=<id>&version=<id> (реестр: ?status=&sort=&limit=&offset=).
 
 import { useState, type ChangeEvent } from 'react';

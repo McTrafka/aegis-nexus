@@ -4983,7 +4983,7 @@
   "info": {
     "description": "AEGIS NEXUS API with local synthetic-only ML analytics.",
     "title": "AEGIS NEXUS API",
-    "version": "0.14.0-working"
+    "version": "0.14.1-working"
   },
   "openapi": "3.1.0",
   "paths": {

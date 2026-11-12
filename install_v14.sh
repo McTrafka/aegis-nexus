@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-# AEGIS NEXUS V14 installer (API 0.14.0-working, frontend 0.4.0-working).
+# AEGIS NEXUS V14 installer (API 0.14.1-working, frontend 0.4.0-working).
 #
 # Git-based: no release archive. The server checkout at $AEGIS_PROJECT_DIR is
 # moved from a verified baseline commit to a verified release commit that is
-# merged into origin/main. See README_RELEASE_V14.md.
+# merged into origin/main or, for V14 maintenance hotfixes (0.14.x), into
+# origin/release/v14.x through a reviewed pull request. See README_RELEASE_V14.md.
 #
 #   cd /opt/aegis-nexus && git fetch --prune origin
 #   git show <RELEASE_SHA>:install_v14.sh > /root/install_v14.sh
@@ -23,8 +24,8 @@ API_BIND="${AEGIS_API_BIND:-192.168.1.192:8000}"
 FRONTEND_BIND="${AEGIS_FRONTEND_BIND:-192.168.1.192:8080}"
 RELEASE="${AEGIS_RELEASE_COMMIT:-}"
 BASELINE="${AEGIS_BASELINE_COMMIT:-}"
-EXPECTED_API_VERSION="0.14.0-working"
-EXPECTED_API_IMAGE="aegis-nexus-api:0.14.0-working"
+EXPECTED_API_VERSION="0.14.1-working"
+EXPECTED_API_IMAGE="aegis-nexus-api:0.14.1-working"
 EXPECTED_FRONTEND_IMAGE="aegis-nexus-frontend:0.4.0-working"
 V14_MIGRATIONS=(
     "0005:0005_external_ml_dataset_foundation.sql"
@@ -132,15 +133,23 @@ flock -n 9 || fail "another AEGIS installation is running"
 cd "$PROJECT_DIR"
 git cat-file -e "${RELEASE}^{commit}" 2>/dev/null || fail "release commit is not present; run git fetch origin"
 git rev-parse --verify --quiet origin/main >/dev/null || fail "origin/main is unknown; run git fetch origin"
-git merge-base --is-ancestor "$RELEASE" origin/main \
-    || fail "release commit is not merged into origin/main (unreviewed code is not deployed)"
+RELEASE_BRANCH=""
+for candidate in origin/main origin/release/v14.x; do
+    if git rev-parse --verify --quiet "$candidate" >/dev/null \
+        && git merge-base --is-ancestor "$RELEASE" "$candidate"; then
+        RELEASE_BRANCH="$candidate"
+        break
+    fi
+done
+[[ -n "$RELEASE_BRANCH" ]] \
+    || fail "release commit is not merged into origin/main or origin/release/v14.x (unreviewed code is not deployed)"
 
 echo "--- release integrity ---"
 SELF_PATH="$(readlink -f "${BASH_SOURCE[0]}")"
 git show "${RELEASE}:install_v14.sh" | cmp -s - "$SELF_PATH" \
     || fail "this installer differs from install_v14.sh in the release commit"
 log "installer sha256: $(sha256sum "$SELF_PATH" | awk '{print $1}') (matches release commit)"
-log "release commit:   $RELEASE"
+log "release commit:   $RELEASE (reviewed on $RELEASE_BRANCH)"
 log "release tree:     $(git rev-parse "${RELEASE}^{tree}")"
 if [[ "${AEGIS_REQUIRE_SIGNED_COMMIT:-0}" == "1" ]]; then
     git verify-commit "$RELEASE" >/dev/null 2>&1 || fail "release commit signature is not valid"
@@ -375,7 +384,7 @@ from aegis_nexus.settings import get_settings
 with urllib.request.urlopen("http://127.0.0.1:8000/api/v1/version", timeout=5) as response:
     headers = response.headers
     version = json.load(response)["version"]
-assert version == "0.14.0-working", version
+assert version == "0.14.1-working", version
 for name in ("Content-Security-Policy", "Permissions-Policy", "X-Content-Type-Options",
              "X-Frame-Options", "Referrer-Policy", "X-Correlation-ID", "Cache-Control"):
     assert headers.get(name), name
