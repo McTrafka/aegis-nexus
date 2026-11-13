@@ -84,6 +84,23 @@ export type ExternalDatasetFindingResolutionCreate = S['ExternalDatasetFindingRe
 export type ExternalDatasetProvenanceCreate = S['ExternalDatasetProvenanceCreate'];
 export type ExternalDatasetProvenanceRead = S['ExternalDatasetProvenanceRead'];
 export type ExternalDatasetDetectorRuleRead = S['ExternalDatasetDetectorRuleRead'];
+
+// --- V14.6a: external training eligibility and feature mapping ---
+export type ExternalTrainingEligibilityRead = S['ExternalTrainingEligibilityRead'];
+export type FeatureMappingCreate = S['FeatureMappingCreate'];
+export type FeatureMappingUpdate = S['FeatureMappingUpdate'];
+export type FeatureMappingRead = S['FeatureMappingRead'];
+export type FeatureMappingPage = S['FeatureMappingPage'];
+export type FeatureMappingSummary = S['FeatureMappingSummary'];
+export type FeatureMappingStatus = FeatureMappingRead['status'];
+export type FeatureMappingColumn = S['FeatureMappingColumn'];
+export type FeatureMappingSplit = S['FeatureMappingSplit'];
+export type FeatureMappingTarget = S['FeatureMappingTarget'];
+export type FeatureMappingDecisionCreate = S['FeatureMappingDecisionCreate'];
+export type FeatureMappingDecisionRead = S['FeatureMappingDecisionRead'];
+export type NumericTransform = S['NumericTransform'];
+export type CategoricalTransform = S['CategoricalTransform'];
+export type BooleanTransform = S['BooleanTransform'];
 export type DatasetPage = S['DatasetPage'];
 export type TrainCreate = S['TrainCreate'];
 export type MlModelRead = S['aegis_nexus__routers__ml__ModelRead'];

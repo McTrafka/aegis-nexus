@@ -418,3 +418,8 @@ a.list-row:hover { text-decoration: none; background: rgba(83, 230, 194, 0.04); 
 .rows__block { display: flex; flex-direction: column; gap: var(--s1); padding-bottom: var(--s1); border-bottom: 1px solid var(--border); }
 .rows .btn { align-self: flex-start; }
 @media (max-width: 1024px) { .rows__row, .rows__row--wide { grid-template-columns: 1fr; } }
+
+/* V14.6a: редактор feature mapping */
+.inline-controls { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.inline-controls input[type='number'] { width: 96px; }
+.table tr.row--warn td { background: var(--warn-soft); }

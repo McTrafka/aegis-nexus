@@ -28,8 +28,9 @@ Migration files are forward-only after deployment. Never rename or rewrite an ap
 - `0007_dataset_privacy_quality_provenance.sql`: finding resolutions, provenance validation, approval blocking policy (`ml_dataset_version_blockers`), two-person approval guard.
 - `0008_external_dataset_approval.sql`: governed review submissions and four-eyes dataset approval.
 - `0009_external_training_mapping.sql`: training blocker policy (`ml_external_training_blockers`), versioned feature mappings with two-person approval, administrative revocation, `ml_training_run` closed for the application.
+- `0010_external_mapping_continuous_target.sql`: continuous (numeric score) mapping targets.
 
-New migrations must use the next unused numeric prefix; the next feature migration is `0010`.
+New migrations must use the next unused numeric prefix; the next feature migration is `0011`.
 
 ## ML boundary
 

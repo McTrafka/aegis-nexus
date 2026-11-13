@@ -68,6 +68,32 @@ administrative procedure only.
 Rollback: forward-only; restore the pre-deployment database dump and rollback images. Mappings created
 after 0009 are lost on such a restore.
 
+## V14.6a continuation — continuous targets and mapping UI
+
+- Migration `0010_external_mapping_continuous_target.sql` (forward-only; 0009 unchanged):
+  - `target_kind` is now `binary | continuous`; a continuous (numeric score) target has `positive_label = NULL`, a binary target keeps `1 | true` (CHECK constraint);
+  - `ml_feature_mapping_violations` adds `mapping.target_kind_invalid` and `mapping.target_type_incompatible` (continuous: integer/number; binary: integer/boolean/string).
+- API (contract 0.15.0-working, additive):
+  - `FeatureMappingTarget.kind` accepts `continuous`; `positive_label` is optional (required for binary, forbidden for continuous);
+  - `FeatureMappingSplit.min_positive` is optional (required for binary, forbidden for continuous);
+  - new codes `mapping.target_not_continuous`, `mapping.target_type_incompatible`, `mapping.split_min_positive_required|not_allowed`, `mapping.missing_ratio_excessive`. The last one is an experimental threshold: features and target may have at most 50 % missing values.
+- Frontend: card «Feature mapping и допуск к обучению» on an approved dataset version (External datasets → version):
+  - eligibility with blocker codes;
+  - mapping versions;
+  - editor with a suggested draft:
+    - target — the profiled target column (continuous for a numeric score);
+    - group — `*group`, `*group_id`;
+    - identifier — `*_id`, `*_uuid`;
+    - ignored — `*_ru` and technical fields (`created_at`, `source_file`, hashes, row numbers …), secret/personal/leakage columns that cannot be features, unusable quality, > 50 % missing, high-cardinality text;
+  - draft edit (PUT + If-Match), submission (If-Match), approve/reject with rationale bound to both checksums.
+  The API role `ignore` is shown as «ignored». No training, model, inference or publication UI.
+- For dataset №2 (scenario dataset) the suggestion gives:
+  - target `impact_score` (continuous);
+  - group `split_group_id`;
+  - identifier `run_id`;
+  - `*_ru` and technical fields ignored.
+  The reviewer can change any role before submission.
+
 ## Mapping policy
 
 Mapping validation reads profile metadata and findings only; the quarantined file is never opened.
