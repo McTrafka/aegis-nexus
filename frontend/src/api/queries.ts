@@ -13,6 +13,7 @@ import type {
   ExternalDatasetFindingResolutionCreate,
   ExternalDatasetReviewDecisionCreate,
   ExternalDatasetProvenanceCreate,
+  ExternalDatasetReprofileCreate,
   ExternalDatasetValidationJobCreate,
   FeatureMappingCreate,
   FeatureMappingDecisionCreate,
@@ -407,6 +408,17 @@ export function useDetectorRules() {
 }
 export function useExternalUpload() {
   return useMutation({ mutationFn: (file: File) => api.externalDatasets.upload(file) });
+}
+/** V14.6a.1: перепрофилирование версии в новую версию с target; исходная версия не меняется. */
+export function useReprofileExternalVersion(versionId: string, assetId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: ExternalDatasetReprofileCreate) => api.externalDatasets.reprofile(versionId, body),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['ext-jobs', assetId] });
+      qc.invalidateQueries({ queryKey: ['ext-asset', assetId] });
+    },
+  });
 }
 export function useStartExternalValidation(assetId: string) {
   const qc = useQueryClient();

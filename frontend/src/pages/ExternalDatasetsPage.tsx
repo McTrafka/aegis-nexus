@@ -1,7 +1,7 @@
 // Внешние датасеты (V14–V14.6a): реестр загрузок → карантин → проверка и профилирование → находки
 // приватности и качества → provenance → рассмотрение двумя независимыми администраторами →
 // (V14.6a) допуск к внешнему обучению и feature mapping. Обучение на внешних данных отключено.
-// Только операции /api/v1/ml/external-datasets из OpenAPI 0.15.0-working.
+// Только операции /api/v1/ml/external-datasets из OpenAPI 0.15.1-working.
 // Состояние страницы в адресе: ?asset=<id>&version=<id> (реестр: ?status=&sort=&limit=&offset=).
 
 import { useState, type ChangeEvent } from 'react';
@@ -9,7 +9,7 @@ import { Link, useSearchParams } from 'react-router';
 import { ApiError } from '../api/problem';
 import {
   useDetectorRules, useExternalAsset, useExternalJobs, useExternalProfiles, useExternalProvenance, useExternalUpload,
-  useExternalVersion, useRecordProvenance, useResolveFinding, useStartExternalValidation,
+  useExternalVersion, useRecordProvenance, useReprofileExternalVersion, useResolveFinding, useStartExternalValidation,
 } from '../api/queries';
 import type { ExternalDatasetDetectorRuleRead, ExternalDatasetValidationJobRead, ExternalDatasetVersionRead } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
@@ -84,7 +84,7 @@ function QuarantineCard({ assetId }: { assetId: string }) {
 
 // ---------- проверка и профилирование ----------
 const jobCols: Column<ExternalDatasetValidationJobRead>[] = [
-  { key: 'name', header: 'Датасет', render: (j) => <>{j.dataset_name}{j.target_column && <div className="muted small">target: {j.target_column}</div>}</> },
+  { key: 'name', header: 'Датасет', render: (j) => <>{j.dataset_name}{j.target_column && <div className="muted small">target: {j.target_column}</div>}{j.based_on_version_id && <div className="muted small">новая версия того же файла</div>}</> },
   { key: 'status', header: 'Статус', render: (j) => <StatusBadge status={j.status} /> },
   { key: 'outcome', header: 'Итог', render: (j) => j.outcome ? <StatusBadge status={j.outcome} /> : '—' },
   { key: 'fail', header: 'Код ошибки', render: (j) => j.failure_code ? <code>{j.failure_code}</code> : '—' },
@@ -99,18 +99,31 @@ function ValidationCard({ assetId, defaultName }: { assetId: string; defaultName
   const toast = useToast();
   const [name, setName] = useState(defaultName);
   const [target, setTarget] = useState('');
+  const [noTarget, setNoTarget] = useState(false);
   const canStart = can('POST /api/v1/ml/external-datasets/uploads/{asset_id}/validation-jobs');
-  const invalid = !name.trim() || name.length > 200 || target.length > 255;
+  // Первичная проверка файла выполняется один раз; другая target — только новой версией (V14.6a.1).
+  const initialDone = jobs.data?.some((j) => !j.based_on_version_id && j.status !== 'error') ?? false;
+  const targetMissing = !target.trim();
+  const invalid = !name.trim() || name.length > 200 || target.length > 255 || (targetMissing && !noTarget);
   return (
     <Card title="Проверка и профилирование">
-      {canStart && (
+      {canStart && initialDone && (
+        <Notice tone="info">Файл уже проверен. Чтобы профилировать его с другой target-колонкой, откройте версию и нажмите «Новая версия с другой target-колонкой» — файл не загружается повторно.</Notice>
+      )}
+      {canStart && !initialDone && (
         <div className="form">
           <Field label="Название датасета" htmlFor="ext-name"><input id="ext-name" value={name} maxLength={200} onChange={(e) => setName(e.target.value)} /></Field>
-          <Field label="Целевая колонка (необязательно)" htmlFor="ext-target"><input id="ext-target" value={target} maxLength={255} onChange={(e) => setTarget(e.target.value)} /></Field>
+          <Field label="Целевая колонка (target)" htmlFor="ext-target" hint="Точное имя колонки из заголовка файла, например impact_score."><input id="ext-target" value={target} maxLength={255} onChange={(e) => setTarget(e.target.value)} /></Field>
+          {targetMissing && (
+            <>
+              <Notice tone="warn">Без target-колонки версия не будет допущена к обучению (policy.target_not_profiled), и feature mapping для неё создать нельзя.</Notice>
+              <label className="check"><input type="checkbox" checked={noTarget} onChange={(e) => setNoTarget(e.target.checked)} /> Запустить проверку без target-колонки</label>
+            </>
+          )}
           <div className="form__actions">
             <button
               type="button" className="btn btn--primary" disabled={invalid || start.isPending}
-              onClick={() => start.mutate({ dataset_name: name.trim(), target_column: target.trim() || null }, { onSuccess: () => toast('Проверка поставлена в очередь') })}
+              onClick={() => start.mutate({ dataset_name: name.trim(), target_column: targetMissing ? null : target.trim() }, { onSuccess: () => toast('Проверка поставлена в очередь') })}
             >
               {start.isPending ? <Spinner inline label="Запуск…" /> : 'Запустить проверку'}
             </button>
@@ -288,7 +301,47 @@ function ProvenanceCard({ versionId }: { versionId: string }) {
   );
 }
 
+// ---------- новая версия с другой target-колонкой (V14.6a.1) ----------
+const OP_REPROFILE = 'POST /api/v1/ml/external-datasets/versions/{version_id}/reprofiling-jobs' as const;
+const REPROFILABLE: ReadonlyArray<Version['status']> = ['profiled', 'review_required', 'approved', 'rejected'];
+
+function ReprofileDialog({ v, onClose }: { v: Version; onClose: () => void }) {
+  const reprofile = useReprofileExternalVersion(v.id, v.asset_id);
+  const toast = useToast();
+  const candidates = v.columns.filter((c) => c.source_name !== v.target_column && c.normalized_name !== v.target_column);
+  const [name, setName] = useState(v.name);
+  const [target, setTarget] = useState('');
+  const invalid = !name.trim() || name.length > 200 || !target;
+  return (
+    <div className="form">
+      <Notice tone="info">
+        Будет создана новая версия того же файла (без повторной загрузки) с target «{target || '—'}». Версия v{v.version_no} не изменится{v.status === 'approved' ? ' и останется утверждённой' : ''}.
+        Новая версия проходит всё заново: проверка и профилирование → находки → provenance → отправка → два независимых одобрения. Решения по находкам, provenance и одобрения не копируются.
+      </Notice>
+      <Field label="Название датасета" htmlFor="rp-name"><input id="rp-name" value={name} maxLength={200} onChange={(e) => setName(e.target.value)} /></Field>
+      <Field label="Target-колонка" htmlFor="rp-target">
+        <select id="rp-target" value={target} onChange={(e) => setTarget(e.target.value)}>
+          <option value="">— выберите колонку —</option>
+          {candidates.map((c) => <option key={c.ordinal_no} value={c.source_name}>{c.source_name} · {c.inferred_type}</option>)}
+        </select>
+      </Field>
+      <ErrorPanel error={reprofile.error} compact />
+      <div className="form__actions">
+        <button type="button" className="btn" onClick={onClose}>Отмена</button>
+        <button
+          type="button" className="btn btn--primary" disabled={invalid || reprofile.isPending}
+          onClick={() => reprofile.mutate({ dataset_name: name.trim(), target_column: target }, { onSuccess: () => { toast('Новая версия поставлена на проверку'); onClose(); } })}
+        >
+          {reprofile.isPending ? <Spinner inline label="Запуск…" /> : 'Создать новую версию'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function VersionDetail({ versionId }: { versionId: string }) {
+  const { can } = useAuth();
+  const [reprofiling, setReprofiling] = useState(false);
   const version = useExternalVersion(versionId);
   const v = version.data;
   if (version.isLoading) return <Spinner />;
@@ -299,6 +352,17 @@ function VersionDetail({ versionId }: { versionId: string }) {
     <>
       <h2 className="section-title">Версия v{v.version_no} · {v.name}</h2>
       {v.failure_code && <Notice tone="error">Профилирование завершилось ошибкой: <code>{v.failure_code}</code></Notice>}
+      {!v.target_column && v.status !== 'failed' && (
+        <Notice tone="warn">Версия профилирована без target-колонки: к обучению она не допускается (policy.target_not_profiled). Укажите target в новой версии того же файла.</Notice>
+      )}
+      {can(OP_REPROFILE) && REPROFILABLE.includes(v.status) && (
+        <div className="form__actions">
+          <button type="button" className="btn" onClick={() => setReprofiling(true)}>Новая версия с другой target-колонкой</button>
+        </div>
+      )}
+      <Modal open={reprofiling} title={`Новая версия v${v.version_no} с другой target-колонкой`} onClose={() => setReprofiling(false)}>
+        {reprofiling && <ReprofileDialog v={v} onClose={() => setReprofiling(false)} />}
+      </Modal>
       <div className="grid-2">
         <ReviewCard v={v} />
         <ProvenanceCard versionId={v.id} />

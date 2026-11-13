@@ -87,7 +87,7 @@ test('чек-лист приёмки: от входа до выхода', async 
 
   // Настройки
   await pg.getByRole('link', { name: 'Настройки' }).click();
-  await expect(pg.getByText('0.15.0-working').first()).toBeVisible();
+  await expect(pg.getByText('0.15.1-working').first()).toBeVisible();
   await expect(pg.getByText('alive')).toBeVisible();
   await expect(pg.getByText('max_iterations')).toBeVisible();
 
@@ -212,6 +212,10 @@ test('внешний датасет: карантин → проверка → �
   await expect(pg.locator('.card').filter({ hasText: 'SHA-256' }).getByText('quarantined')).toBeVisible();
 
   await expect(pg.getByLabel('Название датасета')).toHaveValue('customers');
+  // V14.6a.1: без target проверка запускается только после явного подтверждения.
+  await expect(pg.getByText(/Без target-колонки версия не будет допущена к обучению/)).toBeVisible();
+  await expect(pg.getByRole('button', { name: 'Запустить проверку' })).toBeDisabled();
+  await pg.getByLabel('Запустить проверку без target-колонки').check();
   await pg.getByRole('button', { name: 'Запустить проверку' }).click();
   await expect(pg.getByText('review_required').first()).toBeVisible({ timeout: 15_000 });
   await pg.getByText('блокеров: 2').click();
@@ -330,6 +334,29 @@ test('V14.6a: feature mapping — допуск, предложенный чер�
     run_id: 'identifier', split_group_id: 'group', scenario_type: 'feature', scenario_type_ru: 'ignore', likelihood: 'feature', created_at: 'ignore', impact_score: 'target',
   });
   // обучения, моделей, inference и публикации для внешних данных нет
+  await expect(pg.getByRole('button', { name: /обуч/i })).toHaveCount(0);
+  expect(violations).toEqual([]);
+});
+
+test('V14.6a.1: версия без target → «Новая версия с другой target-колонкой» (без повторной загрузки)', async ({ page: pg }) => {
+  const posted: unknown[] = [];
+  pg.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith('/reprofiling-jobs')) posted.push(r.postDataJSON()); });
+  const { violations } = await mockApi(pg, { loggedIn: true, as: 'b.lee', scenarioTarget: null });
+  await pg.goto(`/risks/datasets?asset=${XS}&version=${XSV}`);
+  await expect(pg.getByText(/Версия профилирована без target-колонки/)).toBeVisible();
+  await expect(pg.getByText('Mapping можно создать только для версии, допущенной к внешнему обучению')).toBeVisible();
+  await expect(pg.getByRole('button', { name: 'Создать mapping' })).toHaveCount(0);
+
+  await pg.getByRole('button', { name: 'Новая версия с другой target-колонкой' }).click();
+  const dialog = pg.getByRole('dialog').filter({ hasText: 'Создать новую версию' });
+  await expect(dialog.getByText(/Решения по находкам, provenance и одобрения не копируются/)).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Создать новую версию' })).toBeDisabled();
+  await dialog.getByLabel('Target-колонка').selectOption('impact_score');
+  await dialog.getByRole('button', { name: 'Создать новую версию' }).click();
+  await expect(pg.getByText('Новая версия поставлена на проверку')).toBeVisible();
+  await expect(pg.getByText('новая версия того же файла')).toBeVisible();
+  expect(posted).toEqual([{ dataset_name: 'scenario_dataset', target_column: 'impact_score' }]);
+  // загрузка файла не выполнялась; обучение не появилось
   await expect(pg.getByRole('button', { name: /обуч/i })).toHaveCount(0);
   expect(violations).toEqual([]);
 });

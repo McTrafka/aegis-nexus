@@ -77,6 +77,7 @@ export type ExternalDatasetReviewDecisionRead = S['ExternalDatasetReviewDecision
 export type ExternalDatasetReviewSubmissionRead = S['ExternalDatasetReviewSubmissionRead'];
 export type ExternalDatasetReviewHistoryRead = S['ExternalDatasetReviewHistoryRead'];
 export type ExternalDatasetValidationJobCreate = S['ExternalDatasetValidationJobCreate'];
+export type ExternalDatasetReprofileCreate = S['ExternalDatasetReprofileCreate'];
 export type ExternalDatasetValidationJobRead = S['ExternalDatasetValidationJobRead'];
 export type ExternalDatasetValidationJobDetail = S['ExternalDatasetValidationJobDetail'];
 export type ExternalDatasetVersionRead = S['ExternalDatasetVersionRead'];
@@ -125,7 +126,7 @@ export type ActionRead = S['ActionRead'];
 export type ActionPage = S['ActionPage'];
 
 /**
- * Ответы, которые в OpenAPI 0.15.0-working описаны как `object` без схемы:
+ * Ответы, которые в OpenAPI 0.15.1-working описаны как `object` без схемы:
  * result, cascade-trace, simulation-comparisons, ml-capabilities,
  * simulation-capabilities, publication/approve. Читаются через нормализаторы (src/lib).
  */
