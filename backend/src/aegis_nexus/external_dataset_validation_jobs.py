@@ -42,7 +42,7 @@ _REVALIDATABLE = frozenset({"quarantined", "profiled", "review_required", "faile
 
 JOB_COLUMNS = """
     j.id, j.asset_id, j.dataset_name, j.target_column, j.status, j.profiler_version, j.max_rows,
-    j.outcome, j.failure_code, j.dataset_version_id, j.created_at,
+    j.outcome, j.failure_code, j.dataset_version_id, j.based_on_version_id, j.created_at,
     j.started_at, j.completed_at
 """
 
@@ -347,7 +347,7 @@ def create_validation_job(
             """
             SELECT id, dataset_name, target_column FROM ml_dataset_validation_job
             WHERE asset_id = :asset_id AND profiler_version = :profiler_version
-              AND status IN ('queued', 'running', 'completed')
+              AND status IN ('queued', 'running', 'completed') AND based_on_version_id IS NULL
             """
         ),
         {"asset_id": asset_id, "profiler_version": PROFILER_VERSION},
@@ -362,6 +362,31 @@ def create_validation_job(
             )
         return existing["id"], False
 
+    return _enqueue_job(
+        connection,
+        user=user,
+        asset=asset,
+        dataset_name=dataset_name,
+        target_column=target_column,
+        settings=settings,
+        correlation_id=correlation_id,
+        based_on_version_id=None,
+    ), True
+
+
+def _enqueue_job(
+    connection: Connection,
+    *,
+    user: AuthenticatedUser,
+    asset,
+    dataset_name: str,
+    target_column: str | None,
+    settings: Settings,
+    correlation_id: str,
+    based_on_version_id: UUID | None,
+) -> UUID:
+    """Insert a queued job for a locked asset (format, state and capacity checked here)."""
+    asset_id = asset["id"]
     if asset["asset_format"] not in PROFILE_READY_FORMATS:
         raise ProblemException(
             status=422,
@@ -398,11 +423,11 @@ def create_validation_job(
             """
             INSERT INTO ml_dataset_validation_job (
                 id, organization_id, asset_id, dataset_name, target_column, status,
-                profiler_version, max_rows, asset_status_before, requested_by
+                profiler_version, max_rows, asset_status_before, requested_by, based_on_version_id
             ) VALUES (
                 :id, :organization_id, :asset_id, :dataset_name, :target_column, 'queued',
                 :profiler_version, :max_rows, CAST(:asset_status_before AS ml_ingestion_status),
-                :requested_by
+                :requested_by, :based_on_version_id
             )
             """
         ),
@@ -416,29 +441,165 @@ def create_validation_job(
             "max_rows": settings.ml_profile_max_rows,
             "asset_status_before": status,
             "requested_by": user.id,
+            "based_on_version_id": based_on_version_id,
         },
     )
     connection.execute(
         text("UPDATE ml_dataset_asset SET status = 'validating' WHERE id = :id"),
         {"id": asset_id},
     )
+    details = {
+        "asset_id": str(asset_id),
+        "profiler_version": PROFILER_VERSION,
+        "max_rows": settings.ml_profile_max_rows,
+        "asset_status_before": status,
+        "target_column_set": target_column is not None,
+    }
+    if based_on_version_id is not None:
+        details["based_on_version_id"] = str(based_on_version_id)
     append_audit(
         connection,
         user=user,
-        action="ml.external_datasets.validation_job.create",
+        action="ml.external_datasets.validation_job.reprofile"
+        if based_on_version_id is not None
+        else "ml.external_datasets.validation_job.create",
         object_type="ml_dataset_validation_job",
         object_id=job_id,
         result="success",
         correlation_id=correlation_id,
-        details={
-            "asset_id": str(asset_id),
-            "profiler_version": PROFILER_VERSION,
-            "max_rows": settings.ml_profile_max_rows,
-            "asset_status_before": status,
-            "target_column_set": target_column is not None,
-        },
+        details=details,
     )
-    return job_id, True
+    return job_id
+
+
+_REPROFILE_BASE_STATUSES = frozenset({"profiled", "review_required", "approved", "rejected"})
+
+
+def create_reprofile_job(
+    connection: Connection,
+    *,
+    user: AuthenticatedUser,
+    base_version_id: UUID,
+    dataset_name: str,
+    target_column: str,
+    settings: Settings,
+    correlation_id: str,
+) -> tuple[UUID, bool]:
+    """Re-profile the quarantined bytes of an existing version's asset into a NEW version.
+
+    The base version is only read. The new version gets its own profile, findings,
+    checksum and review history; provenance, finding resolutions, submission and
+    approvals are never copied. Returns (job_id, created).
+    """
+    connection.execute(
+        text("SELECT pg_advisory_xact_lock(hashtext(:key))"),
+        {"key": _JOB_CREATION_LOCK},
+    )
+    base = connection.execute(
+        text(
+            """
+            SELECT v.id, v.asset_id, v.status::text AS status, v.target_column
+            FROM ml_external_dataset_version v
+            WHERE v.id = :id AND v.organization_id = :organization_id
+            """
+        ),
+        {"id": base_version_id, "organization_id": user.organization_id},
+    ).mappings().one_or_none()
+    if base is None:
+        raise not_found("version")
+    asset = connection.execute(
+        text(
+            """
+            SELECT id, asset_format::text AS asset_format, status::text AS status
+            FROM ml_dataset_asset
+            WHERE id = :id AND organization_id = :organization_id
+            FOR UPDATE
+            """
+        ),
+        {"id": base["asset_id"], "organization_id": user.organization_id},
+    ).mappings().one()
+
+    _expire_stale_jobs(connection, settings)
+
+    if base["status"] not in _REPROFILE_BASE_STATUSES:
+        raise ProblemException(
+            status=409,
+            code="ml.dataset.reprofile_base_invalid",
+            title="Dataset version cannot be re-profiled",
+            detail="Only profiled, review-required, approved or rejected versions can be re-profiled",
+        )
+    profiled = connection.execute(
+        text(
+            """
+            SELECT source_name, normalized_name FROM ml_dataset_column
+            WHERE dataset_version_id = :id AND :target IN (source_name, normalized_name)
+            ORDER BY (source_name = :target) DESC LIMIT 1
+            """
+        ),
+        {"id": base["id"], "target": target_column},
+    ).mappings().one_or_none()
+    if profiled is None:
+        raise ProblemException(
+            status=422,
+            code="ml.dataset.reprofile_target_unknown",
+            title="Target column not found",
+            detail="The target column is not a profiled column of the base version",
+        )
+    # The profiler matches the target against the file header: store the source name.
+    target_column = profiled["source_name"]
+    if base["target_column"] is not None and base["target_column"] in (
+        profiled["source_name"], profiled["normalized_name"]
+    ):
+        raise ProblemException(
+            status=409,
+            code="ml.dataset.reprofile_target_unchanged",
+            title="Target column unchanged",
+            detail="The base version was already profiled with this target column",
+        )
+
+    existing = connection.execute(
+        text(
+            """
+            SELECT id, dataset_name FROM ml_dataset_validation_job
+            WHERE based_on_version_id = :base AND profiler_version = :profiler_version
+              AND target_column = :target AND status IN ('queued', 'running', 'completed')
+            """
+        ),
+        {"base": base["id"], "profiler_version": PROFILER_VERSION, "target": target_column},
+    ).mappings().one_or_none()
+    if existing is not None:
+        if existing["dataset_name"] != dataset_name:
+            raise ProblemException(
+                status=409,
+                code="ml.dataset.validation_job_exists",
+                title="Validation job already exists",
+                detail="This version was already re-profiled with this target column under another dataset name",
+            )
+        return existing["id"], False
+    if connection.execute(
+        text(
+            "SELECT EXISTS (SELECT 1 FROM ml_dataset_validation_job "
+            "WHERE asset_id = :id AND status IN ('queued', 'running'))"
+        ),
+        {"id": asset["id"]},
+    ).scalar_one():
+        raise ProblemException(
+            status=409,
+            code="ml.dataset.validation_job_active",
+            title="Validation in progress",
+            detail="Another validation of this dataset file is in progress; retry later",
+        )
+
+    return _enqueue_job(
+        connection,
+        user=user,
+        asset=asset,
+        dataset_name=dataset_name,
+        target_column=target_column,
+        settings=settings,
+        correlation_id=correlation_id,
+        based_on_version_id=base["id"],
+    ), True
 
 
 # ------------------------------------------------------------------ job execution

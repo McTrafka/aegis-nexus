@@ -21,9 +21,14 @@ def test_0009_is_transactional_forward_only_and_registered() -> None:
         assert forbidden not in sql, forbidden
 
 
-def test_0009_and_0010_are_the_latest_migrations_and_earlier_ones_are_untouched() -> None:
+def test_0009_and_0010_follow_0008_and_earlier_ones_are_untouched() -> None:
     numbered = sorted(p.name for p in MIGRATIONS.iterdir() if re.match(r"^\d{4}_", p.name))
-    assert numbered[-2:] == ["0009_external_training_mapping.sql", "0010_external_mapping_continuous_target.sql"]
+    position = numbered.index("0009_external_training_mapping.sql")
+    assert numbered[position - 1:position + 2] == [
+        "0008_external_dataset_approval.sql",
+        "0009_external_training_mapping.sql",
+        "0010_external_mapping_continuous_target.sql",
+    ]
     for earlier in ("0005", "0006", "0007", "0008"):
         assert earlier not in re.findall(r"VALUES \('(\d{4})'", text())
 

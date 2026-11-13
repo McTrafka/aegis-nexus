@@ -1,4 +1,4 @@
-// Пути API строго по contract/openapi-0.15.0-working.json (AEGIS NEXUS API 0.15.0-working).
+// Пути API строго по contract/openapi-0.15.1-working.json (AEGIS NEXUS API 0.15.1-working).
 // Каждый путь проверяется contract-тестом (src/api/contract.test.ts): метод и шаблон
 // должны существовать в OpenAPI. Новые пути добавлять только после появления в контракте.
 
@@ -85,6 +85,7 @@ export const endpoints = {
     reviewSubmission: (versionId: string) => `/ml/external-datasets/versions/${enc(versionId)}/review-submission`,
     reviewHistory: (versionId: string) => `/ml/external-datasets/versions/${enc(versionId)}/review-history`,
     reviewDecisions: (versionId: string) => `/ml/external-datasets/versions/${enc(versionId)}/review-decisions`,
+    reprofilingJobs: (versionId: string) => `/ml/external-datasets/versions/${enc(versionId)}/reprofiling-jobs`,
     detectorRules: '/ml/external-datasets/detector-rules',
   },
   externalTraining: {

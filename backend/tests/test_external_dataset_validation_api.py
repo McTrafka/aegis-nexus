@@ -34,6 +34,7 @@ MIGRATIONS = [
     "0008_external_dataset_approval.sql",
     "0009_external_training_mapping.sql",
     "0010_external_mapping_continuous_target.sql",
+    "0011_external_dataset_reprofiling.sql",
 ]
 PASSWORD = "it-" + secrets.token_hex(12)
 APP_PASSWORD = "app-" + secrets.token_hex(8)

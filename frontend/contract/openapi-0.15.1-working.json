@@ -2219,6 +2219,31 @@
         "title": "ExternalDatasetProvenanceRead",
         "type": "object"
       },
+      "ExternalDatasetReprofileCreate": {
+        "additionalProperties": false,
+        "description": "New version of an existing dataset file with an explicit target column (V14.6a.1).",
+        "properties": {
+          "dataset_name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Dataset Name",
+            "type": "string"
+          },
+          "target_column": {
+            "description": "Profiled column of the base version (source or normalized name) used as the target",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Target Column",
+            "type": "string"
+          }
+        },
+        "required": [
+          "dataset_name",
+          "target_column"
+        ],
+        "title": "ExternalDatasetReprofileCreate",
+        "type": "object"
+      },
       "ExternalDatasetReviewDecisionCreate": {
         "additionalProperties": false,
         "properties": {
@@ -2413,6 +2438,19 @@
             "title": "Asset Id",
             "type": "string"
           },
+          "based_on_version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Base version of a re-profiling job; null for the initial validation of an upload",
+            "title": "Based On Version Id"
+          },
           "completed_at": {
             "anyOf": [
               {
@@ -2546,6 +2584,7 @@
           "outcome",
           "failure_code",
           "dataset_version_id",
+          "based_on_version_id",
           "training_eligible",
           "created_at",
           "started_at",
@@ -2562,6 +2601,19 @@
             "format": "uuid",
             "title": "Asset Id",
             "type": "string"
+          },
+          "based_on_version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Base version of a re-profiling job; null for the initial validation of an upload",
+            "title": "Based On Version Id"
           },
           "completed_at": {
             "anyOf": [
@@ -2686,6 +2738,7 @@
           "outcome",
           "failure_code",
           "dataset_version_id",
+          "based_on_version_id",
           "training_eligible",
           "created_at",
           "started_at",
@@ -5994,7 +6047,7 @@
   "info": {
     "description": "AEGIS NEXUS API with local synthetic-only ML analytics.",
     "title": "AEGIS NEXUS API",
-    "version": "0.15.0-working"
+    "version": "0.15.1-working"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -7203,6 +7256,70 @@
           }
         },
         "summary": "Record External Dataset Provenance",
+        "tags": [
+          "External ML datasets"
+        ]
+      }
+    },
+    "/api/v1/ml/external-datasets/versions/{version_id}/reprofiling-jobs": {
+      "post": {
+        "description": "Re-profile the already quarantined file of a version into a NEW version.\n\nNo bytes are uploaded again. The base version is not changed (an approved\nversion stays approved). The new version needs its own provenance, finding\nresolutions, review submission and two approvals; nothing is copied.",
+        "operationId": "create_external_dataset_reprofiling_job_api_v1_ml_external_datasets_versions__version_id__reprofiling_jobs_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExternalDatasetReprofileCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalDatasetValidationJobRead"
+                }
+              }
+            },
+            "description": "Existing job returned (idempotent repeat)"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalDatasetValidationJobRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create External Dataset Reprofiling Job",
         "tags": [
           "External ML datasets"
         ]

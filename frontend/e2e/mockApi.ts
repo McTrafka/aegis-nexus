@@ -1,5 +1,5 @@
 // Подмена API для Playwright (в production-сборку не попадает).
-// Каждый запрос UI проверяется против OpenAPI 0.15.0-working, каждая фикстура — против схемы ответа.
+// Каждый запрос UI проверяется против OpenAPI 0.15.1-working, каждая фикстура — против схемы ответа.
 
 import type { Page, Route } from '@playwright/test';
 import { readFileSync } from 'node:fs';
@@ -7,7 +7,7 @@ import { validateRequest, validateValue, type OpenApiDoc } from '../src/api/open
 
 // Playwright загружает e2e как ESM: импорт JSON без import attributes в Node 22 запрещён,
 // поэтому контракт читается из файла.
-const spec = JSON.parse(readFileSync(new URL('../contract/openapi-0.15.0-working.json', import.meta.url), 'utf8')) as OpenApiDoc;
+const spec = JSON.parse(readFileSync(new URL('../contract/openapi-0.15.1-working.json', import.meta.url), 'utf8')) as OpenApiDoc;
 const T0 = '2026-11-04T08:00:00Z';
 const ORG = '00000000-0000-4000-8000-000000000000';
 const U = '00000000-0000-4000-8000-0000000000aa';
@@ -134,7 +134,10 @@ const mlModel = (status: 'draft' | 'published') =>
 const json = (route: Route, body: unknown, status = 200, headers: Record<string, string> = {}) =>
   route.fulfill({ status, contentType: status >= 400 ? 'application/problem+json' : 'application/json', body: JSON.stringify(body), headers });
 
-export async function mockApi(pg: Page, opts: { loggedIn?: boolean; as?: MockUser; dataset?: 'fresh' | 'ready' } = {}) {
+export async function mockApi(pg: Page, opts: { loggedIn?: boolean; as?: MockUser; dataset?: 'fresh' | 'ready'; scenarioTarget?: string | null } = {}) {
+  // V14.6a.1: версия датасета сценариев, утверждённая без target (как на сервере до перепрофилирования).
+  const scenarioTarget = opts.scenarioTarget === undefined ? 'impact_score' : opts.scenarioTarget;
+  let reprofileJob: Record<string, unknown> | null = null;
   let loggedIn = !!opts.loggedIn;
   let me: MockUser = opts.as ?? 'a.kim';
   let mlStatus: 'draft' | 'published' = 'draft';
@@ -174,8 +177,8 @@ export async function mockApi(pg: Page, opts: { loggedIn?: boolean; as?: MockUse
     expected_min: null, expected_max: null, out_of_range_count: 0,
   });
   const scenarioVersion = () => fx('ExternalDatasetVersionRead', {
-    id: XSV, asset_id: XS, name: 'scenario_dataset', version_no: 1, dataset_mode: 'external', status: 'approved', training_eligible: true,
-    target_column: 'impact_score', row_count: 1200, column_count: 7, missing_cell_count: 0, duplicate_row_count: 0, profiler_version: 'external-profiler-2.0',
+    id: XSV, asset_id: XS, name: 'scenario_dataset', version_no: 1, dataset_mode: 'external', status: 'approved', training_eligible: scenarioTarget !== null,
+    target_column: scenarioTarget, row_count: 1200, column_count: 7, missing_cell_count: 0, duplicate_row_count: 0, profiler_version: 'external-profiler-2.0',
     report_format: 'aegis-dataset-report/2', detector_ruleset: 'aegis-detectors-2026.11', profile_checksum: 'f'.repeat(64), failure_code: null, created_at: T0, profiled_at: T0,
     policy: { approvable: true, blockers: [] },
     columns: [
@@ -198,7 +201,7 @@ export async function mockApi(pg: Page, opts: { loggedIn?: boolean; as?: MockUse
   const extJobRead = () => fx('ExternalDatasetValidationJobRead', {
     id: XJ, asset_id: XA, dataset_name: 'customers', target_column: null, status: extJob === 'completed' ? 'completed' : 'running',
     profiler_version: 'profiler-1.0', max_rows: 100000, outcome: extJob === 'completed' ? 'review_required' : null, failure_code: null,
-    dataset_version_id: extJob === 'completed' ? XV : null, training_eligible: false, created_at: T0, started_at: T0, completed_at: extJob === 'completed' ? T0 : null,
+    dataset_version_id: extJob === 'completed' ? XV : null, based_on_version_id: null, training_eligible: false, created_at: T0, started_at: T0, completed_at: extJob === 'completed' ? T0 : null,
   });
   const extVersion = () => {
     const blockers = [
@@ -264,7 +267,7 @@ export async function mockApi(pg: Page, opts: { loggedIn?: boolean; as?: MockUse
     if (p === '/health/live') return json(route, fx('LiveResponse', { status: 'alive' }));
     if (p === '/api-contract') return json(route, fx('ApiContractResponse', { version: spec.info.version, status: 'working', openapi_url: '/api/openapi.json' }));
     if (p === '/simulation-capabilities') return json(route, { modes: ['deterministic', 'monte_carlo'], max_iterations: 5000, max_steps: 100 });
-    if (p === '/version') return json(route, fx('VersionResponse', { name: 'aegis', version: '0.15.0-working', document_status: 'working', environment: 'test', checked_at: T0 }));
+    if (p === '/version') return json(route, fx('VersionResponse', { name: 'aegis', version: '0.15.1-working', document_status: 'working', environment: 'test', checked_at: T0 }));
     if (p === '/models') return json(route, page('aegis_nexus__routers__infrastructure__ModelPage', [model, model2]));
     if (p === `/models/${M}`) return json(route, model, 200, { ETag: '"m-v3"' });
     if (p === `/models/${M2}`) return json(route, model2, 200, { ETag: '"m2-v1"' });
@@ -329,7 +332,15 @@ export async function mockApi(pg: Page, opts: { loggedIn?: boolean; as?: MockUse
     if (p === `/ml/external-datasets/uploads/${XB}/profiles`) return json(route, [xbVersion()]);
     // --- V14.6a external training (eligibility + mapping; обучение отключено) ---
     if (p === `/ml/external-datasets/uploads/${XS}`) return json(route, fx('ExternalDatasetAssetRead', { id: XS, original_filename: 'scenario_dataset.csv', asset_format: 'csv', declared_media_type: 'text/csv', detected_media_type: 'text/csv', byte_size: 4096, sha256: 'c'.repeat(64), status: 'approved', created_at: T0 }));
-    if (p === `/ml/external-datasets/uploads/${XS}/validation-jobs`) return json(route, []);
+    if (p === `/ml/external-datasets/uploads/${XS}/validation-jobs`) return json(route, reprofileJob ? [fx('ExternalDatasetValidationJobRead', reprofileJob)] : []);
+    if (p === `/ml/external-datasets/versions/${XSV}/reprofiling-jobs` && m === 'POST') {
+      reprofileJob = {
+        id: XSV.replace(/51$/, '60'), asset_id: XS, dataset_name: body.dataset_name, target_column: body.target_column,
+        status: 'queued', profiler_version: 'external-profiler-2.0', max_rows: 500000, outcome: null, failure_code: null,
+        dataset_version_id: null, based_on_version_id: XSV, training_eligible: false, created_at: T0, started_at: null, completed_at: null,
+      };
+      return json(route, fx('ExternalDatasetValidationJobRead', reprofileJob), 202, { Location: `/api/v1/ml/external-datasets/validation-jobs/${reprofileJob.id}` });
+    }
     if (p === `/ml/external-datasets/uploads/${XS}/profiles`) return json(route, [scenarioVersion()]);
     if (p === `/ml/external-datasets/versions/${XSV}`) return json(route, scenarioVersion());
     if (p === `/ml/external-datasets/versions/${XSV}/provenance`) return json(route, { status: 404, title: 'Provenance not recorded', code: 'ml.dataset.provenance_not_found' }, 404);
@@ -343,7 +354,8 @@ export async function mockApi(pg: Page, opts: { loggedIn?: boolean; as?: MockUse
       }));
     }
     if (p === `/ml/external-training/dataset-versions/${XSV}/training-eligibility`) {
-      return json(route, fx('ExternalTrainingEligibilityRead', { dataset_version_id: XSV, evaluated_at: T0, rule_version: 'v14.6a-1', eligible: true, blockers: [], approved_mapping: null, training_enabled: false }));
+      const blockers = scenarioTarget === null ? [{ code: 'policy.target_not_profiled' }] : [];
+      return json(route, fx('ExternalTrainingEligibilityRead', { dataset_version_id: XSV, evaluated_at: T0, rule_version: 'v14.6a-1', eligible: blockers.length === 0, blockers, approved_mapping: null, training_enabled: false }));
     }
     if (p === `/ml/external-training/dataset-versions/${XSV}/mappings` && m === 'POST') {
       fmMapping = {

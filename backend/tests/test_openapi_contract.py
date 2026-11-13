@@ -16,11 +16,11 @@ def test_frozen_v1_paths_remain_available_in_extended_runtime() -> None:
                 assert method in current["paths"][path]
 
 
-def test_v14_6a_runtime_snapshot_matches_application() -> None:
-    snapshot = Path(aegis_nexus.__file__).with_name("openapi-v1.5.json")
+def test_v14_6a1_runtime_snapshot_matches_application() -> None:
+    snapshot = Path(aegis_nexus.__file__).with_name("openapi-v1.6.json")
     expected = json.loads(snapshot.read_text(encoding="utf-8"))
     assert expected == app.openapi()
-    assert expected["info"]["version"] == "0.15.0-working"
+    assert expected["info"]["version"] == "0.15.1-working"
     assert "/api/v1/risks" in expected["paths"]
     assert "/api/v1/risk-dashboard" in expected["paths"]
 
@@ -165,3 +165,24 @@ def test_v14_6a_external_training_contract_is_exact_and_additive() -> None:
     assert decision["decision"]["enum"] == ["approve", "reject"]
     assert schemas["ExternalTrainingEligibilityRead"]["properties"]["training_enabled"]["const"] is False
     assert "rationale" not in schemas["FeatureMappingDecisionRead"]["properties"]
+
+
+def test_v14_6a1_reprofiling_contract_is_additive_and_strict() -> None:
+    current = app.openapi()
+    operation = current["paths"]["/api/v1/ml/external-datasets/versions/{version_id}/reprofiling-jobs"]
+    assert set(operation) == {"post"}
+    post = operation["post"]
+    assert post["requestBody"]["content"]["application/json"]["schema"] == {
+        "$ref": "#/components/schemas/ExternalDatasetReprofileCreate"
+    }
+    assert {"200", "202"} <= set(post["responses"])
+    schemas = current["components"]["schemas"]
+    body = schemas["ExternalDatasetReprofileCreate"]
+    assert body["additionalProperties"] is False
+    assert set(body["properties"]) == {"dataset_name", "target_column"}
+    assert sorted(body["required"]) == ["dataset_name", "target_column"]
+    job = schemas["ExternalDatasetValidationJobRead"]
+    assert "based_on_version_id" in job["properties"] and job["properties"]["training_eligible"]["const"] is False
+    # No training, inference or publication operation for external datasets was added.
+    external = [path for path in current["paths"] if path.startswith("/api/v1/ml/external-training/")]
+    assert len(external) == 5

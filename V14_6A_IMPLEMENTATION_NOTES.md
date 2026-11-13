@@ -147,3 +147,15 @@ names or values, category labels, rationales, provenance text or exception messa
    preprocessing and training-config checksums; profiler temporal type inference.
 5. Tests: lease expiry and retry, accounting invariant, group/time leakage, checksum drift fail-closed,
    resource limits, no network in the worker, quarantine read only in the worker.
+
+## V14.6a.1 — re-profiling an existing file into a new version (contract 0.15.1-working)
+
+Root cause, API/DB diff, deployment and the dataset №2 procedure: `README_RELEASE_V14_6A1.md`,
+`CHANGELOG_V14_6A1.md`. Summary:
+
+- `POST /api/v1/ml/external-datasets/versions/{version_id}/reprofiling-jobs` re-reads the quarantined bytes of a version's
+  file with an explicit target column and creates a new version (next `version_no`).
+- The base version is only read. Provenance, finding resolutions, submission and approvals are never copied.
+- Migration 0011 adds job lineage (`based_on_version_id`), keeps the initial-validation uniqueness, allows one effective
+  re-profiling job per base/profiler/target and one active job per file.
+- Training eligibility, the mapping policy and the disabled external training are unchanged.

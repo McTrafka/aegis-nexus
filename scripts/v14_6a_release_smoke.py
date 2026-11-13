@@ -1,10 +1,11 @@
 """V14.6a release smoke test (read-mostly).
 
-Checks a deployed 0.15.0-working release without changing governed data:
+Checks a deployed 0.15.1-working release without changing governed data:
 
 - API version, health and security-relevant capabilities;
 - frontend reachable, the SPA serves the dataset page and the bundle contains the
-  V14.6a Feature Mapping client (ASCII markers only);
+  V14.6a Feature Mapping and V14.6a.1 re-profiling client (ASCII markers only);
+- the published OpenAPI contains the re-profiling operation (it is never called);
 - existing V14/V14.5 read paths (uploads, versions, review history, provenance,
   detector rules, risks, simulation runs, synthetic ML registry);
 - every approved external dataset version is still approved and returns a
@@ -52,14 +53,14 @@ import urllib.request
 BASE = os.environ.get("AEGIS_SMOKE_BASE_URL", "http://192.168.1.192:8080").rstrip("/")
 FRONTEND_CHECK = os.environ.get("AEGIS_SMOKE_FRONTEND_CHECK", "1") != "0"
 API = BASE + "/api/v1"
-EXPECTED_VERSION = "0.15.0-working"
+EXPECTED_VERSION = "0.15.1-working"
 DATASETS = API + "/ml/external-datasets"
 TRAINING = API + "/ml/external-training"
 TIMEOUT = 60
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 # Markers that only the V14.6a frontend bundle contains (ASCII: bundlers may escape
 # non-ASCII UI text).
-BUNDLE_MARKERS = ("/training-eligibility", "/ml/external-training/")
+BUNDLE_MARKERS = ("/training-eligibility", "/ml/external-training/", "/reprofiling-jobs")
 
 
 class SmokeFailure(SystemExit):
@@ -167,7 +168,11 @@ def check_platform(anonymous: Session) -> None:
         fail(f"API version is {version.get('version')}, expected {EXPECTED_VERSION}")
     anonymous.json("health live", "GET", API + "/health/live")
     anonymous.json("health ready", "GET", API + "/health/ready")
-    ok("API version and health", EXPECTED_VERSION)
+    _, document = anonymous.json("OpenAPI document", "GET", BASE + "/api/openapi.json")
+    reprofile = document["paths"].get("/api/v1/ml/external-datasets/versions/{version_id}/reprofiling-jobs", {})
+    if set(reprofile) != {"post"}:
+        fail("OpenAPI lacks the V14.6a.1 re-profiling operation")
+    ok("API version and health", f"{EXPECTED_VERSION}, re-profiling operation published")
 
 
 def check_frontend(anonymous: Session) -> None:

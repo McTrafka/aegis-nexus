@@ -36,6 +36,7 @@ import type {
   ExternalDatasetFindingResolutionCreate,
   ExternalDatasetProvenanceCreate,
   ExternalDatasetProvenanceRead,
+  ExternalDatasetReprofileCreate,
   ExternalDatasetValidationJobCreate,
   ExternalDatasetValidationJobDetail,
   ExternalDatasetValidationJobRead,
@@ -383,6 +384,9 @@ export const api = {
     // 202 — новое задание, 200 — повтор возвращает существующее (идемпотентно).
     startValidation: (assetId: string, body: ExternalDatasetValidationJobCreate) =>
       data(apiRequest<ExternalDatasetValidationJobRead>(E.externalDatasets.validationJobs(assetId), { method: 'POST', json: pickFields(body, ['dataset_name', 'target_column']) })),
+    /** V14.6a.1: новая версия того же файла с явной target-колонкой (без повторной загрузки). */
+    reprofile: (versionId: string, body: ExternalDatasetReprofileCreate) =>
+      data(apiRequest<ExternalDatasetValidationJobRead>(E.externalDatasets.reprofilingJobs(versionId), { method: 'POST', json: pickFields(body, ['dataset_name', 'target_column']) })),
     validationJobs: (assetId: string, signal?: AbortSignal) =>
       data(apiRequest<ExternalDatasetValidationJobRead[]>(E.externalDatasets.validationJobs(assetId), { signal })),
     validationJob: (id: string, signal?: AbortSignal) =>
@@ -542,6 +546,7 @@ export const USED_OPERATIONS: ReadonlyArray<{ method: string; path: string; purp
   { method: 'POST', path: '/api/v1/ml/external-datasets/versions/{version_id}/review-decisions', purpose: 'Approve / reject версии (V14.5)' },
   { method: 'GET', path: '/api/v1/ml/external-datasets/uploads/{asset_id}', purpose: 'Внешний датасет в карантине' },
   { method: 'POST', path: '/api/v1/ml/external-datasets/uploads/{asset_id}/validation-jobs', purpose: 'Запуск проверки и профилирования' },
+  { method: 'POST', path: '/api/v1/ml/external-datasets/versions/{version_id}/reprofiling-jobs', purpose: 'Новая версия того же файла с другой target-колонкой' },
   { method: 'GET', path: '/api/v1/ml/external-datasets/uploads/{asset_id}/validation-jobs', purpose: 'Задания проверки датасета' },
   { method: 'GET', path: '/api/v1/ml/external-datasets/validation-jobs/{job_id}', purpose: 'Статус и отчёт проверки' },
   { method: 'GET', path: '/api/v1/ml/external-datasets/uploads/{asset_id}/profiles', purpose: 'Версии профиля датасета' },

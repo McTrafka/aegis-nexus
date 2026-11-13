@@ -1,5 +1,5 @@
 // АВТОГЕНЕРИРУЕМЫЙ ФАЙЛ — не редактировать вручную.
-// Источник: AEGIS NEXUS API 0.15.0-working (OpenAPI 3.1.0)
+// Источник: AEGIS NEXUS API 0.15.1-working (OpenAPI 3.1.0)
 // Обновление: npm run gen:api
 
 export interface components {
@@ -314,6 +314,11 @@ export interface components {
       source_owner: string;
       source_uri: string | null;
     };
+    /** New version of an existing dataset file with an explicit target column (V14.6a.1). */
+    ExternalDatasetReprofileCreate: {
+      dataset_name: string;
+      target_column: string;
+    };
     ExternalDatasetReviewDecisionCreate: {
       decision: "approved" | "rejected";
       rationale: string;
@@ -344,6 +349,7 @@ export interface components {
     };
     ExternalDatasetValidationJobDetail: {
       asset_id: string;
+      based_on_version_id: string | null;
       completed_at: string | null;
       created_at: string;
       dataset_name: string;
@@ -361,6 +367,7 @@ export interface components {
     };
     ExternalDatasetValidationJobRead: {
       asset_id: string;
+      based_on_version_id: string | null;
       completed_at: string | null;
       created_at: string;
       dataset_name: string;

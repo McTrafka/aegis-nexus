@@ -1,5 +1,5 @@
 // V14.6a: допуск версии внешнего датасета к обучению и feature mapping.
-// Операции /api/v1/ml/external-training (OpenAPI 0.15.0-working): eligibility, список версий
+// Операции /api/v1/ml/external-training (OpenAPI 0.15.1-working): eligibility, список версий
 // mapping, создание и правка черновика (PUT с If-Match), отправка (If-Match), approve/reject.
 // Обучение на внешних данных в V14.6a отключено: здесь нет запуска обучения, моделей,
 // inference и публикации. Значения ячеек датасета не запрашиваются и не показываются.

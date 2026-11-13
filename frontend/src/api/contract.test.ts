@@ -1,8 +1,8 @@
 // Contract-тесты: каждый запрос клиента проверяется на точный метод, URL, payload и
-// заголовки, а также автоматически валидируется против contract/openapi-0.15.0-working.json.
+// заголовки, а также автоматически валидируется против contract/openapi-0.15.1-working.json.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import specJson from '../../contract/openapi-0.15.0-working.json';
+import specJson from '../../contract/openapi-0.15.1-working.json';
 import generatedTypes from './schema.d.ts?raw';
 import { contractVersionModule, openapiToTs } from '../../scripts/openapi-to-ts.mjs';
 import versionModule from './contractVersion.ts?raw';
@@ -65,7 +65,7 @@ describe('сгенерированные типы актуальны', () => {
     expect(versionModule).toBe(contractVersionModule(spec));
   });
   it('версия контракта', () => {
-    expect(spec.info.version).toBe('0.15.0-working');
+    expect(spec.info.version).toBe('0.15.1-working');
   });
 });
 
@@ -319,6 +319,11 @@ describe('external datasets (V14.3.2)', () => {
     recorded = [];
     const t = await call(() => api.externalDatasets.startValidation(XA, { dataset_name: 'customers', target_column: 'churn' }));
     expect(t.body).toEqual({ dataset_name: 'customers', target_column: 'churn' });
+  });
+  it('reprofile (V14.6a.1): POST на версию, только dataset_name и target_column', async () => {
+    const extra = { dataset_name: 'scenario', target_column: 'impact_score', based_on_version_id: XA, copy_approvals: true } as unknown as { dataset_name: string; target_column: string };
+    const r = await call(() => api.externalDatasets.reprofile(XA, extra));
+    expect([r.method, r.url, r.body]).toEqual(['POST', `/api/v1/ml/external-datasets/versions/${XA}/reprofiling-jobs`, { dataset_name: 'scenario', target_column: 'impact_score' }]);
   });
   it('чтение актива, заданий, отчёта и версий', async () => {
     const cases: Array<[() => Promise<unknown>, string]> = [
