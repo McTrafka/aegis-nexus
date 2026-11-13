@@ -4,7 +4,15 @@
 FROM node:22-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json* ./
-RUN if [ -f package-lock.json ]; then npm ci; else npm install; fi
+# Resilient dependency install for slow or unstable server links: a persistent
+# BuildKit cache keeps already downloaded tarballs between attempts, and npm
+# retries timed-out fetches instead of failing the whole build.
+RUN --mount=type=cache,target=/root/.npm,sharing=locked \
+    npm config set fetch-retries 6 \
+    && npm config set fetch-retry-mintimeout 20000 \
+    && npm config set fetch-retry-maxtimeout 180000 \
+    && npm config set fetch-timeout 600000 \
+    && if [ -f package-lock.json ]; then npm ci --prefer-offline --no-audit --no-fund; else npm install --no-audit --no-fund; fi
 
 # ---------- 2. test + build ----------
 FROM node:22-alpine AS build
