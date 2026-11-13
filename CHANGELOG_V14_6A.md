@@ -17,3 +17,8 @@
   External training stays disabled.
 - Contract `0.15.0-working`: `openapi-v1.5.json`, `frontend/contract/openapi-0.15.0-working.json`,
   regenerated types and `permissions.json`; image tag `aegis-nexus-api:0.15.0-working`.
+- Continuous (numeric score) targets: migration `0010_external_mapping_continuous_target.sql`, optional
+  `positive_label` and `min_positive` (required for binary, forbidden for continuous), missing-ratio check
+  (experimental 50 % threshold).
+- Frontend: feature mapping card (eligibility, versions, suggested draft editor, submission, two-person review);
+  `PUT` support in the HTTP client; contract tests for all seven external-training operations.

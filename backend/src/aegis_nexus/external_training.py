@@ -47,7 +47,10 @@ TYPE_COMPATIBILITY = {
     "boolean": {"boolean"},
     "datetime": {"date", "datetime"},
 }
-TARGET_INFERRED_TYPES = {"integer", "boolean", "string"}
+TARGET_INFERRED_TYPES = {"binary": {"integer", "boolean", "string"}, "continuous": {"integer", "number"}}
+# Experimental threshold (Project Lead decision 6): features and the target may not be
+# missing in more than half of the profiled rows.
+MAX_MISSING_RATIO = 0.5
 # Roles allowed per training class (design addendum section 2.2).
 ALLOWED_ROLES = {
     "secret": {"ignore"},
@@ -331,6 +334,7 @@ def _profile_context(connection: Connection, version_id: UUID) -> dict[str, Any]
             **dict(row),
             "distinct": int(column_stats.get("distinct_count_lower_bound", 0)),
             "distinct_capped": bool(column_stats.get("distinct_count_capped", False)),
+            "missing_ratio": float(column_stats.get("missing_ratio", 0.0)),
             "codes": set(),
         }
     by_source = {column["source_name"]: name for name, column in columns.items()}
@@ -433,12 +437,15 @@ def build_document(payload: dict[str, Any], context: dict[str, Any], version_id:
             if role == "target":
                 if profile["codes"] & UNUSABLE_QUALITY_CODES:
                     fail(pointer, "mapping.quality_column_unusable")
-                if (
-                    profile["inferred_type"] not in TARGET_INFERRED_TYPES
-                    or profile["distinct"] != 2
-                    or profile["distinct_capped"]
-                ):
+                kind = payload["target"]["kind"]
+                if profile["inferred_type"] not in TARGET_INFERRED_TYPES[kind]:
+                    fail(pointer, "mapping.target_type_incompatible")
+                elif kind == "binary" and (profile["distinct"] != 2 or profile["distinct_capped"]):
                     fail(pointer, "mapping.target_not_binary")
+                elif kind == "continuous" and profile["distinct"] <= 2 and not profile["distinct_capped"]:
+                    fail(pointer, "mapping.target_not_continuous")
+        if role in {"feature", "target"} and profile.get("missing_ratio", 0.0) > MAX_MISSING_RATIO:
+            fail(pointer, "mapping.missing_ratio_excessive")
     for name in columns:
         if name not in seen:
             fail("/columns", "mapping.column_missing")
@@ -464,6 +471,10 @@ def build_document(payload: dict[str, Any], context: dict[str, Any], version_id:
         fail("/target/column", "mapping.target_mismatch")
 
     split = payload["split"]
+    if target["kind"] == "binary" and split.get("min_positive") is None:
+        fail("/split/min_positive", "mapping.split_min_positive_required")
+    if target["kind"] == "continuous" and split.get("min_positive") is not None:
+        fail("/split/min_positive", "mapping.split_min_positive_not_allowed")
     strategy = split["strategy"]
     fractions = split["fractions_percent"]
     if sum(fractions.values()) != 100 or min(fractions.values()) < 5:

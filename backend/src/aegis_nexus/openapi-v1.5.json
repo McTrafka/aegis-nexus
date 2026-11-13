@@ -3289,12 +3289,19 @@
             "title": "Policy Snapshot Checksum"
           },
           "positive_label": {
-            "enum": [
-              "1",
-              "true"
+            "anyOf": [
+              {
+                "enum": [
+                  "1",
+                  "true"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Positive Label",
-            "type": "string"
+            "title": "Positive Label"
           },
           "profile_checksum": {
             "title": "Profile Checksum",
@@ -3414,7 +3421,10 @@
             "type": "string"
           },
           "target_kind": {
-            "const": "binary",
+            "enum": [
+              "binary",
+              "continuous"
+            ],
             "title": "Target Kind",
             "type": "string"
           },
@@ -3499,7 +3509,15 @@
             "title": "Justification"
           },
           "min_positive": {
-            "$ref": "#/components/schemas/SplitMinimums"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SplitMinimums"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required for binary targets, not allowed for continuous targets"
           },
           "min_rows": {
             "$ref": "#/components/schemas/SplitMinimums"
@@ -3518,8 +3536,7 @@
         "required": [
           "strategy",
           "fractions_percent",
-          "min_rows",
-          "min_positive"
+          "min_rows"
         ],
         "title": "FeatureMappingSplit",
         "type": "object"
@@ -3620,23 +3637,33 @@
             "type": "string"
           },
           "kind": {
-            "const": "binary",
+            "description": "binary: two-class target with positive_label; continuous: numeric target (score), no label",
+            "enum": [
+              "binary",
+              "continuous"
+            ],
             "title": "Kind",
             "type": "string"
           },
           "positive_label": {
-            "enum": [
-              "1",
-              "true"
+            "anyOf": [
+              {
+                "enum": [
+                  "1",
+                  "true"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Positive Label",
-            "type": "string"
+            "title": "Positive Label"
           }
         },
         "required": [
           "column",
-          "kind",
-          "positive_label"
+          "kind"
         ],
         "title": "FeatureMappingTarget",
         "type": "object"

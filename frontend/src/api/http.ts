@@ -7,8 +7,8 @@
 import { config } from '../config';
 import { ApiError, toProblem } from './problem';
 
-// PUT не используется: в контракте 0.13.0 нет PUT-операций.
-export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'DELETE';
+// PUT — только редактирование черновика feature mapping (V14.6a, с If-Match).
+export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 export interface RequestOptions {
   method?: HttpMethod;

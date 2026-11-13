@@ -363,6 +363,83 @@ describe('external datasets governance (V14.4)', () => {
   });
 });
 
+describe('external training eligibility and feature mapping (V14.6a)', () => {
+  const FM = '12121212-1212-4212-8212-121212121212';
+  const CK = 'a'.repeat(64);
+  const draft = {
+    feature_schema_version: 'ext-fs-1',
+    target: { column: 'impact_score', kind: 'continuous' as const, positive_label: null, note: 'x' },
+    split: {
+      strategy: 'group' as const, fractions_percent: { train: 70, validation: 15, test: 15, extra: 1 }, embargo_seconds: 0,
+      min_rows: { train: 30, validation: 10, test: 10 }, min_positive: null, dedup: 'none' as const, justification: null,
+    },
+    columns: [
+      { column: 'run_id', role: 'identifier' as const, feature_type: null, transform: null, reason: 'ui only' },
+      { column: 'split_group_id', role: 'group' as const, feature_type: null, transform: null },
+      { column: 'likelihood', role: 'feature' as const, feature_type: 'numeric' as const, transform: { kind: 'numeric' as const, missing: 'median' as const, scale: 'zscore' as const, outliers: 'clip' as const, label: 'x' } },
+      { column: 'scenario_type', role: 'feature' as const, feature_type: 'categorical' as const, transform: { kind: 'categorical' as const, missing: 'category' as const, max_categories: 20, min_frequency: 5 } },
+      { column: 'impact_score', role: 'target' as const, feature_type: null, transform: null },
+      { column: 'scenario_type_ru', role: 'ignore' as const, feature_type: null, transform: null },
+    ],
+  } as unknown as Parameters<typeof api.externalTraining.create>[1];
+  const clean = {
+    feature_schema_version: 'ext-fs-1',
+    target: { column: 'impact_score', kind: 'continuous', positive_label: null },
+    split: {
+      strategy: 'group', fractions_percent: { train: 70, validation: 15, test: 15 }, embargo_seconds: 0,
+      min_rows: { train: 30, validation: 10, test: 10 }, min_positive: null, dedup: 'none', justification: null,
+    },
+    columns: [
+      { column: 'run_id', role: 'identifier', feature_type: null, transform: null },
+      { column: 'split_group_id', role: 'group', feature_type: null, transform: null },
+      { column: 'likelihood', role: 'feature', feature_type: 'numeric', transform: { kind: 'numeric', missing: 'median', scale: 'zscore', outliers: 'clip' } },
+      { column: 'scenario_type', role: 'feature', feature_type: 'categorical', transform: { kind: 'categorical', missing: 'category', max_categories: 20, min_frequency: 5 } },
+      { column: 'impact_score', role: 'target', feature_type: null, transform: null },
+      { column: 'scenario_type_ru', role: 'ignore', feature_type: null, transform: null },
+    ],
+  };
+  it('eligibility и список mapping (только GET, без тела)', async () => {
+    const e = await call(() => api.externalTraining.eligibility(XV));
+    expect([e.method, e.url]).toEqual(['GET', `/api/v1/ml/external-training/dataset-versions/${XV}/training-eligibility`]);
+    recorded = [];
+    const l = await call(() => api.externalTraining.mappings(XV, { status: 'submitted', limit: 20, offset: 0 }));
+    expect([l.method, l.url]).toEqual(['GET', `/api/v1/ml/external-training/dataset-versions/${XV}/mappings?status=submitted&limit=20&offset=0`]);
+  });
+  it('create: только поля схемы на каждом уровне, based_on_mapping_id только при создании', async () => {
+    const r = await call(() => api.externalTraining.create(XV, { ...draft, based_on_mapping_id: FM }));
+    expect([r.method, r.url]).toEqual(['POST', `/api/v1/ml/external-training/dataset-versions/${XV}/mappings`]);
+    expect(r.body).toEqual({ ...clean, based_on_mapping_id: FM });
+  });
+  it('get mapping возвращает ETag', async () => {
+    const res = await api.externalTraining.mapping(FM);
+    expect(res.etag).toBe('"e2"');
+    recorded = [];
+    expect((await call(() => api.externalTraining.mapping(FM))).url).toBe(`/api/v1/ml/external-training/mappings/${FM}`);
+  });
+  it('update: PUT с If-Match, без based_on_mapping_id', async () => {
+    const r = await call(() => api.externalTraining.update(FM, { ...draft, based_on_mapping_id: FM } as never, '"m1"'));
+    expect([r.method, r.url, r.headers.get('If-Match')]).toEqual(['PUT', `/api/v1/ml/external-training/mappings/${FM}`, '"m1"']);
+    expect(r.body).toEqual(clean);
+  });
+  it('submission: POST без тела с If-Match', async () => {
+    const r = await call(() => api.externalTraining.submit(FM, 'm2'));
+    expect([r.method, r.url, r.body, r.headers.get('If-Match')]).toEqual(['POST', `/api/v1/ml/external-training/mappings/${FM}/submission`, undefined, '"m2"']);
+  });
+  it('decision: decision, rationale и оба checksum', async () => {
+    const body = { decision: 'approve', rationale: 'Проверено двумя рецензентами', mapping_checksum: CK, policy_snapshot_checksum: CK, voter_id: 'x' } as never;
+    const r = await call(() => api.externalTraining.decide(FM, body));
+    expect([r.method, r.url]).toEqual(['POST', `/api/v1/ml/external-training/mappings/${FM}/decisions`]);
+    expect(r.body).toEqual({ decision: 'approve', rationale: 'Проверено двумя рецензентами', mapping_checksum: CK, policy_snapshot_checksum: CK });
+  });
+  it('binary target с меткой и неизвестная роль отклоняются контрактом', () => {
+    const url = `/api/v1/ml/external-training/dataset-versions/${XV}/mappings`;
+    const ok = validateRequest(spec, { method: 'POST', url, headers: new Headers(), body: { ...clean, target: { column: 'incident', kind: 'binary', positive_label: '1' } } });
+    expect(ok.errors).toEqual([]);
+    const bad = validateRequest(spec, { method: 'POST', url, headers: new Headers(), body: { ...clean, columns: [{ column: 'a', role: 'ignored' }] } });
+    expect(bad.errors.length > 0).toBe(true);
+  });
+});
+
 describe('risks and response', () => {
   it('list / dashboard / get', async () => {
     expect((await call(() => api.risks.list({ limit: 200, offset: 0 }))).url).toBe('/api/v1/risks?limit=200&offset=0');

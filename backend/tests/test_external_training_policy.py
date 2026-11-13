@@ -180,3 +180,62 @@ def test_duplicates_need_identifier_or_dedup() -> None:
     assert "mapping.dedup_required" in codes_for(payload(columns=entries), ctx)
     split = {**payload()["split"], "dedup": "exact"}
     assert "mapping.dedup_required" not in codes_for(payload(columns=entries, split=split), ctx)
+
+
+# --- continuous (regression) targets, migration 0010 ---
+
+
+def continuous_payload(**changes) -> dict:
+    base = {
+        "target": {"column": "score", "kind": "continuous", "positive_label": None},
+        "split": {**payload()["split"], "min_positive": None},
+        "columns": [*replace(payload()["columns"], "incident", role="ignore"),
+                    {"column": "score", "role": "target", "feature_type": None, "transform": None}],
+    }
+    base.update(changes)
+    return payload(**base)
+
+
+def continuous_context(**changes) -> dict:
+    ctx = context(target="score")
+    ctx["columns"].update(dict([column(9, "score", "number", distinct=500)]))
+    ctx.update(changes)
+    return ctx
+
+
+def test_continuous_numeric_target_is_valid() -> None:
+    document, violations = build_document(continuous_payload(), continuous_context(), VERSION)
+    assert violations == []
+    assert document["target"] == {"column": "score", "kind": "continuous", "positive_label": None}
+
+
+def test_continuous_target_requires_numeric_and_more_than_two_values() -> None:
+    ctx = continuous_context()
+    ctx["columns"]["score"]["inferred_type"] = "string"
+    assert "mapping.target_type_incompatible" in codes_for(continuous_payload(), ctx)
+    ctx = continuous_context()
+    ctx["columns"]["score"]["distinct"] = 2
+    assert "mapping.target_not_continuous" in codes_for(continuous_payload(), ctx)
+
+
+def test_binary_target_on_a_number_column_is_incompatible() -> None:
+    ctx = continuous_context()
+    binary = continuous_payload(target={"column": "score", "kind": "binary", "positive_label": "1"},
+                                split=payload()["split"])
+    assert "mapping.target_type_incompatible" in codes_for(binary, ctx)
+
+
+def test_min_positive_matches_target_kind() -> None:
+    with_positive = continuous_payload(split=payload()["split"])
+    assert "mapping.split_min_positive_not_allowed" in codes_for(with_positive, continuous_context())
+    without_positive = payload(split={**payload()["split"], "min_positive": None})
+    assert "mapping.split_min_positive_required" in codes_for(without_positive)
+
+
+def test_excessive_missing_ratio_is_refused_for_features_and_target() -> None:
+    ctx = context()
+    ctx["columns"]["load_level"]["missing_ratio"] = 0.6
+    assert "mapping.missing_ratio_excessive" in codes_for(payload(), ctx)
+    ctx = context()
+    ctx["columns"]["contact_email"]["missing_ratio"] = 0.9  # identifier: allowed
+    assert "mapping.missing_ratio_excessive" not in codes_for(payload(), ctx)

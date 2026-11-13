@@ -458,7 +458,7 @@ export interface components {
         [key: string]: unknown;
       } | null;
       policy_snapshot_checksum: string | null;
-      positive_label: "1" | "true";
+      positive_label: "1" | "true" | null;
       profile_checksum: string;
       provenance_checksum: string | null;
       revoked_at: string | null;
@@ -471,7 +471,7 @@ export interface components {
       superseded_at: string | null;
       superseded_by: string | null;
       target_column: string;
-      target_kind: "binary";
+      target_kind: "binary" | "continuous";
       updated_at: string;
       version_no: number;
     };
@@ -480,7 +480,7 @@ export interface components {
       embargo_seconds?: number;
       fractions_percent: components["schemas"]["SplitFractions"];
       justification?: string | null;
-      min_positive: components["schemas"]["SplitMinimums"];
+      min_positive?: components["schemas"]["SplitMinimums"] | null;
       min_rows: components["schemas"]["SplitMinimums"];
       strategy: "group_time" | "group" | "time" | "random_stratified";
     };
@@ -498,8 +498,8 @@ export interface components {
     };
     FeatureMappingTarget: {
       column: string;
-      kind: "binary";
-      positive_label: "1" | "true";
+      kind: "binary" | "continuous";
+      positive_label?: "1" | "true" | null;
     };
     FeatureMappingUpdate: {
       columns: (components["schemas"]["FeatureMappingColumn"])[];

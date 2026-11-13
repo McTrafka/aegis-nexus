@@ -193,7 +193,7 @@ jobs:
               "0002_ml_foundation.sql", "0003_risk_response.sql", "0004_migration_registry_repair.sql",
               "0005_external_ml_dataset_foundation.sql", "0006_external_dataset_validation_jobs.sql",
               "0007_dataset_privacy_quality_provenance.sql", "0008_external_dataset_approval.sql",
-              "0009_external_training_mapping.sql",
+              "0009_external_training_mapping.sql", "0010_external_mapping_continuous_target.sql",
           ]
           with psycopg.connect(admin.replace("dbname=postgres", "dbname=aegis_smoke"), autocommit=True) as c:
               for migration in migrations:

@@ -87,6 +87,13 @@ export const endpoints = {
     reviewDecisions: (versionId: string) => `/ml/external-datasets/versions/${enc(versionId)}/review-decisions`,
     detectorRules: '/ml/external-datasets/detector-rules',
   },
+  externalTraining: {
+    eligibility: (versionId: string) => `/ml/external-training/dataset-versions/${enc(versionId)}/training-eligibility`,
+    mappings: (versionId: string) => `/ml/external-training/dataset-versions/${enc(versionId)}/mappings`,
+    mapping: (id: string) => `/ml/external-training/mappings/${enc(id)}`,
+    submission: (id: string) => `/ml/external-training/mappings/${enc(id)}/submission`,
+    decisions: (id: string) => `/ml/external-training/mappings/${enc(id)}/decisions`,
+  },
   risks: {
     list: '/risks',
     one: (id: string) => `/risks/${enc(id)}`,

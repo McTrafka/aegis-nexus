@@ -83,6 +83,14 @@ import type {
   ScenarioVersionPage,
   ScenarioVersionRead,
   TrainCreate,
+  ExternalTrainingEligibilityRead,
+  FeatureMappingColumn,
+  FeatureMappingCreate,
+  FeatureMappingDecisionCreate,
+  FeatureMappingPage,
+  FeatureMappingRead,
+  FeatureMappingStatus,
+  FeatureMappingUpdate,
   UntypedObject,
   UserSummary,
   VersionResponse,
@@ -104,6 +112,45 @@ export interface ExternalDatasetListQuery {
   sort?: 'newest' | 'oldest';
   limit?: number;
   offset?: number;
+}
+
+/** Параметры GET .../dataset-versions/{id}/mappings ровно по OpenAPI. */
+export interface FeatureMappingListQuery {
+  status?: FeatureMappingStatus | null;
+  limit?: number;
+  offset?: number;
+}
+
+const TRANSFORM_FIELDS = {
+  numeric: ['kind', 'missing', 'scale', 'outliers'],
+  categorical: ['kind', 'missing', 'max_categories', 'min_frequency'],
+  boolean: ['kind', 'missing'],
+} as const;
+
+/** Тело feature mapping только из полей схемы — на каждом уровне вложенности (extra=forbid). */
+export function featureMappingBody<T extends FeatureMappingUpdate | FeatureMappingCreate>(src: T, create: boolean): T {
+  const column = (c: FeatureMappingColumn): FeatureMappingColumn => {
+    const out = pickFields(c, ['column', 'role', 'feature_type']);
+    if (c.transform) {
+      const keys = TRANSFORM_FIELDS[c.transform.kind] as readonly string[];
+      out.transform = Object.fromEntries(Object.entries(c.transform).filter(([k, v]) => keys.includes(k) && v !== undefined)) as FeatureMappingColumn['transform'];
+    } else if (c.transform === null) out.transform = null;
+    return out;
+  };
+  const sp = src.split;
+  const split = pickFields(sp, ['strategy', 'fractions_percent', 'embargo_seconds', 'min_rows', 'min_positive', 'dedup', 'justification']);
+  split.fractions_percent = pickFields(sp.fractions_percent, ['train', 'validation', 'test']);
+  split.min_rows = pickFields(sp.min_rows, ['train', 'validation', 'test']);
+  if (sp.min_positive) split.min_positive = pickFields(sp.min_positive, ['train', 'validation', 'test']);
+  const body = {
+    feature_schema_version: src.feature_schema_version,
+    target: pickFields(src.target, ['column', 'kind', 'positive_label']),
+    split,
+    columns: src.columns.map(column),
+  } as T;
+  const based = (src as FeatureMappingCreate).based_on_mapping_id;
+  if (create && based !== undefined) (body as FeatureMappingCreate).based_on_mapping_id = based;
+  return body;
 }
 
 const page = (q?: PageQuery) => ({ limit: q?.limit, offset: q?.offset });
@@ -367,6 +414,32 @@ export const api = {
     decideReview: (versionId: string, body: ExternalDatasetReviewDecisionCreate) =>
       data(apiRequest<ExternalDatasetReviewHistoryRead>(E.externalDatasets.reviewDecisions(versionId), { method: 'POST', json: pickFields(body, ['decision', 'rationale']) })),
   },
+  // V14.6a: допуск к внешнему обучению и feature mapping. Обучение на внешних данных отключено —
+  // эндпоинтов обучения, моделей, inference и публикации нет.
+  externalTraining: {
+    eligibility: (versionId: string, signal?: AbortSignal) =>
+      data(apiRequest<ExternalTrainingEligibilityRead>(E.externalTraining.eligibility(versionId), { signal })),
+    mappings: (versionId: string, q: FeatureMappingListQuery = {}, signal?: AbortSignal) =>
+      data(apiRequest<FeatureMappingPage>(E.externalTraining.mappings(versionId), {
+        query: { status: q.status ?? undefined, limit: q.limit, offset: q.offset },
+        signal,
+      })),
+    /** С ETag — нужен для PUT и submission (If-Match). */
+    mapping: (id: string, signal?: AbortSignal) => apiRequest<FeatureMappingRead>(E.externalTraining.mapping(id), { signal }),
+    create: (versionId: string, body: FeatureMappingCreate) =>
+      apiRequest<FeatureMappingRead>(E.externalTraining.mappings(versionId), { method: 'POST', json: featureMappingBody(body, true) }),
+    /** Только черновик и только автор; 428 без If-Match, 412 при устаревшем ETag. */
+    update: (id: string, body: FeatureMappingUpdate, etag: string | null) =>
+      apiRequest<FeatureMappingRead>(E.externalTraining.mapping(id), { method: 'PUT', json: featureMappingBody(body, false), ifMatch: etag }),
+    submit: (id: string, etag: string | null) =>
+      apiRequest<FeatureMappingRead>(E.externalTraining.submission(id), { method: 'POST', ifMatch: etag }),
+    /** Admin; два независимых approve утверждают mapping, первый reject отклоняет сразу. */
+    decide: (id: string, body: FeatureMappingDecisionCreate) =>
+      apiRequest<FeatureMappingRead>(E.externalTraining.decisions(id), {
+        method: 'POST',
+        json: pickFields(body, ['decision', 'rationale', 'mapping_checksum', 'policy_snapshot_checksum']),
+      }),
+  },
   risks: {
     list: (q?: PageQuery, signal?: AbortSignal) => data(apiRequest<RiskPage>(E.risks.list, { query: page(q), signal })),
     dashboard: (signal?: AbortSignal) => data(apiRequest<RiskDashboard>(E.risks.dashboard, { signal })),
@@ -477,6 +550,13 @@ export const USED_OPERATIONS: ReadonlyArray<{ method: string; path: string; purp
   { method: 'POST', path: '/api/v1/ml/external-datasets/versions/{version_id}/provenance', purpose: 'Запись provenance' },
   { method: 'GET', path: '/api/v1/ml/external-datasets/versions/{version_id}/provenance', purpose: 'Provenance версии' },
   { method: 'GET', path: '/api/v1/ml/external-datasets/detector-rules', purpose: 'Каталог правил детекторов' },
+  { method: 'GET', path: '/api/v1/ml/external-training/dataset-versions/{version_id}/training-eligibility', purpose: 'Допуск версии к внешнему обучению (V14.6a)' },
+  { method: 'GET', path: '/api/v1/ml/external-training/dataset-versions/{version_id}/mappings', purpose: 'Версии feature mapping (V14.6a)' },
+  { method: 'POST', path: '/api/v1/ml/external-training/dataset-versions/{version_id}/mappings', purpose: 'Создание черновика feature mapping (V14.6a)' },
+  { method: 'GET', path: '/api/v1/ml/external-training/mappings/{mapping_id}', purpose: 'Feature mapping с ETag (V14.6a)' },
+  { method: 'PUT', path: '/api/v1/ml/external-training/mappings/{mapping_id}', purpose: 'Редактирование черновика mapping (V14.6a)', headers: ['If-Match'] },
+  { method: 'POST', path: '/api/v1/ml/external-training/mappings/{mapping_id}/submission', purpose: 'Отправка mapping на рассмотрение (V14.6a)', headers: ['If-Match'] },
+  { method: 'POST', path: '/api/v1/ml/external-training/mappings/{mapping_id}/decisions', purpose: 'Approve / reject mapping (V14.6a)' },
   { method: 'GET', path: '/api/v1/risks', purpose: 'Реестр рисков' },
   { method: 'POST', path: '/api/v1/risks', purpose: 'Создание риска' },
   { method: 'GET', path: '/api/v1/risks/{risk_id}', purpose: 'Карточка риска' },

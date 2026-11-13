@@ -21,9 +21,9 @@ def test_0009_is_transactional_forward_only_and_registered() -> None:
         assert forbidden not in sql, forbidden
 
 
-def test_0009_is_the_next_migration_and_earlier_ones_are_untouched() -> None:
+def test_0009_and_0010_are_the_latest_migrations_and_earlier_ones_are_untouched() -> None:
     numbered = sorted(p.name for p in MIGRATIONS.iterdir() if re.match(r"^\d{4}_", p.name))
-    assert numbered[-1] == "0009_external_training_mapping.sql"
+    assert numbered[-2:] == ["0009_external_training_mapping.sql", "0010_external_mapping_continuous_target.sql"]
     for earlier in ("0005", "0006", "0007", "0008"):
         assert earlier not in re.findall(r"VALUES \('(\d{4})'", text())
 
@@ -59,3 +59,19 @@ def test_0009_closes_training_and_enforces_governance() -> None:
     for match in re.finditer(r"FOREIGN KEY \(([^)]*)\)", sql):
         assert "organization_id" in match.group(1), match.group(0)
     assert "GRANT UPDATE" in sql and "revoked_at" not in sql.split("GRANT UPDATE (")[1].split(")")[0]
+
+
+MIGRATION_0010 = MIGRATIONS / "0010_external_mapping_continuous_target.sql"
+
+
+def test_0010_adds_continuous_targets_forward_only() -> None:
+    sql = MIGRATION_0010.read_text(encoding="utf-8")
+    assert "\nBEGIN;" in sql and sql.rstrip().endswith("COMMIT;")
+    assert "VALUES ('0010', 'V14.6a continuous mapping targets')" in sql
+    for forbidden in ("DROP TABLE", "DROP TYPE", "DROP COLUMN", "TRUNCATE", "DELETE FROM", "CREATE TABLE"):
+        assert forbidden not in sql, forbidden
+    assert "CHECK (target_kind IN ('binary', 'continuous'))" in sql
+    assert "(target_kind = 'continuous' AND positive_label IS NULL)" in sql
+    assert "mapping.target_type_incompatible" in sql and "mapping.sensitive_column_role" in sql
+    # 0009 remains byte-identical in intent: still declares only the binary target.
+    assert "CHECK (target_kind = 'binary')" in text()

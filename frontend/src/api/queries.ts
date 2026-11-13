@@ -2,7 +2,7 @@
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { config } from '../config';
-import { api, type ExportFormat, type ExternalDatasetListQuery } from './client';
+import { api, type ExportFormat, type ExternalDatasetListQuery, type FeatureMappingListQuery } from './client';
 import type {
   ComparisonCreate,
   ControlSetCreate,
@@ -14,6 +14,9 @@ import type {
   ExternalDatasetReviewDecisionCreate,
   ExternalDatasetProvenanceCreate,
   ExternalDatasetValidationJobCreate,
+  FeatureMappingCreate,
+  FeatureMappingDecisionCreate,
+  FeatureMappingUpdate,
   DependencyCreate,
   DependencyUpdate,
   ModelCreate,
@@ -480,5 +483,82 @@ export function useDecideReview(versionId: string) {
     },
     // 409 (повторный голос, смена состояния): перечитать историю, чтобы показать актуальное
     onError: () => qc.invalidateQueries({ queryKey: ['ext-review', versionId] }),
+  });
+}
+
+// ---------- V14.6a: допуск к внешнему обучению и feature mapping ----------
+export function useTrainingEligibility(versionId: string | null | undefined) {
+  return useQuery({
+    queryKey: ['ext-eligibility', versionId],
+    queryFn: ({ signal }) => api.externalTraining.eligibility(versionId as string, signal),
+    enabled: !!versionId,
+    retry: false,
+  });
+}
+export function useFeatureMappings(versionId: string | null | undefined, q: FeatureMappingListQuery = {}) {
+  return useQuery({
+    queryKey: ['ext-mappings', versionId, q.status ?? null, q.limit ?? 50, q.offset ?? 0],
+    queryFn: ({ signal }) => api.externalTraining.mappings(versionId as string, q, signal),
+    enabled: !!versionId,
+    retry: false,
+  });
+}
+/** Mapping вместе с ETag (data.data — объект, data.etag — для If-Match). */
+export function useFeatureMapping(id: string | null | undefined) {
+  return useQuery({
+    queryKey: ['ext-mapping', id],
+    queryFn: ({ signal }) => api.externalTraining.mapping(id as string, signal),
+    enabled: !!id,
+    retry: false,
+  });
+}
+function refreshMappings(qc: ReturnType<typeof useQueryClient>, versionId: string) {
+  qc.invalidateQueries({ queryKey: ['ext-mappings', versionId] });
+  qc.invalidateQueries({ queryKey: ['ext-eligibility', versionId] });
+}
+export function useCreateFeatureMapping(versionId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: FeatureMappingCreate) => api.externalTraining.create(versionId, body),
+    onSuccess: (r) => {
+      qc.setQueryData(['ext-mapping', r.data.id], r);
+      refreshMappings(qc, versionId);
+    },
+  });
+}
+export function useUpdateFeatureMapping(versionId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body, etag }: { id: string; body: FeatureMappingUpdate; etag: string | null }) => api.externalTraining.update(id, body, etag),
+    onSuccess: (r) => {
+      qc.setQueryData(['ext-mapping', r.data.id], r);
+      refreshMappings(qc, versionId);
+    },
+    // 412/409: перечитать актуальную версию
+    onError: (_e, v) => qc.invalidateQueries({ queryKey: ['ext-mapping', v.id] }),
+  });
+}
+export function useSubmitFeatureMapping(versionId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, etag }: { id: string; etag: string | null }) => api.externalTraining.submit(id, etag),
+    onSuccess: (r) => {
+      qc.setQueryData(['ext-mapping', r.data.id], r);
+      refreshMappings(qc, versionId);
+    },
+    onError: (_e, v) => qc.invalidateQueries({ queryKey: ['ext-mapping', v.id] }),
+  });
+}
+export function useDecideFeatureMapping(versionId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: FeatureMappingDecisionCreate }) => api.externalTraining.decide(id, body),
+    onSuccess: (r) => {
+      qc.setQueryData(['ext-mapping', r.data.id], r);
+      // утверждение может перевести прежний mapping этой версии в superseded
+      qc.invalidateQueries({ queryKey: ['ext-mapping'], predicate: (q) => q.queryKey[1] !== r.data.id });
+      refreshMappings(qc, versionId);
+    },
+    onError: (_e, v) => qc.invalidateQueries({ queryKey: ['ext-mapping', v.id] }),
   });
 }
