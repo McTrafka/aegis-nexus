@@ -31,6 +31,7 @@ from aegis_nexus.external_dataset_governance import (
 )
 from aegis_nexus.external_dataset_validation_jobs import (
     JobContext,
+    create_reprofile_job,
     create_validation_job,
     job_row,
     job_rows_for_asset,
@@ -113,6 +114,27 @@ class ExternalDatasetValidationJobCreate(StrictModel):
     @classmethod
     def _target_is_meaningful(cls, value: str | None) -> str | None:
         return None if value is None else _visible_text(value, "target_column")
+
+
+class ExternalDatasetReprofileCreate(StrictModel):
+    """New version of an existing dataset file with an explicit target column (V14.6a.1)."""
+
+    dataset_name: str = Field(min_length=1, max_length=200)
+    target_column: str = Field(
+        min_length=1,
+        max_length=255,
+        description="Profiled column of the base version (source or normalized name) used as the target",
+    )
+
+    @field_validator("dataset_name")
+    @classmethod
+    def _name_is_meaningful(cls, value: str) -> str:
+        return _visible_text(value, "dataset_name")
+
+    @field_validator("target_column")
+    @classmethod
+    def _target_is_meaningful(cls, value: str) -> str:
+        return _visible_text(value, "target_column")
 
 
 class ExternalDatasetColumnRead(StrictModel):
@@ -211,6 +233,9 @@ class ExternalDatasetValidationJobRead(StrictModel):
     outcome: Literal["profiled", "review_required", "failed"] | None
     failure_code: str | None
     dataset_version_id: UUID | None
+    based_on_version_id: UUID | None = Field(
+        description="Base version of a re-profiling job; null for the initial validation of an upload"
+    )
     training_eligible: Literal[False]
     created_at: datetime
     started_at: datetime | None
@@ -524,6 +549,55 @@ def create_external_dataset_validation_job(
             settings=settings,
             correlation_id=correlation_id,
             target_column=payload.target_column,
+        )
+    with get_engine().connect() as connection:
+        row = job_row(connection, job_id, user)
+    if created:
+        background_tasks.add_task(
+            run_validation_job,
+            JobContext(job_id=job_id, user=user, correlation_id=correlation_id),
+            settings,
+        )
+    else:
+        response.status_code = 200
+    response.headers["Location"] = f"/api/v1/ml/external-datasets/validation-jobs/{job_id}"
+    if row["status"] in {"queued", "running"}:
+        response.headers["Retry-After"] = "2"
+    return _job_read(row)
+
+
+@router.post(
+    "/versions/{version_id}/reprofiling-jobs",
+    response_model=ExternalDatasetValidationJobRead,
+    status_code=202,
+    responses={200: {"model": ExternalDatasetValidationJobRead, "description": "Existing job returned (idempotent repeat)"}},
+)
+def create_external_dataset_reprofiling_job(
+    version_id: UUID,
+    payload: ExternalDatasetReprofileCreate,
+    request: Request,
+    response: Response,
+    background_tasks: BackgroundTasks,
+    user: ExternalDatasetValidator,
+) -> ExternalDatasetValidationJobRead:
+    """Re-profile the already quarantined file of a version into a NEW version.
+
+    No bytes are uploaded again. The base version is not changed (an approved
+    version stays approved). The new version needs its own provenance, finding
+    resolutions, review submission and two approvals; nothing is copied.
+    """
+    validate_csrf(request, user)
+    settings = get_settings()
+    correlation_id = request.state.correlation_id
+    with get_engine().begin() as connection:
+        job_id, created = create_reprofile_job(
+            connection,
+            user=user,
+            base_version_id=version_id,
+            dataset_name=payload.dataset_name,
+            target_column=payload.target_column,
+            settings=settings,
+            correlation_id=correlation_id,
         )
     with get_engine().connect() as connection:
         row = job_row(connection, job_id, user)

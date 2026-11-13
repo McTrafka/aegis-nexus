@@ -32,6 +32,7 @@ MIGRATIONS = [
     "0008_external_dataset_approval.sql",
     "0009_external_training_mapping.sql",
     "0010_external_mapping_continuous_target.sql",
+    "0011_external_dataset_reprofiling.sql",
 ]
 PASSWORD = "it-" + secrets.token_hex(12)
 APP_PASSWORD = "app-" + secrets.token_hex(8)
@@ -197,9 +198,10 @@ def dataset_csv(marker: str, rows: int = 40) -> bytes:
     return ("\n".join(lines) + "\n").encode()
 
 
-def profiled(client, name: str, *, target: str | None = "incident") -> tuple[dict, str]:
+def profiled(client, name: str, *, target: str | None = "incident", content: bytes | None = None) -> tuple[dict, str]:
     marker = secrets.token_hex(4)
-    response = client.post(f"{DATASETS}/uploads", files={"file": (f"{name}.csv", dataset_csv(marker))})
+    body_bytes = dataset_csv(marker) if content is None else content
+    response = client.post(f"{DATASETS}/uploads", files={"file": (f"{name}.csv", body_bytes)})
     assert response.status_code == 201, response.text
     body = {"dataset_name": name} if target is None else {"dataset_name": name, "target_column": target}
     created = client.post(f"{DATASETS}/uploads/{response.json()['id']}/validation-jobs", json=body)
@@ -228,8 +230,15 @@ def resolve(admin_client, report: dict, *, false_positive_columns: set[str] = fr
 
 def approved_version(clients, name: str, *, uploader: str = "analyst", purposes=None,
                      target: str | None = "incident", false_positive_columns: set[str] = frozenset(),
-                     approve: bool = True) -> tuple[dict, str]:
-    report, marker = profiled(clients[uploader], name, target=target)
+                     approve: bool = True, content: bytes | None = None) -> tuple[dict, str]:
+    report, marker = profiled(clients[uploader], name, target=target, content=content)
+    return govern(clients, report, uploader=uploader, purposes=purposes,
+                  false_positive_columns=false_positive_columns, approve=approve), marker
+
+
+def govern(clients, report: dict, *, uploader: str = "analyst", purposes=None,
+           false_positive_columns: set[str] = frozenset(), approve: bool = True) -> dict:
+    """Findings, provenance, submission and two independent approvals of a profiled version."""
     resolver = "admin" if uploader != "admin" else "admin2"
     report = resolve(clients[resolver], report, false_positive_columns=false_positive_columns)
     provenance = {**PROVENANCE, "permitted_purposes": purposes or PROVENANCE["permitted_purposes"]}
@@ -245,7 +254,7 @@ def approved_version(clients, name: str, *, uploader: str = "analyst", purposes=
             )
             assert vote.status_code == 201, vote.text
         assert clients[uploader].get(f"{DATASETS}/versions/{report['id']}").json()["status"] == "approved"
-    return report, marker
+    return report
 
 
 def mapping_payload(**overrides) -> dict:
@@ -827,3 +836,152 @@ def test_continuous_score_target_mapping_full_cycle(env, clients) -> None:
     with pytest.raises(psycopg.errors.CheckViolation):
         sql(env, "UPDATE ml_feature_mapping SET positive_label = '1' WHERE id = %s", (UUID(mapping["id"]),),
             bypass_triggers=True)
+
+
+# ------------------------------------------------------- V14.6a.1 target + re-profiling
+
+
+def scenario_csv(rows: int = 60) -> bytes:
+    """Synthetic scenario dataset shaped like dataset №2 (no real data): numeric score target."""
+    rng = secrets.SystemRandom()
+    lines = ["run_id,split_group_id,scenario_type,scenario_type_ru,likelihood,impact_score,created_at"]
+    kinds = (("ddos", "атака DDoS"), ("outage", "отказ"), ("phishing", "фишинг"))
+    for i in range(rows):
+        kind, kind_ru = kinds[i % 3]
+        lines.append(
+            f"run-{secrets.token_hex(6)},grp-{i % 12},{kind},{kind_ru},"
+            f"{rng.uniform(0, 1):.4f},{rng.uniform(0, 100):.2f},2026-11-{1 + i % 28:02d}T10:00:00Z"
+        )
+    return ("\n".join(lines) + "\n").encode("utf-8")
+
+
+def wait_job(client, job_id: str) -> dict:
+    job = client.get(f"{DATASETS}/validation-jobs/{job_id}").json()
+    assert job["status"] == "completed", job
+    return job
+
+
+def test_validation_target_impact_score_survives_profile_and_approval(env, clients) -> None:
+    """Regression (V14.6a.1): CSV -> validation with target -> profile -> approval -> eligible."""
+    report, _ = profiled(clients["analyst"], "regression-impact-score", target="impact_score",
+                         content=scenario_csv())
+    job = sql(env, "SELECT target_column, based_on_version_id FROM ml_dataset_validation_job "
+                   "WHERE dataset_version_id = %s", (UUID(report["id"]),))
+    assert job == [("impact_score", None)]
+    created = sql(env, "SELECT details->>'target_column_set' FROM audit_event WHERE action = "
+                       "'ml.external_datasets.validation_job.create' AND details->>'asset_id' = %s",
+                  (report["asset_id"],))
+    assert created == [("true",)]
+    assert report["target_column"] == "impact_score"
+    target = next(c for c in report["columns"] if c["source_name"] == "impact_score")
+    assert target["inferred_type"] in ("number", "integer")
+    report = govern(clients, report)
+    stored = clients["viewer"].get(f"{DATASETS}/versions/{report['id']}").json()
+    assert stored["status"] == "approved" and stored["target_column"] == "impact_score"
+    result = eligibility(clients["viewer"], report["id"])
+    assert "policy.target_not_profiled" not in {b["code"] for b in result["blockers"]}
+    assert result["eligible"] is True and result["training_enabled"] is False
+    assert clients["viewer"].get(f"{TRAINING}/dataset-versions/{report['id']}/mappings").json()["total"] == 0
+
+
+def test_reprofile_approved_version_without_target_into_v2(env, clients) -> None:
+    """V14.6a.1: v1 approved without target stays immutable; v2 of the same file gets the target."""
+    content = scenario_csv()
+    v1, _ = approved_version(clients, "reprofile-scenario", target=None, content=content)
+    v1_blockers = {b["code"] for b in eligibility(clients["viewer"], v1["id"])["blockers"]}
+    assert v1_blockers == {"policy.target_not_profiled"}
+    snapshot = sql(env, "SELECT status::text, normalized_checksum, target_column, approved_at FROM "
+                        "ml_external_dataset_version WHERE id = %s", (UUID(v1["id"]),))
+    approvals_before = sql(env, "SELECT count(*) FROM ml_dataset_approval WHERE dataset_version_id = %s",
+                           (UUID(v1["id"]),))
+    uploads_before = sql(env, "SELECT count(*) FROM ml_dataset_asset")
+
+    url = f"{DATASETS}/versions/{v1['id']}/reprofiling-jobs"
+    body = {"dataset_name": "reprofile-scenario", "target_column": "impact_score"}
+    # RBAC and CSRF: Viewer/Modeler cannot, missing CSRF is refused.
+    assert clients["viewer"].post(url, json=body).status_code == 403
+    assert clients["modeler"].post(url, json=body).status_code == 403
+    no_csrf = _client("analyst2")
+    no_csrf.headers.pop("X-CSRF-Token")
+    assert no_csrf.post(url, json=body).status_code == 403
+    # Validation of the request.
+    assert clients["analyst2"].post(url, json={"dataset_name": "x"}).status_code == 422
+    assert clients["analyst2"].post(url, json={**body, "based_on": "x"}).status_code == 422
+    unknown = clients["analyst2"].post(url, json={**body, "target_column": "no_such_column"})
+    assert unknown.status_code == 422 and unknown.json()["code"] == "ml.dataset.reprofile_target_unknown"
+    missing = clients["analyst2"].post(f"{DATASETS}/versions/{uuid4()}/reprofiling-jobs", json=body)
+    assert missing.status_code == 404
+
+    created = clients["analyst2"].post(url, json=body)
+    assert created.status_code == 202, created.text
+    job = created.json()
+    assert job["based_on_version_id"] == v1["id"] and job["target_column"] == "impact_score"
+    assert created.headers["Location"].endswith(job["id"])
+    repeat = clients["analyst2"].post(url, json=body)
+    assert repeat.status_code == 200 and repeat.json()["id"] == job["id"]
+    renamed = clients["analyst2"].post(url, json={**body, "dataset_name": "other-name"})
+    assert renamed.status_code == 409 and renamed.json()["code"] == "ml.dataset.validation_job_exists"
+
+    job = wait_job(clients["analyst2"], job["id"])
+    v2 = job["report"]
+    assert v2["id"] != v1["id"] and v2["asset_id"] == v1["asset_id"]
+    assert v2["version_no"] == v1["version_no"] + 1 and v2["name"] == v1["name"]
+    assert v2["target_column"] == "impact_score" and v2["status"] in ("profiled", "review_required")
+    assert v2["profile_checksum"] != v1["profile_checksum"]
+    target = next(c for c in v2["columns"] if c["source_name"] == "impact_score")
+    assert target["inferred_type"] in ("number", "integer")
+    # No new upload, v1 untouched, nothing copied to v2.
+    assert sql(env, "SELECT count(*) FROM ml_dataset_asset") == uploads_before
+    assert sql(env, "SELECT status::text, normalized_checksum, target_column, approved_at FROM "
+                    "ml_external_dataset_version WHERE id = %s", (UUID(v1["id"]),)) == snapshot
+    assert sql(env, "SELECT count(*) FROM ml_dataset_approval WHERE dataset_version_id = %s",
+               (UUID(v1["id"]),)) == approvals_before
+    assert clients["viewer"].get(f"{DATASETS}/versions/{v2['id']}/provenance").status_code == 404
+    history = clients["viewer"].get(f"{DATASETS}/versions/{v2['id']}/review-history").json()
+    assert history["submission"] is None and history["decisions"] == []
+    assert all(f["resolution"] is None for f in v2["findings"])
+    audit = sql(env, "SELECT details->>'based_on_version_id', details->>'target_column_set' FROM audit_event "
+                     "WHERE action = 'ml.external_datasets.validation_job.reprofile' AND object_id = %s",
+                (UUID(job["id"]),))
+    assert audit == [(v1["id"], "true")]
+    # Same target again on v2 is refused; v1 with a target stays a valid base for another target.
+    unchanged = clients["analyst2"].post(f"{DATASETS}/versions/{v2['id']}/reprofiling-jobs", json=body)
+    assert unchanged.status_code == 409 and unchanged.json()["code"] == "ml.dataset.reprofile_target_unchanged"
+
+    # v2 goes through the full governance again: the requester is its creator.
+    v2 = govern(clients, v2, uploader="analyst2")
+    assert clients["viewer"].get(f"{DATASETS}/versions/{v1['id']}").json()["status"] == "approved"
+    result = eligibility(clients["viewer"], v2["id"])
+    assert result["eligible"] is True and result["blockers"] == [] and result["training_enabled"] is False
+    assert result["approved_mapping"] is None
+    assert clients["viewer"].get(f"{TRAINING}/dataset-versions/{v2['id']}/mappings").json()["total"] == 0
+    assert sql(env, "SELECT count(*) FROM ml_training_run") == [(0,)]
+    caps = clients["viewer"].get("/api/v1/ml-capabilities").json()["approved_external"]
+    assert caps["training"] is False and caps["inference"] is False and caps["publication"] is False
+
+
+def test_reprofile_guards_in_the_database(env, clients) -> None:
+    """0011: base must be a profiled version of the same asset; one active job per file."""
+    import psycopg
+
+    v1, _ = approved_version(clients, "reprofile-guards", target=None, content=scenario_csv(40))
+    other, _ = approved_version(clients, "reprofile-other", target=None, content=scenario_csv(40))
+    row = sql(env, "SELECT organization_id, asset_id, requested_by FROM ml_dataset_validation_job "
+                   "WHERE dataset_version_id = %s", (UUID(v1["id"]),))[0]
+    insert = ("INSERT INTO ml_dataset_validation_job (id, organization_id, asset_id, dataset_name, target_column, "
+              "status, profiler_version, max_rows, asset_status_before, requested_by, based_on_version_id) "
+              "VALUES (%s, %s, %s, 'guard', %s, 'queued', 'p', 10, 'profiled', %s, %s)")
+    with pytest.raises(psycopg.errors.ForeignKeyViolation):  # base of another asset
+        sql(env, insert, (uuid4(), row[0], row[1], "impact_score", row[2], UUID(other["id"])))
+    with pytest.raises(psycopg.errors.CheckViolation):  # target not profiled in the base
+        sql(env, insert, (uuid4(), row[0], row[1], "nope", row[2], UUID(v1["id"])))
+    with pytest.raises(psycopg.errors.CheckViolation):  # re-profiling always names a target
+        sql(env, insert, (uuid4(), row[0], row[1], None, row[2], UUID(v1["id"])))
+    sql(env, insert, (uuid4(), row[0], row[1], "impact_score", row[2], UUID(v1["id"])))
+    with pytest.raises(psycopg.errors.UniqueViolation):  # a second active job on the same file
+        sql(env, insert, (uuid4(), row[0], row[1], "likelihood", row[2], UUID(v1["id"])))
+    busy = clients["analyst2"].post(f"{DATASETS}/versions/{v1['id']}/reprofiling-jobs",
+                                    json={"dataset_name": "reprofile-guards", "target_column": "likelihood"})
+    assert busy.status_code == 409
+    sql(env, "UPDATE ml_dataset_validation_job SET status = 'error', failure_code = 'job.stale', "
+             "completed_at = clock_timestamp() WHERE dataset_name = 'guard'")
