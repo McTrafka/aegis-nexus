@@ -226,8 +226,9 @@ def approved_versions(user: Session) -> list[dict]:
     assets: list[dict] = []
     offset = 0
     while True:
-        _, page = user.json("list approved uploads", "GET",
-                            f"{DATASETS}/uploads?status=approved&limit=200&offset={offset}")
+        # The asset status does not follow the version status: list every upload
+        # and select the approved versions.
+        _, page = user.json("list uploads", "GET", f"{DATASETS}/uploads?limit=200&offset={offset}")
         assets.extend(page["items"])
         offset += len(page["items"])
         if not page["items"] or offset >= page["total"]:
