@@ -56,6 +56,8 @@ def test_0011_keeps_initial_idempotency_and_limits_active_jobs() -> None:
 
 
 def test_earlier_migrations_are_untouched_by_this_release() -> None:
+    if shutil.which("git") is None or not (ROOT / ".git").exists():
+        pytest.skip("git history is not available (release tree / image)")
     changed = subprocess.run(
         ["git", "-C", str(ROOT), "diff", "--name-only", "1fd92ac2e8b43863e4a8f4aef5bfba425b1c90c0", "--", "migrations"],
         capture_output=True, text=True, check=False,
