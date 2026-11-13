@@ -86,6 +86,8 @@ export type ExternalDatasetProvenanceRead = S['ExternalDatasetProvenanceRead'];
 export type ExternalDatasetDetectorRuleRead = S['ExternalDatasetDetectorRuleRead'];
 
 // --- V14.6a: external training eligibility and feature mapping ---
+export type ExternalDatasetColumnRead = S['ExternalDatasetColumnRead'];
+export type ExternalDatasetFindingRead = S['ExternalDatasetFindingRead'];
 export type ExternalTrainingEligibilityRead = S['ExternalTrainingEligibilityRead'];
 export type FeatureMappingCreate = S['FeatureMappingCreate'];
 export type FeatureMappingUpdate = S['FeatureMappingUpdate'];

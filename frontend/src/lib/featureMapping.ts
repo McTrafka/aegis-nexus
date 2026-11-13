@@ -210,13 +210,13 @@ export function draftFromMapping(m: Pick<FeatureMappingRead, 'mapping_document' 
 /** Изменить роль колонки: тип и transform приводятся к допустимым для роли. */
 export function setRole(draft: MappingDraft, name: string, role: Role, columns: Column[]): MappingDraft {
   const profile = columns.find((c) => c.normalized_name === name);
-  const next = draft.columns.map((c) => {
+  const next = draft.columns.map((c): DraftColumn => {
     if (c.column !== name) return role === 'target' && c.role === 'target' ? { ...c, role: 'ignore' as Role, feature_type: null, transform: null } : c;
     if (role === 'feature') {
       const t = (profile && featureTypeFor(profile.inferred_type)) ?? 'categorical';
       return { ...c, role, feature_type: t, transform: defaultTransform(t, profile), reason: undefined };
     }
-    return { ...c, role, feature_type: role === 'time' ? 'datetime' : null, transform: null, reason: undefined };
+    return { ...c, role, feature_type: role === 'time' ? ('datetime' as FeatureType) : null, transform: null, reason: undefined };
   });
   let target = draft.target;
   if (role === 'target') {
