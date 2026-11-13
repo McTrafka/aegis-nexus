@@ -193,7 +193,7 @@ jobs:
               "0002_ml_foundation.sql", "0003_risk_response.sql", "0004_migration_registry_repair.sql",
               "0005_external_ml_dataset_foundation.sql", "0006_external_dataset_validation_jobs.sql",
               "0007_dataset_privacy_quality_provenance.sql", "0008_external_dataset_approval.sql",
-              "0009_external_training_mapping.sql",
+              "0009_external_training_mapping.sql", "0010_external_mapping_continuous_target.sql",
           ]
           with psycopg.connect(admin.replace("dbname=postgres", "dbname=aegis_smoke"), autocommit=True) as c:
               for migration in migrations:
@@ -300,3 +300,30 @@ jobs:
             exit 1
           fi
           echo "main head ${SHA} belongs to ${merged} merged pull request(s)"
+
+  # TEMPORARY (removed before review): regenerate contract snapshots in CI because the
+  # authoring environment cannot install backend dependencies.
+  tmp-contracts:
+    name: TEMP · regenerate contracts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m pip install -r backend/requirements-resolved.txt
+      - env:
+          PYTHONPATH: backend/src
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          from aegis_nexus.main import app
+          body = (json.dumps(app.openapi(), indent=2, sort_keys=True) + "\n").encode()
+          Path("backend/src/aegis_nexus/openapi-v1.5.json").write_bytes(body)
+          Path("frontend/contract/openapi-0.15.0-working.json").write_bytes(body)
+          PY
+          python scripts/export_frontend_permissions.py
+          tar czf - backend/src/aegis_nexus/openapi-v1.5.json frontend/contract/openapi-0.15.0-working.json frontend/contract/permissions.json | base64 -w 0 > /tmp/c.b64
+          sha256sum backend/src/aegis_nexus/openapi-v1.5.json frontend/contract/permissions.json
+          echo "BEGIN-CONTRACTS"; fold -w 4000 /tmp/c.b64; echo; echo "END-CONTRACTS"

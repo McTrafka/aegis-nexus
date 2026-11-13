@@ -11,7 +11,7 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from aegis_nexus.auth import AuthenticatedUser, validate_csrf
 from aegis_nexus.authorization import require_permission
@@ -94,8 +94,18 @@ class FeatureMappingColumn(StrictModel):
 
 class FeatureMappingTarget(StrictModel):
     column: str = Field(min_length=1, max_length=255)
-    kind: Literal["binary"]
-    positive_label: Literal["1", "true"]
+    kind: Literal["binary", "continuous"] = Field(
+        description="binary: two-class target with positive_label; continuous: numeric target (score), no label",
+    )
+    positive_label: Literal["1", "true"] | None = None
+
+    @model_validator(mode="after")
+    def _label_matches_kind(self) -> "FeatureMappingTarget":
+        if self.kind == "binary" and self.positive_label is None:
+            raise ValueError("a binary target needs positive_label")
+        if self.kind == "continuous" and self.positive_label is not None:
+            raise ValueError("a continuous target has no positive_label")
+        return self
 
 
 class SplitFractions(StrictModel):
@@ -115,7 +125,9 @@ class FeatureMappingSplit(StrictModel):
     fractions_percent: SplitFractions
     embargo_seconds: int = Field(default=0, ge=0, le=31_536_000)
     min_rows: SplitMinimums
-    min_positive: SplitMinimums
+    min_positive: SplitMinimums | None = Field(
+        default=None, description="Required for binary targets, not allowed for continuous targets",
+    )
     dedup: Literal["exact", "none"] = "none"
     justification: str | None = Field(default=None, min_length=20, max_length=2000)
 
@@ -193,8 +205,8 @@ class FeatureMappingRead(StrictModel):
     feature_schema_version: str
     split_strategy: Literal["group_time", "group", "time", "random_stratified"]
     target_column: str
-    target_kind: Literal["binary"]
-    positive_label: Literal["1", "true"]
+    target_kind: Literal["binary", "continuous"]
+    positive_label: Literal["1", "true"] | None
     mapping_document: dict[str, Any]
     mapping_checksum: str
     profile_checksum: str

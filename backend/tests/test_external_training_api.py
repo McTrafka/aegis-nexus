@@ -31,6 +31,7 @@ MIGRATIONS = [
     "0007_dataset_privacy_quality_provenance.sql",
     "0008_external_dataset_approval.sql",
     "0009_external_training_mapping.sql",
+    "0010_external_mapping_continuous_target.sql",
 ]
 PASSWORD = "it-" + secrets.token_hex(12)
 APP_PASSWORD = "app-" + secrets.token_hex(8)
@@ -789,3 +790,40 @@ def test_revoke_cli_requires_revoke_permission(env, clients, monkeypatch) -> Non
     audit = sql(env, "SELECT details::text FROM audit_event WHERE action = 'ml.external_mapping.revoke' "
                      "AND object_id = %s", (UUID(mapping["id"]),))
     assert len(audit) == 1 and "governance board" not in audit[0][0]
+
+
+def test_continuous_score_target_mapping_full_cycle(env, clients) -> None:
+    """Migration 0010: a numeric score target (regression) goes through the same governance."""
+    import psycopg
+
+    report, _ = approved_version(clients, "continuous-target", target="load_level")
+    payload = mapping_payload(
+        target={"column": "load_level", "kind": "continuous"},
+        split={**mapping_payload()["split"], "min_positive": None},
+        columns=[
+            {"column": "component_ref", "role": "group"},
+            {"column": "zone", "role": "feature", "feature_type": "categorical",
+             "transform": {"kind": "categorical", "missing": "category", "max_categories": 10, "min_frequency": 1}},
+            {"column": "load_level", "role": "target"},
+            {"column": "contact_email", "role": "identifier"},
+            {"column": "incident", "role": "ignore"},
+            {"column": "incident_copy", "role": "ignore"},
+            {"column": "batch", "role": "ignore"},
+        ],
+    )
+    with_label = {**payload, "target": {**payload["target"], "positive_label": "1"}}
+    assert create(clients["analyst2"], report["id"], with_label).status_code == 422
+    binary = {**payload, "target": {"column": "load_level", "kind": "binary", "positive_label": "1"},
+              "split": mapping_payload()["split"]}
+    refused = create(clients["analyst2"], report["id"], binary)
+    assert refused.status_code == 422 and "mapping.target_type_incompatible" in codes(refused)
+
+    mapping = submitted_mapping(clients, report["id"], payload=payload)
+    assert mapping["target_kind"] == "continuous" and mapping["positive_label"] is None
+    assert vote(clients["admin"], mapping).json()["status"] == "submitted"
+    assert vote(clients["admin2"], mapping).json()["status"] == "approved"
+    assert eligibility(clients["viewer"], report["id"])["approved_mapping"]["id"] == mapping["id"]
+
+    with pytest.raises(psycopg.errors.CheckViolation):
+        sql(env, "UPDATE ml_feature_mapping SET positive_label = '1' WHERE id = %s", (UUID(mapping["id"]),),
+            bypass_triggers=True)
