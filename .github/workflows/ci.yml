@@ -233,6 +233,26 @@ jobs:
           AEGIS_SMOKE_REVIEWER_2_PASSWORD_FILE: ${{ runner.temp }}/v14-smoke/smoke-reviewer-2.password
         run: bash scripts/run_v14_external_dataset_smoke.sh
 
+      - name: V14.6a release checks (read-only SQL)
+        run: |
+          psql "host=localhost port=5432 user=postgres dbname=aegis_smoke" -X -q \
+            -v ON_ERROR_STOP=1 -v min_approved=1 -f scripts/v14_6a_release_checks.sql
+
+      - name: V14.6a release smoke (no mapping, no external training)
+        env:
+          AEGIS_SMOKE_BASE_URL: http://127.0.0.1:8000
+          AEGIS_SMOKE_FRONTEND_CHECK: "0"
+          AEGIS_SMOKE_USER: smoke-reviewer-1
+          AEGIS_SMOKE_USER_PASSWORD_FILE: ${{ runner.temp }}/v14-smoke/smoke-reviewer-1.password
+          AEGIS_SMOKE_EXPECT_APPROVED: "1"
+          AEGIS_SMOKE_ML_TRAIN: auto
+        run: python3 -I scripts/v14_6a_release_smoke.py
+
+      - name: No mapping or training row was created by the smokes
+        run: |
+          test "$(psql "host=localhost port=5432 user=postgres dbname=aegis_smoke" -tAc \
+            "SELECT (SELECT count(*) FROM ml_feature_mapping) + (SELECT count(*) FROM ml_training_run)")" = 0
+
   docker:
     name: Docker · build images
     runs-on: ubuntu-latest
