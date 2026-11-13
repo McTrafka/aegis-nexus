@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { B, CS, IMPORTED_MODEL, M, ML, mockApi, NEW_RUN, PV, SV, T, XA } from './mockApi';
+import { B, CS, IMPORTED_MODEL, M, ML, mockApi, NEW_RUN, PV, SV, T, XA, XS, XSV } from './mockApi';
 
 // Сквозной сценарий по чек-листу приёмки и четырём страницам ТЗ v2.0 на production-сборке.
 
@@ -297,4 +297,39 @@ test('V14.5: отправка на рассмотрение и двухэтап�
   await expect(pg.getByText('Утверждена двумя рецензентами')).toBeVisible();
   await expect(pg.getByText('2 из 2')).toBeVisible();
   expect(api.violations).toEqual([]);
+});
+
+test('V14.6a: feature mapping — допуск, предложенный черновик, continuous target, без обучения', async ({ page: pg }) => {
+  const posted: unknown[] = [];
+  pg.on('request', (r) => { if (r.method() === 'POST' && r.url().includes('/ml/external-training/') && r.url().endsWith('/mappings')) posted.push(r.postDataJSON()); });
+  const { violations } = await mockApi(pg, { loggedIn: true, as: 'b.lee' });
+  await pg.goto(`/risks/datasets?asset=${XS}&version=${XSV}`);
+  await expect(pg.getByText('Feature mapping и допуск к обучению')).toBeVisible();
+  await expect(pg.getByText('да — блокеров нет')).toBeVisible();
+  await expect(pg.getByText(/Обучение на внешних данных в V14.6a отключено/)).toBeVisible();
+  await expect(pg.getByText('Mapping ещё не создан')).toBeVisible();
+
+  await pg.getByRole('button', { name: 'Создать mapping' }).click();
+  const dialog = pg.getByRole('dialog').filter({ hasText: 'Новый feature mapping' });
+  await expect(dialog.getByLabel('Роль impact_score')).toHaveValue('target');
+  await expect(dialog.getByLabel('Вид target')).toHaveValue('continuous');
+  await expect(dialog.getByLabel('Роль split_group_id')).toHaveValue('group');
+  await expect(dialog.getByLabel('Роль run_id')).toHaveValue('identifier');
+  await expect(dialog.getByLabel('Роль scenario_type_ru')).toHaveValue('ignore');
+  await expect(dialog.getByLabel('Роль created_at')).toHaveValue('ignore');
+  await dialog.getByRole('button', { name: 'Создать черновик' }).click();
+
+  await expect(pg.getByText('Черновик').first()).toBeVisible();
+  await expect(pg.getByRole('button', { name: 'Отправить на рассмотрение' })).toBeVisible();
+  expect(posted).toHaveLength(1);
+  const body = posted[0] as { target: unknown; split: { strategy: string; min_positive: unknown }; columns: { column: string; role: string }[] };
+  expect(body.target).toEqual({ column: 'impact_score', kind: 'continuous', positive_label: null });
+  expect(body.split.strategy).toBe('group');
+  expect(body.split.min_positive).toBeNull();
+  expect(Object.fromEntries(body.columns.map((c) => [c.column, c.role]))).toEqual({
+    run_id: 'identifier', split_group_id: 'group', scenario_type: 'feature', scenario_type_ru: 'ignore', likelihood: 'feature', created_at: 'ignore', impact_score: 'target',
+  });
+  // обучения, моделей, inference и публикации для внешних данных нет
+  await expect(pg.getByRole('button', { name: /обуч/i })).toHaveCount(0);
+  expect(violations).toEqual([]);
 });

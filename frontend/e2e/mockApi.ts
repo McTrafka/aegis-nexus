@@ -37,6 +37,10 @@ const XB = 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd10';
 const XBV = 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd11';
 const xreg = (n: number) => `cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcc${String(n).padStart(2, '0')}`;
 export const IMPORTED_MODEL = '11111111-1111-4111-8111-1111111111aa';
+// V14.6a: утверждённая версия синтетического датасета сценариев (только имена и типы колонок).
+export const XS = 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd50';
+export const XSV = 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd51';
+const FMID = 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd52';
 
 /** Фикстура, проверенная по схеме ответа из OpenAPI. */
 export function fx<T>(schema: string, value: T): T {
@@ -163,6 +167,30 @@ export async function mockApi(pg: Page, opts: { loggedIn?: boolean; as?: MockUse
     report_format: 'aegis-profile-1', detector_ruleset: 'detectors-1.0', profile_checksum: 'd'.repeat(64), failure_code: null, created_at: T0, profiled_at: T0,
     policy: { approvable: true, blockers: [] }, columns: [], findings: [],
   });
+  // --- V14.6a: допуск к обучению и feature mapping (без обучения) ---
+  const scol = (ordinal_no: number, name: string, inferred_type: 'string' | 'integer' | 'number', distinct: number) => ({
+    ordinal_no, source_name: name, normalized_name: name, inferred_type, column_role: 'feature' as const, nullable: false, sensitivity: 'none' as const,
+    missing_count: 0, missing_ratio: 0, distinct_count_lower_bound: distinct, distinct_count_capped: false, type_counts: { [inferred_type]: 1200 },
+    expected_min: null, expected_max: null, out_of_range_count: 0,
+  });
+  const scenarioVersion = () => fx('ExternalDatasetVersionRead', {
+    id: XSV, asset_id: XS, name: 'scenario_dataset', version_no: 1, dataset_mode: 'external', status: 'approved', training_eligible: true,
+    target_column: 'impact_score', row_count: 1200, column_count: 7, missing_cell_count: 0, duplicate_row_count: 0, profiler_version: 'external-profiler-2.0',
+    report_format: 'aegis-dataset-report/2', detector_ruleset: 'aegis-detectors-2026.11', profile_checksum: 'f'.repeat(64), failure_code: null, created_at: T0, profiled_at: T0,
+    policy: { approvable: true, blockers: [] },
+    columns: [
+      scol(0, 'run_id', 'string', 1200), scol(1, 'split_group_id', 'string', 60), scol(2, 'scenario_type', 'string', 6),
+      scol(3, 'scenario_type_ru', 'string', 6), scol(4, 'likelihood', 'number', 400), scol(5, 'created_at', 'string', 1200),
+      scol(6, 'impact_score', 'number', 800),
+    ],
+    findings: [],
+  });
+  let fmMapping: Record<string, unknown> | null = null;
+  const fmRead = () => fx('FeatureMappingRead', fmMapping);
+  const fmSummary = () => {
+    const m = fmMapping as Record<string, unknown>;
+    return fx('FeatureMappingSummary', { id: m.id, version_no: m.version_no, status: m.status, row_version: m.row_version, mapping_checksum: m.mapping_checksum, split_strategy: m.split_strategy, created_by: m.created_by, created_at: m.created_at, submitted_at: m.submitted_at, decided_at: m.decided_at });
+  };
   const extAsset = () => fx('ExternalDatasetAssetRead', {
     id: XA, original_filename: 'customers.csv', asset_format: 'csv', declared_media_type: 'text/csv', detected_media_type: 'text/csv',
     byte_size: 2048, sha256: 'a'.repeat(64), status: extReviewStatus() ?? (extJob === 'completed' ? 'review_required' : extJob === 'running' ? 'validating' : 'quarantined'), created_at: '2026-11-04T08:00:00Z',
@@ -299,6 +327,40 @@ export async function mockApi(pg: Page, opts: { loggedIn?: boolean; as?: MockUse
       return json(route, fx('ExternalDatasetAssetPage', { items: all.slice(offset, offset + limit), total: all.length, limit, offset }));
     }
     if (p === `/ml/external-datasets/uploads/${XB}/profiles`) return json(route, [xbVersion()]);
+    // --- V14.6a external training (eligibility + mapping; обучение отключено) ---
+    if (p === `/ml/external-datasets/uploads/${XS}`) return json(route, fx('ExternalDatasetAssetRead', { id: XS, original_filename: 'scenario_dataset.csv', asset_format: 'csv', declared_media_type: 'text/csv', detected_media_type: 'text/csv', byte_size: 4096, sha256: 'c'.repeat(64), status: 'approved', created_at: T0 }));
+    if (p === `/ml/external-datasets/uploads/${XS}/validation-jobs`) return json(route, []);
+    if (p === `/ml/external-datasets/uploads/${XS}/profiles`) return json(route, [scenarioVersion()]);
+    if (p === `/ml/external-datasets/versions/${XSV}`) return json(route, scenarioVersion());
+    if (p === `/ml/external-datasets/versions/${XSV}/provenance`) return json(route, { status: 404, title: 'Provenance not recorded', code: 'ml.dataset.provenance_not_found' }, 404);
+    if (p === `/ml/external-datasets/versions/${XSV}/review-history`) {
+      return json(route, fx('ExternalDatasetReviewHistoryRead', {
+        submission: { id: XSV.replace(/51$/, '53'), dataset_version_id: XSV, submitted_by: U2, profile_checksum: 'f'.repeat(64), status: 'approved', submitted_at: T0, decided_at: T0 },
+        decisions: [
+          { id: XSV.replace(/51$/, '54'), decision: 'approved', decided_by: U, decided_at: T0, profile_checksum: 'f'.repeat(64) },
+          { id: XSV.replace(/51$/, '55'), decision: 'approved', decided_by: U3, decided_at: T0, profile_checksum: 'f'.repeat(64) },
+        ],
+      }));
+    }
+    if (p === `/ml/external-training/dataset-versions/${XSV}/training-eligibility`) {
+      return json(route, fx('ExternalTrainingEligibilityRead', { dataset_version_id: XSV, evaluated_at: T0, rule_version: 'v14.6a-1', eligible: true, blockers: [], approved_mapping: null, training_enabled: false }));
+    }
+    if (p === `/ml/external-training/dataset-versions/${XSV}/mappings` && m === 'POST') {
+      fmMapping = {
+        id: FMID, dataset_version_id: XSV, version_no: 1, based_on_mapping_id: null, status: 'draft', row_version: 1,
+        feature_schema_version: body.feature_schema_version, split_strategy: body.split.strategy, target_column: body.target.column,
+        target_kind: body.target.kind, positive_label: body.target.positive_label ?? null,
+        mapping_document: { ...body, dataset_version_id: XSV, profile_checksum: 'f'.repeat(64) },
+        mapping_checksum: '1'.repeat(64), profile_checksum: 'f'.repeat(64), provenance_checksum: null, policy_snapshot: null, policy_snapshot_checksum: null,
+        created_by: USERS[me].id, created_at: T0, updated_at: T0, submitted_by: null, submitted_at: null, decided_at: null,
+        superseded_by: null, superseded_at: null, revoked_at: null, revoked_by: null, approvals_required: 2, approvals_count: 0, decisions: [],
+      };
+      return json(route, fmRead(), 201, { ETag: '"fm-1"', Location: `/api/v1/ml/external-training/mappings/${FMID}` });
+    }
+    if (p === `/ml/external-training/dataset-versions/${XSV}/mappings`) {
+      return json(route, fx('FeatureMappingPage', { items: fmMapping ? [fmSummary()] : [], total: fmMapping ? 1 : 0, limit: 50, offset: 0 }));
+    }
+    if (p === `/ml/external-training/mappings/${FMID}` && fmMapping) return json(route, fmRead(), 200, { ETag: '"fm-1"' });
     if (/^\/ml\/external-datasets\/uploads\/[0-9a-f-]+\/profiles$/.test(p) && !p.includes(XA)) return json(route, []);
     if (p === `/ml/external-datasets/versions/${XBV}/review-history`) {
       return json(route, fx('ExternalDatasetReviewHistoryRead', {
