@@ -53,3 +53,7 @@ Thumbs.db
 
 # Local package extraction area
 /staging/
+
+# graphify generated knowledge graph
+graphify-out/
+.claude/settings.local.json
