@@ -33,6 +33,7 @@ MIGRATIONS = [
     "0010_external_mapping_continuous_target.sql",
     "0011_external_dataset_reprofiling.sql",
     "0012_external_training_prep_worker.sql",
+    "0013_security_definer_hardening.sql",
 ]
 
 

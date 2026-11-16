@@ -222,6 +222,7 @@ jobs:
               "0007_dataset_privacy_quality_provenance.sql", "0008_external_dataset_approval.sql",
               "0009_external_training_mapping.sql", "0010_external_mapping_continuous_target.sql",
               "0011_external_dataset_reprofiling.sql", "0012_external_training_prep_worker.sql",
+              "0013_security_definer_hardening.sql",
           ]
           with psycopg.connect(admin.replace("dbname=postgres", "dbname=aegis_smoke"), autocommit=True) as c:
               for migration in migrations:
@@ -281,6 +282,11 @@ jobs:
           psql "host=localhost port=5432 user=postgres dbname=aegis_smoke" -X -q \
             -v ON_ERROR_STOP=1 -v min_approved=1 -v worker_login=0 -v expect_prep_jobs=0 \
             -f scripts/v14_6b_release_checks.sql
+
+      - name: V14.6b.1 security checks after 0013 (SECURITY DEFINER search_path, no TEMP/CREATE, read-only)
+        run: |
+          psql "host=localhost port=5432 user=postgres dbname=aegis_smoke" -X -q \
+            -v ON_ERROR_STOP=1 -v worker_login=0 -f scripts/v14_6b1_security_checks.sql
 
       - name: No mapping, prepare job or training row was created by the smokes
         run: |
