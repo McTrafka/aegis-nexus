@@ -52,7 +52,10 @@ services:
       - "192.168.1.192:8000:8000"
     volumes:
       - /opt/aegis-nexus/import:/var/lib/aegis-nexus/import:Z
-      - /var/lib/aegis-nexus/ml-quarantine:/var/lib/aegis-nexus/ml-quarantine:Z
+      # Shared SELinux label (:z, not the private :Z): after Docker SELinux support is
+      # enabled (Stage 2C, C2) the read-only prepare worker must still read the files
+      # (compose.worker.yaml mounts the same directory ro,z). Stage 2C, C0.6.
+      - /var/lib/aegis-nexus/ml-quarantine:/var/lib/aegis-nexus/ml-quarantine:z
     read_only: true
     tmpfs:
       - /tmp:size=64m,mode=1777

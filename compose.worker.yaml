@@ -11,8 +11,9 @@
 # Isolation: internal network only (no egress, no published ports), quarantine mounted read-only,
 # read-only root FS, tmpfs /tmp 64 MiB, no capabilities, no privilege escalation, uid/gid 10001,
 # 1 CPU, 512 MiB RAM without swap, at most 64 processes/threads.
-# The quarantine mount carries no SELinux relabel option on purpose: the api mounts it with :Z, and
-# granting the worker a shared label is a SELinux change that needs Project Lead approval.
+# The quarantine is mounted with the shared SELinux label (:z) by both the api (rw) and the
+# worker (ro), Stage 2C C0.6: with a private :Z on the api, enabling Docker SELinux support (C2)
+# would hide the files from the worker. Labels take effect only once C2 is done.
 services:
   ml-worker:
     profiles: ["worker"]
@@ -51,7 +52,7 @@ services:
     networks:
       - aegis-internal
     volumes:
-      - /var/lib/aegis-nexus/ml-quarantine:/var/lib/aegis-nexus/ml-quarantine:ro
+      - /var/lib/aegis-nexus/ml-quarantine:/var/lib/aegis-nexus/ml-quarantine:ro,z
     read_only: true
     tmpfs:
       - /tmp:size=64m,mode=1777

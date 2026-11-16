@@ -155,8 +155,7 @@ def test_worker_compose_is_isolated_and_limited() -> None:
     assert service["mem_limit"] == service["memswap_limit"] == "512m"
     assert service["pids_limit"] == 64
     volumes = service["volumes"]
-    assert len(volumes) == 1 and volumes[0].endswith(":ro")
-    assert "ml-quarantine" in volumes[0]
+    assert volumes == ["/var/lib/aegis-nexus/ml-quarantine:/var/lib/aegis-nexus/ml-quarantine:ro,z"]
     assert set(service["secrets"]) == {"worker_db_password", "ml_split_key"}
 
 
@@ -191,3 +190,19 @@ def test_env_example_keeps_the_worker_off() -> None:
     lines = (ROOT / ".env.example").read_text(encoding="utf-8").splitlines()
     assert "AEGIS_ML_WORKER_ENABLED=false" in lines
     assert "AEGIS_ML_SPLIT_KEY_ID=" in lines
+
+
+# ------------------------------------------------------- C0.6 shared SELinux label
+
+
+def test_quarantine_uses_the_shared_selinux_label_rw_for_api_ro_for_worker() -> None:
+    backend = yaml.safe_load((ROOT / "compose.backend.yaml").read_text(encoding="utf-8"))
+    quarantine = "/var/lib/aegis-nexus/ml-quarantine:/var/lib/aegis-nexus/ml-quarantine"
+    api_volumes = backend["services"]["api"]["volumes"]
+    assert f"{quarantine}:z" in api_volumes
+    assert not any(v.startswith(quarantine) and v != f"{quarantine}:z" for v in api_volumes)
+    assert worker_compose()["services"]["ml-worker"]["volumes"] == [f"{quarantine}:ro,z"]
+    # Only the quarantine changes label: the import directory and PostgreSQL data stay private (:Z).
+    assert "/opt/aegis-nexus/import:/var/lib/aegis-nexus/import:Z" in api_volumes
+    base = yaml.safe_load((ROOT / "compose.yaml").read_text(encoding="utf-8"))
+    assert base["services"]["postgres"]["volumes"] == ["/var/lib/aegis-nexus/postgres/data:/var/lib/postgresql/data:Z"]
