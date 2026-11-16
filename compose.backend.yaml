@@ -33,6 +33,12 @@ services:
       AEGIS_ML_DATASET_QUARANTINE_ROOT: /var/lib/aegis-nexus/ml-quarantine
       AEGIS_ML_DATASET_MAX_BYTES: "104857600"
       AEGIS_ML_FINGERPRINT_KEY_FILE: /run/secrets/ml_fingerprint_key
+      # V14.6b prepare worker (Stage 2C, C0.8): one .env parameter for the API and the
+      # worker (compose.worker.yaml). The API checks it on enqueue; without it, or without
+      # a valid split key ID (C0.7, set by v14_6b_worker_activate.sh --prepare), prepare
+      # jobs are refused with 403 ml.worker.disabled. The split key itself never reaches the API.
+      AEGIS_ML_WORKER_ENABLED: ${AEGIS_ML_WORKER_ENABLED:-false}
+      AEGIS_ML_SPLIT_KEY_ID: ${AEGIS_ML_SPLIT_KEY_ID:-}
     secrets:
       - app_db_password
       - ml_fingerprint_key

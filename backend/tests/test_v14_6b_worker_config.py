@@ -141,7 +141,7 @@ def test_worker_compose_is_isolated_and_limited() -> None:
     service = document["services"]["ml-worker"]
     assert service["profiles"] == ["worker"]
     assert service["command"] == ["python", "-m", "aegis_nexus.ml_worker"]
-    assert service["environment"]["AEGIS_ML_WORKER_ENABLED"] == "false"
+    assert service["environment"]["AEGIS_ML_WORKER_ENABLED"] == "${AEGIS_ML_WORKER_ENABLED:-false}"
     assert service["environment"]["AEGIS_DB_USER"] == "aegis_worker"
     assert "ports" not in service and "expose" not in service
     assert service["networks"] == ["aegis-internal"]
@@ -166,3 +166,28 @@ def test_worker_is_not_part_of_the_default_stack() -> None:
         assert "ml_worker" not in text and "ml-worker" not in text
     for installer in ROOT.glob("scripts/install*.sh"):
         assert "compose.worker.yaml" not in installer.read_text(encoding="utf-8")
+
+
+# ------------------------------------------------------------- C0.8 one flag
+
+
+FLAG = "${AEGIS_ML_WORKER_ENABLED:-false}"
+KEY_ID = "${AEGIS_ML_SPLIT_KEY_ID:-}"
+
+
+def test_api_and_worker_read_the_same_env_parameter_defaulting_to_off() -> None:
+    backend = yaml.safe_load((ROOT / "compose.backend.yaml").read_text(encoding="utf-8"))
+    api = backend["services"]["api"]["environment"]
+    worker = worker_compose()["services"]["ml-worker"]["environment"]
+    assert api["AEGIS_ML_WORKER_ENABLED"] == worker["AEGIS_ML_WORKER_ENABLED"] == FLAG
+    assert api["AEGIS_ML_SPLIT_KEY_ID"] == worker["AEGIS_ML_SPLIT_KEY_ID"] == KEY_ID
+    # The API gets the ID, never the key (C0.7).
+    assert "AEGIS_ML_SPLIT_KEY_FILE" not in api
+    assert "ml_split_key" not in backend["services"]["api"].get("secrets", [])
+    assert "ml_split_key" not in backend.get("secrets", {})
+
+
+def test_env_example_keeps_the_worker_off() -> None:
+    lines = (ROOT / ".env.example").read_text(encoding="utf-8").splitlines()
+    assert "AEGIS_ML_WORKER_ENABLED=false" in lines
+    assert "AEGIS_ML_SPLIT_KEY_ID=" in lines
