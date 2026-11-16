@@ -59,6 +59,7 @@ const STATUS_TONE: Record<string, string> = {
   running: 'accent',
   cancel_requested: 'warn',
   completed: 'ok',
+  succeeded: 'ok',
   failed: 'error',
   cancelled: 'muted',
   trained: 'info',

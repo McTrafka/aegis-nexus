@@ -29,6 +29,7 @@
       "ml_external_mapping:approve",
       "ml_external_mapping:edit",
       "ml_external_mapping:revoke",
+      "ml_external_prep:run",
       "ml_external_training:read",
       "ml_model:publish",
       "ml_model:train",
@@ -165,10 +166,16 @@
     "GET /api/v1/ml/external-training/dataset-versions/{version_id}/mappings": [
       "ml_external_training:read"
     ],
+    "GET /api/v1/ml/external-training/dataset-versions/{version_id}/preparations": [
+      "ml_external_training:read"
+    ],
     "GET /api/v1/ml/external-training/dataset-versions/{version_id}/training-eligibility": [
       "ml_external_training:read"
     ],
     "GET /api/v1/ml/external-training/mappings/{mapping_id}": [
+      "ml_external_training:read"
+    ],
+    "GET /api/v1/ml/external-training/preparations/{job_id}": [
       "ml_external_training:read"
     ],
     "GET /api/v1/ml/models": [
@@ -280,11 +287,17 @@
     "POST /api/v1/ml/external-training/dataset-versions/{version_id}/mappings": [
       "ml_external_mapping:edit"
     ],
+    "POST /api/v1/ml/external-training/dataset-versions/{version_id}/preparations": [
+      "ml_external_prep:run"
+    ],
     "POST /api/v1/ml/external-training/mappings/{mapping_id}/decisions": [
       "ml_external_mapping:approve"
     ],
     "POST /api/v1/ml/external-training/mappings/{mapping_id}/submission": [
       "ml_external_mapping:edit"
+    ],
+    "POST /api/v1/ml/external-training/preparations/{job_id}/cancel": [
+      "ml_external_prep:run"
     ],
     "POST /api/v1/ml/models/train": [
       "ml_model:train"

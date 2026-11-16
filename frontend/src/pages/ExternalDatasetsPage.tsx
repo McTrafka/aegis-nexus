@@ -1,7 +1,7 @@
 // Внешние датасеты (V14–V14.6a): реестр загрузок → карантин → проверка и профилирование → находки
 // приватности и качества → provenance → рассмотрение двумя независимыми администраторами →
 // (V14.6a) допуск к внешнему обучению и feature mapping. Обучение на внешних данных отключено.
-// Только операции /api/v1/ml/external-datasets из OpenAPI 0.15.1-working.
+// Только операции /api/v1/ml/external-datasets из OpenAPI 0.16.0-working.
 // Состояние страницы в адресе: ?asset=<id>&version=<id> (реестр: ?status=&sort=&limit=&offset=).
 
 import { useState, type ChangeEvent } from 'react';
@@ -21,6 +21,7 @@ import { useToast } from '../components/Toast';
 import { DatasetRegistry } from './DatasetRegistry';
 import { ReviewCard } from './DatasetReview';
 import { FeatureMappingCard } from './FeatureMapping';
+import { PreparationJobsCard } from './PreparationJobs';
 import { formatNumber, formatPercent } from '../lib/format';
 import {
   allowedDecisions, buildProvenance, checkDatasetFile, checkRationale, DATASET_FORMATS, FINDING_LABEL, formatBytes,
@@ -368,6 +369,7 @@ function VersionDetail({ versionId }: { versionId: string }) {
         <ProvenanceCard versionId={v.id} />
       </div>
       {v.status === 'approved' && <FeatureMappingCard v={v} />}
+      {v.status === 'approved' && <PreparationJobsCard v={v} />}
       <FindingsTable title="Находки приватности" rows={privacy} versionId={v.id} />
       <FindingsTable title="Находки качества" rows={quality} versionId={v.id} />
       <Card title="Профиль колонок">

@@ -574,3 +574,29 @@ export function useDecideFeatureMapping(versionId: string) {
     onError: (_e, v) => qc.invalidateQueries({ queryKey: ['ext-mapping', v.id] }),
   });
 }
+
+// ---------- V14.6b: задачи подготовки данных (prepare, не обучение) ----------
+/** Список задач версии; пока есть queued/running — опрос раз в 5 секунд. */
+export function usePreparations(versionId: string | null | undefined, enabled = true) {
+  return useQuery({
+    queryKey: ['ext-preparations', versionId],
+    queryFn: ({ signal }) => api.externalTraining.preparations(versionId as string, { limit: 50, offset: 0 }, signal),
+    enabled: !!versionId && enabled,
+    retry: false,
+    refetchInterval: (q) => (q.state.data?.items.some((j) => j.status === 'queued' || j.status === 'running') ? 5_000 : false),
+  });
+}
+export function usePrepare(versionId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (mappingId: string) => api.externalTraining.prepare(versionId, { mapping_id: mappingId }),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['ext-preparations', versionId] }),
+  });
+}
+export function useCancelPreparation(versionId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (jobId: string) => api.externalTraining.cancelPreparation(jobId),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['ext-preparations', versionId] }),
+  });
+}

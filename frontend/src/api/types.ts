@@ -104,6 +104,12 @@ export type FeatureMappingDecisionRead = S['FeatureMappingDecisionRead'];
 export type NumericTransform = S['NumericTransform'];
 export type CategoricalTransform = S['CategoricalTransform'];
 export type BooleanTransform = S['BooleanTransform'];
+// --- V14.6b: dataset preparation jobs (prepare only, no model training) ---
+export type PrepJobCreate = S['PrepJobCreate'];
+export type PrepJobRead = S['PrepJobRead'];
+export type PrepJobPage = S['PrepJobPage'];
+export type PrepJobStatus = PrepJobRead['status'];
+export type PrepResult = S['PrepResult'];
 export type DatasetPage = S['DatasetPage'];
 export type TrainCreate = S['TrainCreate'];
 export type MlModelRead = S['aegis_nexus__routers__ml__ModelRead'];
@@ -126,7 +132,7 @@ export type ActionRead = S['ActionRead'];
 export type ActionPage = S['ActionPage'];
 
 /**
- * Ответы, которые в OpenAPI 0.15.1-working описаны как `object` без схемы:
+ * Ответы, которые в OpenAPI 0.16.0-working описаны как `object` без схемы:
  * result, cascade-trace, simulation-comparisons, ml-capabilities,
  * simulation-capabilities, publication/approve. Читаются через нормализаторы (src/lib).
  */

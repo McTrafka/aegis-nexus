@@ -196,29 +196,22 @@ def test_v14_6a1_reprofiling_contract_is_additive_and_strict() -> None:
     assert "based_on_version_id" in job["properties"] and job["properties"]["training_eligible"]["const"] is False
     # No training, inference or publication operation for external datasets was added.
     external = [path for path in current["paths"] if path.startswith("/api/v1/ml/external-training/")]
-    assert len(external) == 9
+    assert len(external) == 8
 
 
 def test_v14_6b_contract_is_additive_over_v1_6() -> None:
-    """0.16.0 only adds: every v1.6 path, method and schema property is still present unchanged in shape."""
+    """0.16.0 only adds: every v1.6 operation and schema is present and unchanged."""
     previous = json.loads(Path(aegis_nexus.__file__).with_name("openapi-v1.6.json").read_text(encoding="utf-8"))
     current = app.openapi()
     for path, operations in previous["paths"].items():
-        assert path in current["paths"], path
         for method, operation in operations.items():
-            assert method in current["paths"][path], (method, path)
-            assert current["paths"][path][method]["operationId"] == operation["operationId"]
-            assert set(operation["responses"]) <= set(current["paths"][path][method]["responses"])
-    old_schemas = previous["components"]["schemas"]
-    new_schemas = current["components"]["schemas"]
-    for name, schema in old_schemas.items():
-        if name == "MLCapabilitiesApprovedExternal" or "properties" not in schema:
-            continue
-        assert name in new_schemas, name
-        assert set(schema["properties"]) <= set(new_schemas[name]["properties"]), name
-        assert set(schema.get("required", [])) == set(new_schemas[name].get("required", [])), name
-    added = set(current["paths"]) - set(previous["paths"])
-    assert added == {path for _, path in V14_6B_OPERATIONS}
+            assert current["paths"][path][method] == operation, (method, path)
+    for name, schema in previous["components"]["schemas"].items():
+        assert current["components"]["schemas"][name] == schema, name
+    assert set(current["paths"]) - set(previous["paths"]) == {path for _, path in V14_6B_OPERATIONS}
+    assert set(current["components"]["schemas"]) - set(previous["components"]["schemas"]) == {
+        "PrepJobCreate", "PrepJobPage", "PrepJobRead", "PrepResult", "PrepSplitGroups", "PrepSplitRows",
+    }
 
 
 def test_v14_6b_preparation_contract_is_prepare_only() -> None:

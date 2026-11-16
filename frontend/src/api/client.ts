@@ -89,6 +89,9 @@ import type {
   FeatureMappingCreate,
   FeatureMappingDecisionCreate,
   FeatureMappingPage,
+  PrepJobCreate,
+  PrepJobPage,
+  PrepJobRead,
   FeatureMappingRead,
   FeatureMappingStatus,
   FeatureMappingUpdate,
@@ -443,6 +446,20 @@ export const api = {
         method: 'POST',
         json: pickFields(body, ['decision', 'rationale', 'mapping_checksum', 'policy_snapshot_checksum']),
       }),
+    /** V14.6b: задачи подготовки данных (split + preprocessing), не обучение модели. */
+    preparations: (versionId: string, q: PageQuery = {}, signal?: AbortSignal) =>
+      data(apiRequest<PrepJobPage>(E.externalTraining.preparations(versionId), { query: page(q), signal })),
+    preparation: (id: string, signal?: AbortSignal) =>
+      data(apiRequest<PrepJobRead>(E.externalTraining.preparation(id), { signal })),
+    /** Только Admin; 403 ml.worker.disabled, пока AEGIS_ML_WORKER_ENABLED=false. */
+    prepare: (versionId: string, body: PrepJobCreate) =>
+      data(apiRequest<PrepJobRead>(E.externalTraining.preparations(versionId), {
+        method: 'POST',
+        json: pickFields(body, ['mapping_id']),
+      })),
+    /** Только Admin; отменить можно только задачу в очереди (queued). */
+    cancelPreparation: (id: string) =>
+      data(apiRequest<PrepJobRead>(E.externalTraining.cancelPreparation(id), { method: 'POST' })),
   },
   risks: {
     list: (q?: PageQuery, signal?: AbortSignal) => data(apiRequest<RiskPage>(E.risks.list, { query: page(q), signal })),
@@ -562,6 +579,10 @@ export const USED_OPERATIONS: ReadonlyArray<{ method: string; path: string; purp
   { method: 'PUT', path: '/api/v1/ml/external-training/mappings/{mapping_id}', purpose: 'Редактирование черновика mapping (V14.6a)', headers: ['If-Match'] },
   { method: 'POST', path: '/api/v1/ml/external-training/mappings/{mapping_id}/submission', purpose: 'Отправка mapping на рассмотрение (V14.6a)', headers: ['If-Match'] },
   { method: 'POST', path: '/api/v1/ml/external-training/mappings/{mapping_id}/decisions', purpose: 'Approve / reject mapping (V14.6a)' },
+  { method: 'GET', path: '/api/v1/ml/external-training/dataset-versions/{version_id}/preparations', purpose: 'Задачи подготовки данных версии (V14.6b, не обучение)' },
+  { method: 'POST', path: '/api/v1/ml/external-training/dataset-versions/{version_id}/preparations', purpose: 'Постановка задачи подготовки данных, только Admin (V14.6b)' },
+  { method: 'GET', path: '/api/v1/ml/external-training/preparations/{job_id}', purpose: 'Статус задачи подготовки данных (V14.6b)' },
+  { method: 'POST', path: '/api/v1/ml/external-training/preparations/{job_id}/cancel', purpose: 'Отмена задачи подготовки данных, только Admin (V14.6b)' },
   { method: 'GET', path: '/api/v1/risks', purpose: 'Реестр рисков' },
   { method: 'POST', path: '/api/v1/risks', purpose: 'Создание риска' },
   { method: 'GET', path: '/api/v1/risks/{risk_id}', purpose: 'Карточка риска' },

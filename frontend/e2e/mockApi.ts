@@ -1,5 +1,5 @@
 // Подмена API для Playwright (в production-сборку не попадает).
-// Каждый запрос UI проверяется против OpenAPI 0.15.1-working, каждая фикстура — против схемы ответа.
+// Каждый запрос UI проверяется против OpenAPI 0.16.0-working, каждая фикстура — против схемы ответа.
 
 import type { Page, Route } from '@playwright/test';
 import { readFileSync } from 'node:fs';
@@ -7,7 +7,7 @@ import { validateRequest, validateValue, type OpenApiDoc } from '../src/api/open
 
 // Playwright загружает e2e как ESM: импорт JSON без import attributes в Node 22 запрещён,
 // поэтому контракт читается из файла.
-const spec = JSON.parse(readFileSync(new URL('../contract/openapi-0.15.1-working.json', import.meta.url), 'utf8')) as OpenApiDoc;
+const spec = JSON.parse(readFileSync(new URL('../contract/openapi-0.16.0-working.json', import.meta.url), 'utf8')) as OpenApiDoc;
 const T0 = '2026-11-04T08:00:00Z';
 const ORG = '00000000-0000-4000-8000-000000000000';
 const U = '00000000-0000-4000-8000-0000000000aa';
@@ -267,7 +267,7 @@ export async function mockApi(pg: Page, opts: { loggedIn?: boolean; as?: MockUse
     if (p === '/health/live') return json(route, fx('LiveResponse', { status: 'alive' }));
     if (p === '/api-contract') return json(route, fx('ApiContractResponse', { version: spec.info.version, status: 'working', openapi_url: '/api/openapi.json' }));
     if (p === '/simulation-capabilities') return json(route, { modes: ['deterministic', 'monte_carlo'], max_iterations: 5000, max_steps: 100 });
-    if (p === '/version') return json(route, fx('VersionResponse', { name: 'aegis', version: '0.15.1-working', document_status: 'working', environment: 'test', checked_at: T0 }));
+    if (p === '/version') return json(route, fx('VersionResponse', { name: 'aegis', version: '0.16.0-working', document_status: 'working', environment: 'test', checked_at: T0 }));
     if (p === '/models') return json(route, page('aegis_nexus__routers__infrastructure__ModelPage', [model, model2]));
     if (p === `/models/${M}`) return json(route, model, 200, { ETag: '"m-v3"' });
     if (p === `/models/${M2}`) return json(route, model2, 200, { ETag: '"m2-v1"' });
@@ -373,6 +373,9 @@ export async function mockApi(pg: Page, opts: { loggedIn?: boolean; as?: MockUse
       return json(route, fx('FeatureMappingPage', { items: fmMapping ? [fmSummary()] : [], total: fmMapping ? 1 : 0, limit: 50, offset: 0 }));
     }
     if (p === `/ml/external-training/mappings/${FMID}` && fmMapping) return json(route, fmRead(), 200, { ETag: '"fm-1"' });
+    if (p === `/ml/external-training/dataset-versions/${XSV}/preparations` && m === 'GET') {
+      return json(route, fx('PrepJobPage', { items: [], total: 0, limit: 50, offset: 0 }));
+    }
     if (/^\/ml\/external-datasets\/uploads\/[0-9a-f-]+\/profiles$/.test(p) && !p.includes(XA)) return json(route, []);
     if (p === `/ml/external-datasets/versions/${XBV}/review-history`) {
       return json(route, fx('ExternalDatasetReviewHistoryRead', {

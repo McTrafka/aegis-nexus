@@ -4437,6 +4437,371 @@
         "title": "PredictionRead",
         "type": "object"
       },
+      "PrepJobCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "mapping_id": {
+            "description": "Approved feature mapping of the dataset version",
+            "format": "uuid",
+            "title": "Mapping Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mapping_id"
+        ],
+        "title": "PrepJobCreate",
+        "type": "object"
+      },
+      "PrepJobPage": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PrepJobRead"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "PrepJobPage",
+        "type": "object"
+      },
+      "PrepJobRead": {
+        "additionalProperties": false,
+        "properties": {
+          "asset_sha256": {
+            "title": "Asset Sha256",
+            "type": "string"
+          },
+          "attempt": {
+            "title": "Attempt",
+            "type": "integer"
+          },
+          "config_checksum": {
+            "title": "Config Checksum",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "dataset_version_id": {
+            "format": "uuid",
+            "title": "Dataset Version Id",
+            "type": "string"
+          },
+          "failure_code": {
+            "anyOf": [
+              {
+                "enum": [
+                  "checksum_drift.mapping",
+                  "checksum_drift.profile",
+                  "checksum_drift.policy_snapshot",
+                  "checksum_drift.asset",
+                  "checksum_drift.config",
+                  "policy.blocked",
+                  "mapping.not_approved",
+                  "mapping.unsupported",
+                  "accounting.row_count_mismatch",
+                  "accounting.sum_mismatch",
+                  "schema.header_mismatch",
+                  "schema.type_mismatch",
+                  "split.group_overlap",
+                  "split.min_rows",
+                  "limits.rows_exceeded",
+                  "limits.timeout",
+                  "limits.memory",
+                  "lease_expired",
+                  "internal_error"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Code"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "prepare",
+            "description": "Data preparation only; no model is trained",
+            "title": "Kind",
+            "type": "string"
+          },
+          "mapping_checksum": {
+            "title": "Mapping Checksum",
+            "type": "string"
+          },
+          "mapping_id": {
+            "format": "uuid",
+            "title": "Mapping Id",
+            "type": "string"
+          },
+          "max_attempts": {
+            "title": "Max Attempts",
+            "type": "integer"
+          },
+          "policy_snapshot_checksum": {
+            "title": "Policy Snapshot Checksum",
+            "type": "string"
+          },
+          "profile_checksum": {
+            "title": "Profile Checksum",
+            "type": "string"
+          },
+          "requested_by": {
+            "format": "uuid",
+            "title": "Requested By",
+            "type": "string"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PrepResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "result_checksum": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result Checksum"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "dataset_version_id",
+          "mapping_id",
+          "status",
+          "attempt",
+          "max_attempts",
+          "mapping_checksum",
+          "profile_checksum",
+          "policy_snapshot_checksum",
+          "asset_sha256",
+          "config_checksum",
+          "result",
+          "result_checksum",
+          "failure_code",
+          "requested_by",
+          "created_at",
+          "updated_at",
+          "started_at",
+          "finished_at"
+        ],
+        "title": "PrepJobRead",
+        "type": "object"
+      },
+      "PrepResult": {
+        "additionalProperties": false,
+        "description": "Aggregates and checksums only: no dataset values, identifiers or group values.",
+        "properties": {
+          "config_checksum": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Config Checksum",
+            "type": "string"
+          },
+          "design_width": {
+            "minimum": 0.0,
+            "title": "Design Width",
+            "type": "integer"
+          },
+          "excluded": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Excluded",
+            "type": "object"
+          },
+          "group_overlap": {
+            "const": 0,
+            "title": "Group Overlap",
+            "type": "integer"
+          },
+          "groups": {
+            "$ref": "#/components/schemas/PrepSplitGroups"
+          },
+          "levels_per_categorical": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Levels Per Categorical",
+            "type": "object"
+          },
+          "preprocessing_checksum": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Preprocessing Checksum",
+            "type": "string"
+          },
+          "result_checksum": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Result Checksum",
+            "type": "string"
+          },
+          "rows": {
+            "$ref": "#/components/schemas/PrepSplitRows"
+          },
+          "rows_read": {
+            "minimum": 0.0,
+            "title": "Rows Read",
+            "type": "integer"
+          },
+          "split_checksum": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Split Checksum",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rows_read",
+          "rows",
+          "excluded",
+          "groups",
+          "group_overlap",
+          "design_width",
+          "levels_per_categorical",
+          "split_checksum",
+          "preprocessing_checksum",
+          "config_checksum",
+          "result_checksum"
+        ],
+        "title": "PrepResult",
+        "type": "object"
+      },
+      "PrepSplitGroups": {
+        "additionalProperties": false,
+        "properties": {
+          "test": {
+            "minimum": 0.0,
+            "title": "Test",
+            "type": "integer"
+          },
+          "total": {
+            "minimum": 0.0,
+            "title": "Total",
+            "type": "integer"
+          },
+          "train": {
+            "minimum": 0.0,
+            "title": "Train",
+            "type": "integer"
+          },
+          "validation": {
+            "minimum": 0.0,
+            "title": "Validation",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "train",
+          "validation",
+          "test"
+        ],
+        "title": "PrepSplitGroups",
+        "type": "object"
+      },
+      "PrepSplitRows": {
+        "additionalProperties": false,
+        "properties": {
+          "test": {
+            "minimum": 0.0,
+            "title": "Test",
+            "type": "integer"
+          },
+          "train": {
+            "minimum": 0.0,
+            "title": "Train",
+            "type": "integer"
+          },
+          "validation": {
+            "minimum": 0.0,
+            "title": "Validation",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "train",
+          "validation",
+          "test"
+        ],
+        "title": "PrepSplitRows",
+        "type": "object"
+      },
       "ProtectiveControlCreate": {
         "additionalProperties": false,
         "properties": {
@@ -6047,7 +6412,7 @@
   "info": {
     "description": "AEGIS NEXUS API with local synthetic-only ML analytics.",
     "title": "AEGIS NEXUS API",
-    "version": "0.15.1-working"
+    "version": "0.16.0-working"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -7607,6 +7972,158 @@
         ]
       }
     },
+    "/api/v1/ml/external-training/dataset-versions/{version_id}/preparations": {
+      "get": {
+        "operationId": "list_preparations_api_v1_ml_external_training_dataset_versions__version_id__preparations_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "queued",
+                    "running",
+                    "succeeded",
+                    "failed",
+                    "cancelled"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrepJobPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Prepare job, mapping or dataset version not found in the organization"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Preparations",
+        "tags": [
+          "External ML training governance"
+        ]
+      },
+      "post": {
+        "operationId": "create_preparation_api_v1_ml_external_training_dataset_versions__version_id__preparations_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrepJobCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrepJobRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Not an administrator, or the preparation worker is disabled"
+          },
+          "404": {
+            "description": "Prepare job, mapping or dataset version not found in the organization"
+          },
+          "409": {
+            "description": "Not approved, unsupported, not eligible, stale policy snapshot or an active prepare job exists"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Preparation",
+        "tags": [
+          "External ML training governance"
+        ]
+      }
+    },
     "/api/v1/ml/external-training/dataset-versions/{version_id}/training-eligibility": {
       "get": {
         "operationId": "get_external_training_eligibility_api_v1_ml_external_training_dataset_versions__version_id__training_eligibility_get",
@@ -7893,6 +8410,101 @@
           }
         },
         "summary": "Submit Feature Mapping",
+        "tags": [
+          "External ML training governance"
+        ]
+      }
+    },
+    "/api/v1/ml/external-training/preparations/{job_id}": {
+      "get": {
+        "operationId": "get_preparation_api_v1_ml_external_training_preparations__job_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrepJobRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Prepare job, mapping or dataset version not found in the organization"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Preparation",
+        "tags": [
+          "External ML training governance"
+        ]
+      }
+    },
+    "/api/v1/ml/external-training/preparations/{job_id}/cancel": {
+      "post": {
+        "operationId": "cancel_preparation_api_v1_ml_external_training_preparations__job_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrepJobRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Prepare job, mapping or dataset version not found in the organization"
+          },
+          "409": {
+            "description": "Only a queued prepare job can be cancelled"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Preparation",
         "tags": [
           "External ML training governance"
         ]
