@@ -204,6 +204,11 @@ echo "--- baseline ---"
 HEAD_COMMIT="$(git rev-parse HEAD)"
 [[ "$HEAD_COMMIT" == "$BASELINE" ]] \
     || fail "server HEAD ${HEAD_COMMIT} differs from AEGIS_BASELINE_COMMIT ${BASELINE}"
+# An upgrade only moves forward: a release older than (or beside) the running
+# baseline would be a silent downgrade, even when both are on origin/main.
+git merge-base --is-ancestor "$BASELINE" "$RELEASE" \
+    || fail "release commit must be a descendant of the baseline"
+log "release descends from the baseline"
 BASELINE_BRANCH=""
 for candidate in "${BASELINE_BRANCHES[@]}"; do
     if git rev-parse --verify --quiet "$candidate" >/dev/null \

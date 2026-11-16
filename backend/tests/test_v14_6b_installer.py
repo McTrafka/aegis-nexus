@@ -344,3 +344,40 @@ def test_ci_runs_the_0_15_1_image_on_the_0012_schema() -> None:
     assert "python3 -I scripts/v14_6a_release_smoke.py" in script
     assert script.count("scripts/v14_6b_release_checks.sql") == 2
     assert '"0.15.1-working"' in script
+
+
+# ------------------------------------------- review PR #45: release after baseline
+
+
+def test_installer_requires_the_release_to_descend_from_the_baseline() -> None:
+    text = installer()
+    check = 'git merge-base --is-ancestor "$BASELINE" "$RELEASE"'
+    assert check in text and "release commit must be a descendant of the baseline" in text
+    # Part of the read-only prechecks: before the preflight/dry-run exits and before any backup.
+    assert text.index(check) < text.index('if [[ "$PREFLIGHT" == "1" ]]') < text.index('section "BACKUPS"')
+
+
+@pytest.fixture
+def downgrade(server):
+    """Both commits on origin/main, but the 'release' is OLDER than the running baseline."""
+    repo = server["repo"]
+    git(repo, "checkout", "-q", "--detach", server["release"])
+    (repo / "NEWER").write_text("a later reviewed commit\n", encoding="utf-8")
+    git(repo, "add", "NEWER")
+    git(repo, "commit", "-q", "-m", "newer baseline")
+    newer = git(repo, "rev-parse", "HEAD")
+    git(repo, "update-ref", "refs/remotes/origin/main", newer)
+    server["baseline"] = newer
+    git(repo, "merge-base", "--is-ancestor", server["release"], "origin/main")  # release reachable from main
+    git(repo, "merge-base", "--is-ancestor", newer, "origin/main")  # baseline reachable from main
+    return server
+
+
+@pytest.mark.parametrize("mode", [["--preflight"], ["--dry-run"], []])
+def test_an_older_release_than_the_baseline_stops_without_changes(downgrade, mode) -> None:
+    done = run_installer(downgrade, *mode)
+    assert done.returncode != 0
+    assert "release commit must be a descendant of the baseline" in done.stderr
+    assert "Running containers were not replaced." in done.stderr
+    assert "DRY RUN" not in done.stdout and "PREFLIGHT PASSED" not in done.stdout
+    assert_nothing_changed(downgrade)
