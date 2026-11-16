@@ -211,3 +211,18 @@ def test_rerun_after_install_has_nothing_pending(server) -> None:
     done = c1.run_installer(server, "--dry-run", registered=[*REGISTERED, "0013"], api_version="0.16.1-working")
     assert done.returncode == 0, done.stderr
     assert "migrations: none pending (0013 already registered)" in done.stdout
+
+
+def test_ci_runs_0_16_0_on_the_0013_schema() -> None:
+    yaml = pytest.importorskip("yaml")
+    workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+    job = workflow["jobs"]["rollback-compat-0161"]
+    assert job["env"]["BASELINE_COMMIT"] == "ba530507fb41d5bcca1a749b31fbdc5c9ce06b9a"
+    script = "\n".join(step.get("run", "") for step in job["steps"])
+    assert '"0013_security_definer_hardening.sql",' in script
+    assert "docker build --pull -t aegis-nexus-api:0.16.0-working" in script
+    assert "tests/test_v14_6b_prep_worker_pg.py" in script and "tests/test_external_training_api.py" in script
+    assert script.count("scripts/v14_6b1_security_checks.sql") == 2
+    assert "bash scripts/run_v14_external_dataset_smoke.sh" in script
+    assert "python3 -I scripts/v14_6a_release_smoke.py" in script
+    assert '"0.16.0-working"' in script
