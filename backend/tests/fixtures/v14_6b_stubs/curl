@@ -12,4 +12,7 @@ url = sys.argv[-1]
 if url.endswith("/api/v1/version"):
     print(json.dumps({"version": state.get("api_version", "0.15.1-working")}))
     sys.exit(0)
+if url.endswith("/api/openapi.json"):
+    print(json.dumps(state.get("openapi", {"openapi": "3.1.0", "info": {"version": "0.16.0-working"}})))
+    sys.exit(0)
 sys.exit(22)
