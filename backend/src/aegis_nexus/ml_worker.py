@@ -9,6 +9,9 @@ writes the quarantine.
 * With ``AEGIS_ML_WORKER_ENABLED=false`` (the default) it exits with code 0
   before any database or file access.
 * It refuses to start (exit code 3) when it can reach the internet.
+* It refuses to start (exit code 4) without a valid split key, or when
+  ``AEGIS_ML_SPLIT_KEY_ID`` is set and differs from the ID of that key. Every job
+  recomputes the ID again (config check, ``checksum_drift.config``).
 * The database role is ``aegis_worker``: SELECT on governance metadata and the
   SECURITY DEFINER lease functions of migration 0012, no table DML.
 """
@@ -36,6 +39,7 @@ from aegis_nexus.external_dataset_profiling import resolve_quarantined_path
 from aegis_nexus.external_training import json_document, policy_snapshot_from_input
 from aegis_nexus.ml_prepare.errors import PrepareFailure
 from aegis_nexus.ml_prepare.pipeline import PinnedChecksums, PrepJobInput, run_prepare
+from aegis_nexus.ml_prepare.split import split_key_id
 
 LOG = logging.getLogger("aegis_nexus.ml_worker")
 HEALTH_FILE = Path("/tmp/aegis-worker.alive")
@@ -227,6 +231,12 @@ def main(argv: list[str] | None = None) -> int:
     except RuntimeError as error:
         LOG.error("%s", error)
         return EXIT_CONFIG
+    key_id = split_key_id(split_key)
+    if settings.ml_split_key_id and settings.ml_split_key_id != key_id:
+        LOG.error("AEGIS_ML_SPLIT_KEY_ID does not match the split key; refusing to start")
+        return EXIT_CONFIG
+    # The ID is not secret: it is logged so that operators can compare it with the API's.
+    LOG.info("split key id %s", key_id)
     # Optional: an address-space cap below the container limit turns OOM kills into
     # a reported limits.memory. Off by default (virtual size exceeds RSS); the
     # container memory limit stays authoritative and an OOM kill ends as lease_expired.

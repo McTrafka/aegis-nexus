@@ -55,6 +55,9 @@ def env(tmp_path_factory):
     (work / "db_password").write_text(APP_PASSWORD, encoding="utf-8")
     (work / "fingerprint_key").write_bytes(secrets.token_bytes(32).hex().encode())
     (work / "split_key").write_bytes(secrets.token_bytes(32).hex().encode())
+    from aegis_nexus.ml_prepare.split import split_key_id
+
+    key_id = split_key_id((work / "split_key").read_bytes().strip())
     quarantine = work / "quarantine"
     quarantine.mkdir()
     overrides = {
@@ -69,6 +72,7 @@ def env(tmp_path_factory):
         "AEGIS_ML_FINGERPRINT_KEY_FILE": str(work / "fingerprint_key"),
         "AEGIS_ML_WORKER_ENABLED": "true",
         "AEGIS_ML_SPLIT_KEY_FILE": str(work / "split_key"),
+        "AEGIS_ML_SPLIT_KEY_ID": key_id,
     }
     previous = {key: os.environ.get(key) for key in overrides}
     os.environ.update(overrides)
@@ -107,6 +111,7 @@ def env(tmp_path_factory):
         "app_dsn": make_conninfo(PG_DSN, dbname=db_name, user="aegis_app", password=APP_PASSWORD),
         "quarantine": quarantine,
         "split_key": (work / "split_key").read_bytes().strip(),
+        "split_key_id": key_id,
         "worker_engine": worker_engine,
         "org": org,
     }
@@ -399,6 +404,43 @@ def test_disabled_flag_refuses_enqueue(env, clients, monkeypatch) -> None:
     finally:
         monkeypatch.setenv("AEGIS_ML_WORKER_ENABLED", "true")
         get_settings.cache_clear()
+
+
+def test_split_key_id_is_required_and_pinned_in_config(env, clients, monkeypatch) -> None:
+    """C0.7: flag on without a valid AEGIS_ML_SPLIT_KEY_ID refuses (fail-closed); the ID is in config."""
+    from aegis_nexus.settings import get_settings
+
+    version_id, mapping, _ = ready(clients, "prep-key-id")
+    for bad in ("", "A" * 64, "0" * 63):
+        monkeypatch.setenv("AEGIS_ML_SPLIT_KEY_ID", bad)
+        get_settings.cache_clear()
+        try:
+            refused = enqueue(clients["admin"], version_id, mapping)
+            assert refused.status_code == 403 and refused.json()["code"] == "ml.worker.disabled", bad
+            assert clients["viewer"].get("/api/v1/ml-capabilities").json()["approved_external"]["worker"] is False
+        finally:
+            monkeypatch.setenv("AEGIS_ML_SPLIT_KEY_ID", env["split_key_id"])
+            get_settings.cache_clear()
+    job = enqueue(clients["admin"], version_id, mapping).json()
+    config = sql(env, "SELECT config FROM ml_training_prep_job WHERE id = %s", (UUID(job["id"]),))[0][0]
+    assert config["split_key_id"] == env["split_key_id"]
+    assert "split_key" not in config and env["split_key"].decode() not in str(config)
+    assert work(env) == "succeeded"
+    assert job_row(env, job["id"])["result"]["config_checksum"] == job["config_checksum"]
+
+
+def test_split_key_rotation_without_api_update_fails_with_config_drift(env, clients) -> None:
+    """A worker holding another key than the one pinned at enqueue stops with checksum_drift.config, no retry."""
+    from aegis_nexus import ml_worker
+
+    version_id, mapping, _ = ready(clients, "prep-key-rotated")
+    job = enqueue(clients["admin"], version_id, mapping).json()
+    rotated = secrets.token_bytes(32).hex().encode()
+    assert ml_worker.run_once(env["worker_engine"], worker_settings(env), worker_id="it-worker",
+                              split_key=rotated) == "failed"
+    row = job_row(env, job["id"])
+    assert row["failure_code"] == "checksum_drift.config" and row["attempt"] == 1 and row["result"] is None
+    no_queued_jobs(env)
 
 
 # ------------------------------------------------------------------ privileges

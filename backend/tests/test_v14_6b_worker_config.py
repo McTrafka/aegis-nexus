@@ -20,7 +20,8 @@ def worker_compose() -> dict:
 
 @pytest.fixture
 def fresh_settings(monkeypatch):
-    for name in ("AEGIS_ML_WORKER_ENABLED", "AEGIS_ML_SPLIT_KEY_FILE", "AEGIS_ML_WORKER_MAX_ROWS"):
+    for name in ("AEGIS_ML_WORKER_ENABLED", "AEGIS_ML_SPLIT_KEY_FILE", "AEGIS_ML_SPLIT_KEY_ID",
+                 "AEGIS_ML_WORKER_MAX_ROWS"):
         monkeypatch.delenv(name, raising=False)
     get_settings.cache_clear()
     yield monkeypatch
@@ -81,6 +82,50 @@ def test_worker_refuses_to_start_without_split_key(fresh_settings) -> None:
     fresh_settings.setenv("AEGIS_ML_WORKER_ENABLED", "true")
     fresh_settings.setattr(ml_worker, "network_isolated", lambda: True)
     assert ml_worker.main(["--once"]) == ml_worker.EXIT_CONFIG == 4
+
+
+def test_worker_refuses_to_start_when_the_configured_key_id_differs(fresh_settings, tmp_path) -> None:
+    key = tmp_path / "ml_split_key"
+    key.write_bytes(b"k" * 32)
+    fresh_settings.setenv("AEGIS_ML_WORKER_ENABLED", "true")
+    fresh_settings.setenv("AEGIS_ML_SPLIT_KEY_FILE", str(key))
+    fresh_settings.setenv("AEGIS_ML_SPLIT_KEY_ID", "0" * 64)
+    fresh_settings.setattr(ml_worker, "network_isolated", lambda: True)
+    fresh_settings.setattr("aegis_nexus.database.get_engine",
+                           lambda: (_ for _ in ()).throw(AssertionError("engine created")))
+    assert ml_worker.main(["--once"]) == ml_worker.EXIT_CONFIG == 4
+
+
+def test_worker_logs_the_key_id_never_the_key(fresh_settings, tmp_path, caplog) -> None:
+    from aegis_nexus.ml_prepare.split import split_key_id
+
+    key = tmp_path / "ml_split_key"
+    key.write_bytes(b"k" * 32)
+    fresh_settings.setenv("AEGIS_ML_WORKER_ENABLED", "true")
+    fresh_settings.setenv("AEGIS_ML_SPLIT_KEY_FILE", str(key))
+    fresh_settings.setenv("AEGIS_ML_SPLIT_KEY_ID", split_key_id(b"k" * 32))
+    fresh_settings.setattr(ml_worker, "network_isolated", lambda: True)
+
+    class Stop(Exception):
+        pass
+
+    def no_engine():
+        raise Stop()
+
+    fresh_settings.setattr("aegis_nexus.database.get_engine", no_engine)
+    with caplog.at_level("INFO", logger="aegis_nexus.ml_worker"), pytest.raises(Stop):
+        ml_worker.main(["--once"])
+    assert split_key_id(b"k" * 32) in caplog.text
+    assert "k" * 32 not in caplog.text
+
+
+def test_worker_ready_needs_flag_and_valid_key_id(fresh_settings) -> None:
+    assert Settings().ml_worker_ready is False
+    assert Settings(ml_worker_enabled=True).ml_worker_ready is False
+    assert Settings(ml_worker_enabled=True, ml_split_key_id="A" * 64).ml_worker_ready is False
+    assert Settings(ml_worker_enabled=False, ml_split_key_id="a" * 64).ml_worker_ready is False
+    assert Settings(ml_worker_enabled=True, ml_split_key_id="a" * 64).ml_worker_ready is True
+    assert Settings(ml_split_key_id=" " + "a" * 64).ml_split_key_id_value() is None
 
 
 def test_network_probe_reports_isolation_when_connections_fail(monkeypatch) -> None:

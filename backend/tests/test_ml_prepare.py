@@ -25,7 +25,14 @@ from aegis_nexus.ml_prepare.pipeline import (
     unsupported_reason,
 )
 from aegis_nexus.ml_prepare.preprocess import ColumnData, FeatureSpec, fit_preprocessing
-from aegis_nexus.ml_prepare.split import assign_groups, check_split, part_for_share
+from aegis_nexus.ml_prepare.split import (
+    SPLIT_KEY_ID_DOMAIN,
+    assign_groups,
+    check_split,
+    is_split_key_id,
+    part_for_share,
+    split_key_id,
+)
 
 KEY = b"k" * 32
 ORG = UUID("00000000-0000-4000-8000-000000000001")
@@ -284,7 +291,8 @@ def job(tmp_path: Path, **overrides) -> PrepJobInput:
         job_id=UUID("00000000-0000-4000-8000-0000000000aa"), organization_id=ORG, mapping_id=MAPPING,
         mapping_status="approved", blockers=(), row_count=384, asset_format="csv", path=path,
         profile_columns=tuple(HEADER), mapping_document=document, pinned=pinned, current=pinned,
-        config_checksum=build_config(mapping_checksum=mapping_checksum, max_rows=50_000, timeout_seconds=600)[1],
+        config_checksum=build_config(mapping_checksum=mapping_checksum, max_rows=50_000, timeout_seconds=600,
+                                     split_key_id=split_key_id(KEY))[1],
     )
     return replace(base, **overrides)
 
@@ -363,9 +371,66 @@ def test_unsupported_strategy_and_time_role() -> None:
 
 
 def test_config_checksum_changes_with_limits() -> None:
-    base = build_config(mapping_checksum="a" * 64, max_rows=50_000, timeout_seconds=600)[1]
-    assert base != build_config(mapping_checksum="a" * 64, max_rows=10_000, timeout_seconds=600)[1]
-    assert base != build_config(mapping_checksum="a" * 64, max_rows=50_000, timeout_seconds=300)[1]
+    key_id = split_key_id(KEY)
+    base = build_config(mapping_checksum="a" * 64, max_rows=50_000, timeout_seconds=600, split_key_id=key_id)[1]
+    assert base != build_config(mapping_checksum="a" * 64, max_rows=10_000, timeout_seconds=600,
+                                split_key_id=key_id)[1]
+    assert base != build_config(mapping_checksum="a" * 64, max_rows=50_000, timeout_seconds=300,
+                                split_key_id=key_id)[1]
+
+
+# ------------------------------------------------------------- C0.7 split key ID
+
+
+def test_split_key_id_formula_is_domain_separated_sha256() -> None:
+    import hashlib
+
+    expected = hashlib.sha256(b"aegis.ml.prep.split-key-id.v1" + b"\x1f" + KEY).hexdigest()
+    assert SPLIT_KEY_ID_DOMAIN == b"aegis.ml.prep.split-key-id.v1"
+    assert split_key_id(KEY) == expected and is_split_key_id(expected)
+    assert split_key_id(b"j" * 32) != expected
+    assert KEY.decode() not in expected
+    with pytest.raises(ValueError):
+        split_key_id(b"short")
+
+
+@pytest.mark.parametrize("value", [None, "", "A" * 64, "a" * 63, "a" * 65, "g" * 64, " " + "a" * 63, 42])
+def test_split_key_id_validation(value) -> None:
+    assert is_split_key_id(value) is False
+    with pytest.raises(ValueError):
+        build_config(mapping_checksum="a" * 64, max_rows=1, timeout_seconds=10, split_key_id=value)
+
+
+def test_config_pins_the_split_key_id_and_changes_with_the_key() -> None:
+    config, checksum = build_config(mapping_checksum="a" * 64, max_rows=50_000, timeout_seconds=600,
+                                    split_key_id=split_key_id(KEY))
+    assert config["split_key_id"] == split_key_id(KEY)
+    assert set(config) == {"implementation", "python", "mapping_checksum", "max_rows", "timeout_seconds",
+                           "split_key_id"}
+    other = build_config(mapping_checksum="a" * 64, max_rows=50_000, timeout_seconds=600,
+                         split_key_id=split_key_id(b"j" * 32))[1]
+    assert checksum != other
+
+
+def test_worker_with_another_split_key_fails_with_config_drift(tmp_path: Path) -> None:
+    """A job pinned with the ID of KEY, run by a worker that holds another key."""
+    base = job(tmp_path)
+    with pytest.raises(PrepareFailure, match="checksum_drift.config"):
+        run_prepare(base, split_key=b"j" * 32, max_rows=50_000, timeout_seconds=600)
+    assert run(base)["config_checksum"] == base.config_checksum
+
+
+def test_split_key_id_cli_matches_the_application(tmp_path: Path) -> None:
+    script = Path(__file__).resolve().parents[2] / "scripts" / "v14_6b_split_key_id.py"
+    key_file = tmp_path / "ml_split_key"
+    key_file.write_bytes(KEY + b"\n")
+    out = subprocess.run([sys.executable, "-I", str(script), str(key_file)], capture_output=True, check=True)
+    assert out.stdout.decode().strip() == split_key_id(KEY)
+    assert KEY.decode() not in out.stdout.decode() + out.stderr.decode()
+    short = tmp_path / "short"
+    short.write_bytes(b"x" * 31)
+    refused = subprocess.run([sys.executable, "-I", str(script), str(short)], capture_output=True, check=False)
+    assert refused.returncode == 1 and b"x" * 31 not in refused.stderr
 
 
 def _leaves(value):
