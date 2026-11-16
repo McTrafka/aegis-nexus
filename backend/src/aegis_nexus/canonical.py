@@ -127,6 +127,11 @@ PROVENANCE_DOMAIN = "aegis.ml.provenance.v1"
 POLICY_SNAPSHOT_DOMAIN = "aegis.ml.policy_snapshot.v1"
 FEATURE_MAPPING_DOMAIN = "aegis.ml.feature_mapping.v1"
 MAPPING_ETAG_DOMAIN = "aegis.http.etag.feature_mapping.v1"
+# V14.6b prepare worker (aggregates and parameters are hashed, never stored).
+PREP_CONFIG_DOMAIN = "aegis.ml.prep.config.v1"
+PREP_SPLIT_DOMAIN = "aegis.ml.prep.split.v1"
+PREP_PREPROCESSING_DOMAIN = "aegis.ml.prep.preprocessing.v1"
+PREP_RESULT_DOMAIN = "aegis.ml.prep.result.v1"
 
 
 def _message(domain: str, value) -> bytes:
