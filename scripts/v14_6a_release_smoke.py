@@ -53,7 +53,7 @@ import urllib.request
 BASE = os.environ.get("AEGIS_SMOKE_BASE_URL", "http://192.168.1.192:8080").rstrip("/")
 FRONTEND_CHECK = os.environ.get("AEGIS_SMOKE_FRONTEND_CHECK", "1") != "0"
 API = BASE + "/api/v1"
-EXPECTED_VERSION = "0.15.1-working"
+EXPECTED_VERSION = "0.16.0-working"
 DATASETS = API + "/ml/external-datasets"
 TRAINING = API + "/ml/external-training"
 TIMEOUT = 60

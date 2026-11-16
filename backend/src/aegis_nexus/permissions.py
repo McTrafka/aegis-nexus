@@ -50,6 +50,8 @@ class Permission(StrEnum):
     ML_EXTERNAL_MAPPING_EDIT = "ml_external_mapping:edit"
     ML_EXTERNAL_MAPPING_APPROVE = "ml_external_mapping:approve"
     ML_EXTERNAL_MAPPING_REVOKE = "ml_external_mapping:revoke"
+    # V14.6b: enqueue and cancel data-preparation jobs (Admin only; never training).
+    ML_EXTERNAL_PREP_RUN = "ml_external_prep:run"
     RISK_READ = "risk:read"
     RISK_MANAGE = "risk:manage"
     RISK_ASSESS = "risk:assess"

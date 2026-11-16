@@ -166,9 +166,17 @@ def _version_exists(connection: Connection, version_id: UUID, user: Authenticate
         raise not_found("version")
 
 
-def training_blockers(connection: Connection, version_id: UUID, organization_id: UUID) -> list[str]:
+# The prepare worker (role aegis_worker) has no access to audit_event, which the
+# blocker policy reads; it calls the SECURITY DEFINER wrappers of migration 0012
+# that return exactly the same rows.
+_BLOCKERS_FUNCTION = {False: "ml_external_training_blockers", True: "ml_prep_training_blockers"}
+
+
+def training_blockers(
+    connection: Connection, version_id: UUID, organization_id: UUID, *, worker: bool = False,
+) -> list[str]:
     rows = connection.execute(
-        text("SELECT DISTINCT reason FROM ml_external_training_blockers(:id, :org) ORDER BY reason"),
+        text(f"SELECT DISTINCT reason FROM {_BLOCKERS_FUNCTION[worker]}(:id, :org) ORDER BY reason"),
         {"id": version_id, "org": organization_id},
     ).scalars().all()
     return list(rows)
@@ -244,8 +252,15 @@ def provenance_checksum(connection: Connection, version_id: UUID) -> str | None:
     )
 
 
-def policy_snapshot(connection: Connection, version_id: UUID, organization_id: UUID) -> tuple[dict[str, Any], str]:
-    """Snapshot of the dataset governance state a mapping decision relies on."""
+def policy_snapshot(
+    connection: Connection, version_id: UUID, organization_id: UUID, *, worker: bool = False,
+) -> tuple[dict[str, Any], str]:
+    """Snapshot of the dataset governance state a mapping decision relies on.
+
+    ``worker=True`` reads blockers and verified false positives through the
+    migration 0012 wrappers so the prepare worker can recompute the very same
+    checksum without reading audit_event.
+    """
     version = connection.execute(
         text(
             """
@@ -269,9 +284,10 @@ def policy_snapshot(connection: Connection, version_id: UUID, organization_id: U
         ),
         {"submission": version["submission_id"]},
     ).mappings().all()
-    overrides = connection.execute(
-        text(
-            """
+    overrides_sql = (
+        "SELECT id, code, column_name FROM ml_prep_false_positive_overrides(:id)"
+        if worker
+        else """
             SELECT f.id, f.location_document->>'code' AS code, f.column_name
               FROM ml_data_finding f
              WHERE f.dataset_version_id = :id
@@ -279,14 +295,13 @@ def policy_snapshot(connection: Connection, version_id: UUID, organization_id: U
                AND ml_finding_verified_false_positive(f.id)
              ORDER BY f.id
             """
-        ),
-        {"id": version_id},
-    ).mappings().all()
+    )
+    overrides = connection.execute(text(overrides_sql), {"id": version_id}).mappings().all()
     snapshot = {
         "approval_ids": frozenset(row["id"] for row in approvals),
         "approvers": frozenset(row["decided_by"] for row in approvals),
         "asset_sha256": version["sha256"].strip(),
-        "blockers": frozenset(training_blockers(connection, version_id, organization_id)),
+        "blockers": frozenset(training_blockers(connection, version_id, organization_id, worker=worker)),
         "dataset_version_id": version_id,
         "detector_ruleset": json_document(version["summary"]).get("detector_ruleset"),
         "false_positive_overrides": [

@@ -67,6 +67,29 @@ jobs:
         working-directory: .
         run: python scripts/check_openapi_contract.py
 
+      # Review artifact: the runtime OpenAPI document and RBAC matrix exactly as the
+      # application produces them (formatted like the checked-in snapshots).
+      - name: Export runtime contract (review artifact)
+        if: always()
+        working-directory: .
+        env:
+          PYTHONPATH: backend/src
+        run: |
+          mkdir -p runtime-contract
+          python -c "import json; from aegis_nexus.main import app; open('runtime-contract/openapi.json', 'w').write(json.dumps(app.openapi(), indent=2, sort_keys=True) + '\n')"
+          cp frontend/contract/permissions.json runtime-contract/permissions.checked-in.json
+          python scripts/export_frontend_permissions.py
+          cp frontend/contract/permissions.json runtime-contract/permissions.json
+          git checkout -- frontend/contract/permissions.json
+
+      - name: Upload runtime contract
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: runtime-contract
+          path: runtime-contract/
+          retention-days: 14
+
   frontend:
     name: Frontend · test + build
     runs-on: ubuntu-latest
@@ -194,7 +217,7 @@ jobs:
               "0005_external_ml_dataset_foundation.sql", "0006_external_dataset_validation_jobs.sql",
               "0007_dataset_privacy_quality_provenance.sql", "0008_external_dataset_approval.sql",
               "0009_external_training_mapping.sql", "0010_external_mapping_continuous_target.sql",
-              "0011_external_dataset_reprofiling.sql",
+              "0011_external_dataset_reprofiling.sql", "0012_external_training_prep_worker.sql",
           ]
           with psycopg.connect(admin.replace("dbname=postgres", "dbname=aegis_smoke"), autocommit=True) as c:
               for migration in migrations:
@@ -249,10 +272,10 @@ jobs:
           AEGIS_SMOKE_ML_TRAIN: auto
         run: python3 -I scripts/v14_6a_release_smoke.py
 
-      - name: No mapping or training row was created by the smokes
+      - name: No mapping, prepare job or training row was created by the smokes
         run: |
           test "$(psql "host=localhost port=5432 user=postgres dbname=aegis_smoke" -tAc \
-            "SELECT (SELECT count(*) FROM ml_feature_mapping) + (SELECT count(*) FROM ml_training_run)")" = 0
+            "SELECT (SELECT count(*) FROM ml_feature_mapping) + (SELECT count(*) FROM ml_training_prep_job) + (SELECT count(*) FROM ml_training_run)")" = 0
 
   docker:
     name: Docker · build images

@@ -26,6 +26,7 @@ from aegis_nexus.ml_engine import (
 )
 from aegis_nexus.permissions import Permission
 from aegis_nexus.problem import ProblemException
+from aegis_nexus.settings import get_settings
 
 
 router = APIRouter(tags=["Synthetic ML"])
@@ -172,11 +173,13 @@ def ml_capabilities(user: MlReader) -> dict[str, Any]:
         "feature_names": list(FEATURE_NAMES),
         "minimum_training_rows": 4,
         "validation": "leave_one_out",
-        # V14.6a: governed external datasets reach eligibility and feature mapping
-        # only; training, inference and publication on them stay disabled.
+        # V14.6a: governed external datasets reach eligibility and feature mapping.
+        # V14.6b: data preparation (prepare jobs) when the worker flag is on.
+        # Training, inference and publication on them stay disabled.
         "approved_external": {
             "eligibility": True,
             "mapping": True,
+            "worker": get_settings().ml_worker_enabled,
             "training": False,
             "inference": False,
             "publication": False,
