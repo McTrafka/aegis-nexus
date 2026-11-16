@@ -324,3 +324,23 @@ def test_refuses_a_dirty_worktree(server) -> None:
     (server["repo"] / "stray.txt").write_text("x", encoding="utf-8")
     done = run_installer(server, "--preflight")
     assert done.returncode != 0 and "Git worktree must be clean" in done.stderr
+
+
+# ------------------------------------------------------- C0.3 rollback compatibility
+
+
+def test_ci_runs_the_0_15_1_image_on_the_0012_schema() -> None:
+    yaml = pytest.importorskip("yaml")
+    workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+    job = workflow["jobs"]["rollback-compat"]
+    assert job["env"]["BASELINE_TAG"] == "v0.15.1-working"
+    assert job["env"]["BASELINE_COMMIT"] == "80f23981ddd5fe2f5df15f8f43407a3a7d12e962"
+    script = "\n".join(step.get("run", "") for step in job["steps"])
+    assert 'docker build --pull -t aegis-nexus-api:0.15.1-working "$RUNNER_TEMP/baseline/backend"' in script
+    assert '"0012_external_training_prep_worker.sql",' in script
+    assert 'test "$removed" = 0' in script  # 0012 only adds schema objects
+    assert "aegis-nexus-api:0.15.1-working" in script and "--read-only" in script and "--cap-drop ALL" in script
+    assert "bash scripts/run_v14_external_dataset_smoke.sh" in script
+    assert "python3 -I scripts/v14_6a_release_smoke.py" in script
+    assert script.count("scripts/v14_6b_release_checks.sql") == 2
+    assert '"0.15.1-working"' in script
