@@ -81,6 +81,10 @@ jobs:
           python scripts/export_frontend_permissions.py
           cp frontend/contract/permissions.json runtime-contract/permissions.json
           git checkout -- frontend/contract/permissions.json
+          # Same files in the job log (gzip+base64) for reviewers whose network cannot reach artifact storage.
+          for f in openapi.json permissions.json; do
+            echo "RUNTIME-CONTRACT-BEGIN $f"; gzip -9nc "runtime-contract/$f" | base64 -w0; echo; echo "RUNTIME-CONTRACT-END $f"
+          done
 
       - name: Upload runtime contract
         if: always()

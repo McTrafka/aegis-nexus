@@ -1,6 +1,6 @@
 """V14.6a release smoke test (read-mostly).
 
-Checks a deployed 0.15.1-working release without changing governed data:
+Checks a deployed 0.16.0-working release without changing governed data:
 
 - API version, health and security-relevant capabilities;
 - frontend reachable, the SPA serves the dataset page and the bundle contains the
