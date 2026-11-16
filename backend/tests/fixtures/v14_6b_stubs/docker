@@ -187,7 +187,10 @@ def main(argv: list[str]) -> None:
         if target == "aegis-ml-worker":
             container = state.get("worker_container")
             if container is None:
-                out(code=1)
+                # Like docker: an empty line on stdout, the error on stderr, exit 1.
+                sys.stdout.write("\n")
+                sys.stderr.write("Error: No such object: aegis-ml-worker\n")
+                sys.exit(1)
             if "State.Status" in fmt:
                 out(container)
             if fmt == "{{.ProcessLabel}}":

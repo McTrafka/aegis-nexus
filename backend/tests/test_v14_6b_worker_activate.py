@@ -465,3 +465,38 @@ def test_check_reports_enabled_with_matching_key_ids(site) -> None:
     assert "STATE: enabled" in done.stdout and f"pinned split key ID: {key_id} (matches .env)" in done.stdout
     assert "PASS: rendered worker isolation" in done.stdout
     assert (site["secrets"] / "ml_split_key").read_text() not in done.stdout
+
+
+# ------------------------------------------------- container_state (0.16.1 PR)
+
+
+@pytest.mark.parametrize("container,expected", [(None, "absent"), ("running", "running"), ("exited", "exited")])
+def test_check_reports_the_worker_container_state_on_one_line(site, container, expected) -> None:
+    update(site, worker_container=container, worker_process_label="system_u:system_r:container_t:s0:c1,c2")
+    done = run(site, "--check")
+    lines = done.stdout.splitlines()
+    line = next(i for i, text in enumerate(lines) if text.startswith("worker container aegis-ml-worker:"))
+    assert lines[line] == f"worker container aegis-ml-worker: {expected}"
+    assert lines[line + 1].strip() != "" and lines[line + 1] != expected  # no stray empty line / split value
+    label_lines = [text for text in lines if text.startswith("worker process label:")]
+    if container is None:
+        assert label_lines == []  # an absent container has no label to read
+    else:
+        assert label_lines == ["worker process label: system_u:system_r:container_t:s0:c1,c2"]
+    if container != "running":
+        assert "STATE: disabled" in done.stdout
+
+
+def test_container_state_function_is_one_line_absent_when_inspect_fails(tmp_path) -> None:
+    """The function alone, with a docker double that prints an empty line and fails (like docker)."""
+    text = SCRIPT.read_text(encoding="utf-8")
+    function = text[text.index("container_state() {"):text.index("\n}\n", text.index("container_state() {")) + 3]
+    fake = tmp_path / "docker"
+    fake.write_text("#!/bin/sh\nif [ \"$FAKE\" = absent ]; then echo; echo 'Error: No such object' >&2; exit 1; fi\n"
+                    "echo \"$FAKE\"\n", encoding="utf-8")
+    fake.chmod(0o755)
+    for state, expected in (("absent", "absent"), ("running", "running"), ("exited", "exited")):
+        done = subprocess.run(["bash", "-c", f'WORKER_CONTAINER=aegis-ml-worker\n{function}\ncontainer_state'],
+                              capture_output=True, text=True, check=True,
+                              env={"PATH": f"{tmp_path}:{os.environ['PATH']}", "FAKE": state})
+        assert done.stdout == f"{expected}\n", (state, done.stdout)
