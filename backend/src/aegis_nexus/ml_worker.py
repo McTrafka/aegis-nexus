@@ -15,8 +15,12 @@ writes the quarantine.
   secret. Every job recomputes the ID again (config check, ``checksum_drift.config``).
 * SIGTERM/SIGINT drain it: the running job finishes, no further job is
   claimed, and the process exits with code 0.
-* The database role is ``aegis_worker``: SELECT on governance metadata and the
-  SECURITY DEFINER lease functions of migration 0012, no table DML.
+* The database role is ``aegis_worker`` (migration 0012): it has no privilege on
+  any table or sequence. It can only EXECUTE six SECURITY DEFINER functions with a
+  fixed search_path: ``ml_prep_job_claim``, ``ml_prep_job_heartbeat``,
+  ``ml_prep_job_input``, ``ml_prep_job_complete``, ``ml_prep_job_fail`` and
+  ``ml_prep_job_reap``. The governance metadata of one leased job reaches it only
+  through ``ml_prep_job_input(job_id, lease_token)``.
 """
 
 from __future__ import annotations

@@ -300,3 +300,15 @@ def test_sigterm_drains_the_running_job_and_claims_no_new_one(fresh_settings, tm
         signal.signal(signal.SIGINT, previous[1])
     assert claims == ["claim"]
 
+
+def test_worker_security_description_matches_migration_0012() -> None:
+    """Review PR #45: no table/sequence privileges; one leased job only via ml_prep_job_input."""
+    doc = ml_worker.__doc__
+    assert "SELECT on governance metadata" not in doc
+    assert "no privilege on" in doc and "any table or sequence" in doc
+    assert "ml_prep_job_input(job_id, lease_token)" in doc
+    for function in ("ml_prep_job_claim", "ml_prep_job_heartbeat", "ml_prep_job_complete", "ml_prep_job_fail",
+                     "ml_prep_job_reap"):
+        assert function in doc
+    migration = (ROOT / "migrations" / "0012_external_training_prep_worker.sql").read_text(encoding="utf-8")
+    assert "ml_prep_job_input(p_job_id uuid, p_lease_token uuid)" in migration
