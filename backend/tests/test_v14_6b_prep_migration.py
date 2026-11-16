@@ -60,7 +60,7 @@ def test_0012_worker_role_has_no_table_dml() -> None:
 
 def test_0012_security_definer_functions_are_pinned_and_not_public() -> None:
     sql = code()
-    definers = re.findall(r"FUNCTION (\w+)\([^)]*\)[^$]*?SECURITY DEFINER SET search_path = pg_catalog,\s*public", sql, re.S)
+    definers = re.findall(r"CREATE OR REPLACE FUNCTION (\w+)\([^)]*\)[^$]*?SECURITY DEFINER SET search_path = pg_catalog,\s*public", sql, re.S)
     assert set(definers) >= {
         "ml_prep_job_enqueue", "ml_prep_job_cancel", "ml_prep_job_claim", "ml_prep_job_heartbeat",
         "ml_prep_job_complete", "ml_prep_job_fail", "ml_prep_job_reap", "ml_prep_training_blockers",
