@@ -80,6 +80,14 @@ def sql_answer(state: dict, sql: str) -> str:
         return str(sum(1 for job in jobs(state, "queued", "running") if job.get("split_key_id") != key_id))
     if name == "lease_wait":
         return "0"
+    if name == "terminate_sessions":
+        state["worker_sessions"] = 0
+        save(state)
+        return "0"
+    if name == "job_status":
+        return state.get("job_status", "")
+    if name == "job_asset":
+        return state.get("job_asset", "")
     if name == "status_summary":
         counts: dict[str, int] = {}
         for job in state.get("jobs", []):
@@ -141,16 +149,26 @@ def main(argv: list[str]) -> None:
                 out("\n".join(state.get("compose_images", [])))
             out()
         if "up" in rest and "ml-worker" in rest:
-            state["worker_container"] = "running"
+            state["worker_container"] = state.get("worker_state_after_up", "running")
             state.setdefault("events", []).append(["worker_up"])
             save(state)
             out()
         if "up" in rest and "api" in rest:
-            state["api_flag"] = state.get("env_flag_on_recreate")
-            state.setdefault("events", []).append(["api_recreate"])
+            env = dict(line.split("=", 1) for line in Path(".env").read_text().splitlines() if "=" in line)
+            enabled = env.get("AEGIS_ML_WORKER_ENABLED", "false").strip().lower() == "true"
+            key_id = env.get("AEGIS_ML_SPLIT_KEY_ID", "").strip()
+            valid = re.fullmatch(r"[0-9a-f]{64}", key_id) is not None
+            state.update(api_enabled=enabled, api_ready=enabled and valid, api_key_id=key_id if valid else "")
+            if state.get("api_health_after_recreate"):
+                state.setdefault("health", {})["aegis-api"] = state["api_health_after_recreate"]
+            state.setdefault("events", []).append(["api_recreate", enabled])
             save(state)
             out()
-        if "stop" in rest or "rm" in rest:
+        if "run" in rest:
+            state.setdefault("events", []).append(["trial_run"])
+            save(state)
+            out("INFO aegis_nexus.ml_worker AEGIS_ML_WORKER_ENABLED is false: the prepare worker is disabled")
+        if "stop" in rest:
             state["worker_container"] = "exited"
             state.setdefault("events", []).append(["worker_stop"])
             save(state)
@@ -172,8 +190,10 @@ def main(argv: list[str]) -> None:
                 out(code=1)
             if "State.Status" in fmt:
                 out(container)
-            if "ProcessLabel" in fmt:
+            if fmt == "{{.ProcessLabel}}":
                 out(state.get("worker_process_label", ""))
+            if "HostConfig.Memory" in fmt:
+                out(state.get("worker_limits", '536870912|536870912|1000000000|64|true|["ALL"]|{}'))
             out()
         if "State.Health" in fmt:
             out(state.get("health", {}).get(target, "healthy"))
@@ -192,6 +212,10 @@ def main(argv: list[str]) -> None:
         if name and (not running_only or name == "running"):
             out("aegis-ml-worker")
         out()
+    if command == "exec" and "aegis-api" in argv:
+        # api_worker_state(): what the running API uses.
+        out(f"{str(state.get('api_enabled', False)).lower()}|{str(state.get('api_ready', False)).lower()}|"
+            f"{state.get('api_key_id') or '-'}")
     if command == "exec":
         sql = argv[-1]
         if stdin is not None and "psql" in " ".join(argv):
@@ -202,10 +226,16 @@ def main(argv: list[str]) -> None:
                 out(sql_answer(state, text))
             out()
         out(sql_answer(state, sql))
-    if command in {"kill", "update", "tag", "logs", "run", "image"}:
+    if command == "logs":
+        out(state.get("worker_log", ""))
+    if command in {"kill", "update", "tag", "run", "image"}:
         if command == "kill":
-            state["worker_container"] = "exited"
-            state.setdefault("events", []).append(["worker_sigterm"])
+            state.setdefault("events", []).append(["worker_kill", argv[1:]])
+            if not state.get("worker_hangs") or "--signal" not in argv:
+                # Graceful drain: the running job finishes, nothing new is claimed.
+                for job in jobs(state, "running"):
+                    job["status"] = "succeeded"
+                state["worker_container"] = "exited"
             save(state)
         if command == "update":
             state.setdefault("events", []).append(["restart_no"])

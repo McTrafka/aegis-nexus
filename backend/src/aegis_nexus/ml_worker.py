@@ -12,6 +12,8 @@ writes the quarantine.
 * It refuses to start (exit code 4) without a valid split key, or when
   ``AEGIS_ML_SPLIT_KEY_ID`` is set and differs from the ID of that key. Every job
   recomputes the ID again (config check, ``checksum_drift.config``).
+* SIGTERM/SIGINT drain it: the running job finishes, no further job is
+  claimed, and the process exits with code 0.
 * The database role is ``aegis_worker``: SELECT on governance metadata and the
   SECURITY DEFINER lease functions of migration 0012, no table DML.
 """
@@ -27,7 +29,6 @@ import signal
 import socket
 import sys
 import threading
-import time
 from types import FrameType
 from typing import Any
 from uuid import UUID
@@ -206,6 +207,25 @@ def run_once(engine: Engine, settings: Any, *, worker_id: str, split_key: bytes)
     return "succeeded" if accepted else "lost"
 
 
+def install_drain_handlers() -> threading.Event:
+    """SIGTERM/SIGINT ask for a graceful drain (Stage 2C, v14_6b_worker_activate.sh --disable).
+
+    The job being prepared runs to its end (bounded by the job timeout and the
+    lease); afterwards the loop exits with code 0 without claiming another job,
+    so queued jobs stay queued (or were cancelled by the operator beforehand).
+    """
+    stopping = threading.Event()
+
+    def request_drain(signum: int, _frame: FrameType | None) -> None:
+        if not stopping.is_set():
+            LOG.info("signal %s: finishing the current job, claiming no new one", signum)
+        stopping.set()
+
+    signal.signal(signal.SIGTERM, request_drain)
+    signal.signal(signal.SIGINT, request_drain)
+    return stopping
+
+
 def _limit_memory(mebibytes: int) -> None:
     """Turn container OOM kills into a reportable MemoryError (limits.memory)."""
     limit = mebibytes * 1024 * 1024
@@ -249,15 +269,20 @@ def main(argv: list[str] | None = None) -> int:
     engine = get_engine()
     worker_id = f"{socket.gethostname()}:{os.getpid()}"[:128]
     once = bool(argv and "--once" in argv)
-    while True:
+    stopping = install_drain_handlers()
+    while not stopping.is_set():
         _touch_health()
         with engine.begin() as connection:
             connection.execute(text("SELECT ml_prep_job_reap()"))
+        if stopping.is_set():  # a drain request arrived during the reap: claim nothing
+            break
         status = run_once(engine, settings, worker_id=worker_id, split_key=split_key)
         if once:
             return 0
         if status is None:
-            time.sleep(settings.ml_worker_poll_seconds)
+            stopping.wait(settings.ml_worker_poll_seconds)
+    LOG.info("prepare worker drained: no new job is claimed; exiting")
+    return 0
 
 
 if __name__ == "__main__":

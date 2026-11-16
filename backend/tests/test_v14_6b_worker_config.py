@@ -206,3 +206,55 @@ def test_quarantine_uses_the_shared_selinux_label_rw_for_api_ro_for_worker() -> 
     assert "/opt/aegis-nexus/import:/var/lib/aegis-nexus/import:Z" in api_volumes
     base = yaml.safe_load((ROOT / "compose.yaml").read_text(encoding="utf-8"))
     assert base["services"]["postgres"]["volumes"] == ["/var/lib/aegis-nexus/postgres/data:/var/lib/postgresql/data:Z"]
+
+
+# ------------------------------------------------------- C0.4 graceful drain
+
+
+def test_sigterm_drains_the_running_job_and_claims_no_new_one(fresh_settings, tmp_path) -> None:
+    """--disable sends SIGTERM: the current job ends normally, the loop exits 0 without another claim."""
+    import os
+    import signal
+
+    from aegis_nexus.ml_prepare.split import split_key_id
+
+    key = tmp_path / "ml_split_key"
+    key.write_bytes(b"k" * 32)
+    fresh_settings.setenv("AEGIS_ML_WORKER_ENABLED", "true")
+    fresh_settings.setenv("AEGIS_ML_SPLIT_KEY_FILE", str(key))
+    fresh_settings.setenv("AEGIS_ML_SPLIT_KEY_ID", split_key_id(b"k" * 32))
+    fresh_settings.setattr(ml_worker, "network_isolated", lambda: True)
+
+    class Connection:
+        def execute(self, *_args, **_kwargs):
+            return None
+
+    class Begin:
+        def __enter__(self):
+            return Connection()
+
+        def __exit__(self, *_exc):
+            return False
+
+    class Engine:
+        def begin(self):
+            return Begin()
+
+    fresh_settings.setattr("aegis_nexus.database.get_engine", lambda: Engine())
+    claims: list[str] = []
+
+    def one_job(*_args, **_kwargs):
+        claims.append("claim")
+        if len(claims) == 1:
+            os.kill(os.getpid(), signal.SIGTERM)  # arrives while the job is being prepared
+            return "succeeded"
+        return None
+
+    fresh_settings.setattr(ml_worker, "run_once", one_job)
+    previous = (signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGINT))
+    try:
+        assert ml_worker.main([]) == 0
+    finally:
+        signal.signal(signal.SIGTERM, previous[0])
+        signal.signal(signal.SIGINT, previous[1])
+    assert claims == ["claim"]
