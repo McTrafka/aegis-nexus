@@ -222,6 +222,7 @@ jobs:
               "0007_dataset_privacy_quality_provenance.sql", "0008_external_dataset_approval.sql",
               "0009_external_training_mapping.sql", "0010_external_mapping_continuous_target.sql",
               "0011_external_dataset_reprofiling.sql", "0012_external_training_prep_worker.sql",
+              "0013_security_definer_hardening.sql",
           ]
           with psycopg.connect(admin.replace("dbname=postgres", "dbname=aegis_smoke"), autocommit=True) as c:
               for migration in migrations:
@@ -281,6 +282,11 @@ jobs:
           psql "host=localhost port=5432 user=postgres dbname=aegis_smoke" -X -q \
             -v ON_ERROR_STOP=1 -v min_approved=1 -v worker_login=0 -v expect_prep_jobs=0 \
             -f scripts/v14_6b_release_checks.sql
+
+      - name: V14.6b.1 security checks after 0013 (SECURITY DEFINER search_path, no TEMP/CREATE, read-only)
+        run: |
+          psql "host=localhost port=5432 user=postgres dbname=aegis_smoke" -X -q \
+            -v ON_ERROR_STOP=1 -v worker_login=0 -f scripts/v14_6b1_security_checks.sql
 
       - name: No mapping, prepare job or training row was created by the smokes
         run: |
@@ -477,6 +483,190 @@ jobs:
       - name: 0.15.1 API log (on failure)
         if: failure()
         run: docker logs aegis-api-0151 2>&1 | tail -80
+
+  rollback-compat-0161:
+    # V14.6b.1 security hotfix: a runtime rollback of 0.16.1 keeps migration 0013.
+    # Prove that the installed C1 release (0.16.0-working, merge ba530507) works on it.
+    name: Release · 0.16.0 on the 0013 schema
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: [backend]
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      BASELINE_COMMIT: ba530507fb41d5bcca1a749b31fbdc5c9ce06b9a
+      PG_ADMIN: host=localhost port=5432 user=postgres dbname=postgres
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Baseline tree (C1 release ba530507, API 0.16.0-working)
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASELINE_COMMIT"
+          mkdir -p "$RUNNER_TEMP/baseline"
+          git archive "$BASELINE_COMMIT" | tar -x -C "$RUNNER_TEMP/baseline"
+          grep -q 'app_version: str = "0.16.0-working"' "$RUNNER_TEMP/baseline/backend/src/aegis_nexus/settings.py"
+          python -m pip install --quiet -r backend/requirements-resolved.txt -r backend/requirements-dev.txt
+          cmp backend/requirements-resolved.txt "$RUNNER_TEMP/baseline/backend/requirements-resolved.txt"
+
+      - name: 0.16.0 PostgreSQL suites on 0001-0013 (API, governance, mapping, preparation, worker)
+        working-directory: ${{ runner.temp }}/baseline/backend
+        env:
+          PYTHONPATH: src
+          AEGIS_TEST_PG_DSN: host=localhost port=5432 user=postgres dbname=postgres
+        run: |
+          cp "$GITHUB_WORKSPACE/migrations/0013_security_definer_hardening.sql" ../migrations/
+          python - <<'PY'
+          from pathlib import Path
+          api = Path("tests/test_external_training_api.py")
+          text = api.read_text()
+          old = '    "0011_external_dataset_reprofiling.sql",\n]'
+          assert text.count(old) == 1
+          api.write_text(text.replace(old, '    "0011_external_dataset_reprofiling.sql",\n'
+                                            '    "0012_external_training_prep_worker.sql",\n'
+                                            '    "0013_security_definer_hardening.sql",\n]'))
+          worker = Path("tests/test_v14_6b_prep_worker_pg.py")
+          text = worker.read_text()
+          old = 'MIGRATIONS = [*base.MIGRATIONS, "0012_external_training_prep_worker.sql"]'
+          assert text.count(old) == 1
+          worker.write_text(text.replace(old, "MIGRATIONS = base.MIGRATIONS"))
+          print("0.16.0 suites patched to apply 0001-0013")
+          PY
+          python -m pytest -q -p no:cacheprovider tests/test_external_training_api.py \
+            tests/test_v14_6b_prep_worker_pg.py tests/test_v14_6b_worker_config.py tests/test_ml_prepare.py
+
+      - name: Build the 0.16.0 API image
+        run: docker build --pull -t aegis-nexus-api:0.16.0-working "$RUNNER_TEMP/baseline/backend"
+
+      - name: Database 0001-0013 (release migrations), accounts (synthetic CI data only)
+        env:
+          PYTHONPATH: backend/src
+        run: |
+          python - <<'PY'
+          import os, secrets, uuid
+          from pathlib import Path
+          import psycopg
+          from aegis_nexus.security import hash_password
+
+          work = Path(os.environ["RUNNER_TEMP"]) / "v14-smoke"
+          (work / "quarantine").mkdir(parents=True)
+          def secret(name, value):
+              path = work / name
+              path.write_text(value, encoding="utf-8")
+              path.chmod(0o600)
+          app_password = secrets.token_hex(16)
+          secret("db_password", app_password)
+          secret("fingerprint_key", secrets.token_hex(32))
+          admin = os.environ["PG_ADMIN"]
+          with psycopg.connect(admin, autocommit=True) as c:
+              c.execute("CREATE DATABASE aegis_rollback")
+              c.execute("DO $$BEGIN CREATE ROLE aegis_app LOGIN; EXCEPTION WHEN duplicate_object THEN NULL; END$$")
+              c.execute(f"ALTER ROLE aegis_app PASSWORD '{app_password}'")
+          migrations = [
+              "0001_foundation/0001_foundation.up.sql", "0002_simulation/0002_simulation.up.sql",
+              "0002_ml_foundation.sql", "0003_risk_response.sql", "0004_migration_registry_repair.sql",
+              "0005_external_ml_dataset_foundation.sql", "0006_external_dataset_validation_jobs.sql",
+              "0007_dataset_privacy_quality_provenance.sql", "0008_external_dataset_approval.sql",
+              "0009_external_training_mapping.sql", "0010_external_mapping_continuous_target.sql",
+              "0011_external_dataset_reprofiling.sql", "0012_external_training_prep_worker.sql",
+              "0013_security_definer_hardening.sql",
+          ]
+          with psycopg.connect(admin.replace("dbname=postgres", "dbname=aegis_rollback"), autocommit=True) as c:
+              for migration in migrations:
+                  c.execute(Path("migrations", migration).read_text(encoding="utf-8"))
+              org = uuid.uuid4()
+              c.execute("INSERT INTO organization (id, name, organization_type, timezone, status) "
+                        "VALUES (%s, 'CI rollback org', 'bank', 'UTC', 'active')", (org,))
+              for username, role in (("smoke-uploader", "Analyst"), ("smoke-reviewer-1", "Admin"), ("smoke-reviewer-2", "Admin")):
+                  password = secrets.token_urlsafe(18)
+                  secret(f"{username}.password", password)
+                  user = uuid.uuid4()
+                  c.execute("INSERT INTO app_user (id, organization_id, username, password_hash, status) "
+                            "VALUES (%s, %s, %s, %s, 'active')", (user, org, username, hash_password(password)))
+                  c.execute("INSERT INTO user_role (user_id, role) VALUES (%s, %s)", (user, role))
+              print("registered:", c.execute("SELECT string_agg(version, ',' ORDER BY version) FROM schema_migrations").fetchone()[0])
+          PY
+
+      - name: Security and release checks on 0013 before 0.16.0 runs
+        run: |
+          DB="host=localhost port=5432 user=postgres dbname=aegis_rollback"
+          psql "$DB" -X -q -v ON_ERROR_STOP=1 -v worker_login=0 -f scripts/v14_6b1_security_checks.sql
+          psql "$DB" -X -q -v ON_ERROR_STOP=1 -v worker_login=0 -v expect_prep_jobs=0 -f scripts/v14_6b_release_checks.sql
+
+      - name: Start the 0.16.0 API image on the 0013 database (hardened as in compose)
+        run: |
+          W="$RUNNER_TEMP/v14-smoke"
+          docker run -d --name aegis-api-0160 --network host --read-only --user "$(id -u):$(id -g)" \
+            --tmpfs /tmp:size=64m,mode=1777 --cap-drop ALL --security-opt no-new-privileges:true \
+            -e AEGIS_DB_HOST=127.0.0.1 -e AEGIS_DB_PORT=5432 -e AEGIS_DB_NAME=aegis_rollback -e AEGIS_DB_USER=aegis_app \
+            -e AEGIS_DB_PASSWORD_FILE=/run/secrets/app_db_password -e AEGIS_COOKIE_SECURE=false \
+            -e AEGIS_ML_DATASET_QUARANTINE_ROOT=/var/lib/aegis-nexus/ml-quarantine \
+            -e AEGIS_ML_FINGERPRINT_KEY_FILE=/run/secrets/ml_fingerprint_key \
+            -e AEGIS_ML_WORKER_ENABLED=false \
+            -v "$W/db_password:/run/secrets/app_db_password:ro" \
+            -v "$W/fingerprint_key:/run/secrets/ml_fingerprint_key:ro" \
+            -v "$W/quarantine:/var/lib/aegis-nexus/ml-quarantine" \
+            aegis-nexus-api:0.16.0-working
+          for i in $(seq 1 40); do
+            curl -fsS -o /dev/null http://127.0.0.1:8000/api/v1/health/ready && break
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8000/api/v1/version | python3 -c \
+            'import json,sys; v=json.load(sys.stdin)["version"]; print("running", v); assert v == "0.16.0-working", v'
+
+      - name: 0.16.0 smoke — external dataset upload, profiling, governance, two-person approval
+        working-directory: ${{ runner.temp }}/baseline
+        env:
+          AEGIS_SMOKE_BASE_URL: http://127.0.0.1:8000
+          AEGIS_SMOKE_FRONTEND_CHECK: "0"
+          AEGIS_SMOKE_UPLOADER: smoke-uploader
+          AEGIS_SMOKE_REVIEWER_1: smoke-reviewer-1
+          AEGIS_SMOKE_REVIEWER_2: smoke-reviewer-2
+          AEGIS_SMOKE_UPLOADER_PASSWORD_FILE: ${{ runner.temp }}/v14-smoke/smoke-uploader.password
+          AEGIS_SMOKE_REVIEWER_1_PASSWORD_FILE: ${{ runner.temp }}/v14-smoke/smoke-reviewer-1.password
+          AEGIS_SMOKE_REVIEWER_2_PASSWORD_FILE: ${{ runner.temp }}/v14-smoke/smoke-reviewer-2.password
+        run: bash scripts/run_v14_external_dataset_smoke.sh
+
+      - name: 0.16.0 V14.6a release checks and release smoke
+        working-directory: ${{ runner.temp }}/baseline
+        env:
+          AEGIS_SMOKE_BASE_URL: http://127.0.0.1:8000
+          AEGIS_SMOKE_FRONTEND_CHECK: "0"
+          AEGIS_SMOKE_USER: smoke-reviewer-1
+          AEGIS_SMOKE_USER_PASSWORD_FILE: ${{ runner.temp }}/v14-smoke/smoke-reviewer-1.password
+          AEGIS_SMOKE_EXPECT_APPROVED: "1"
+          AEGIS_SMOKE_ML_TRAIN: auto
+        run: |
+          psql "host=localhost port=5432 user=postgres dbname=aegis_rollback" -X -q \
+            -v ON_ERROR_STOP=1 -v min_approved=1 -f scripts/v14_6a_release_checks.sql
+          python3 -I scripts/v14_6a_release_smoke.py
+
+      - name: 0013 invariants intact after 0.16.0 ran
+        run: |
+          DB="host=localhost port=5432 user=postgres dbname=aegis_rollback"
+          psql "$DB" -X -q -v ON_ERROR_STOP=1 -v worker_login=0 -f scripts/v14_6b1_security_checks.sql
+          psql "$DB" -X -q -v ON_ERROR_STOP=1 -v min_approved=1 -v worker_login=0 -v expect_prep_jobs=0 \
+            -f scripts/v14_6b_release_checks.sql
+          docker logs aegis-api-0160 2>&1 | grep -E '" 5[0-9]{2} ' && { echo "0.16.0 answered 5xx"; exit 1; } || true
+          docker logs aegis-api-0160 2>&1 | grep -iE 'Traceback|ProgrammingError|InsufficientPrivilege' && { echo "0.16.0 logged errors"; exit 1; } || true
+          echo "PASS: 0.16.0-working runs on the 0013 schema"
+
+      - name: 0.16.0 API log (on failure)
+        if: failure()
+        run: docker logs aegis-api-0160 2>&1 | tail -80
 
   docker:
     name: Docker · build images

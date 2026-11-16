@@ -1,6 +1,6 @@
 """V14.6a release smoke test (read-mostly).
 
-Checks a deployed 0.16.0-working release without changing governed data:
+Checks a deployed 0.16.1-working release without changing governed data:
 
 - API version, health and security-relevant capabilities;
 - frontend reachable, the SPA serves the dataset page and the bundle contains the
@@ -53,7 +53,7 @@ import urllib.request
 BASE = os.environ.get("AEGIS_SMOKE_BASE_URL", "http://192.168.1.192:8080").rstrip("/")
 FRONTEND_CHECK = os.environ.get("AEGIS_SMOKE_FRONTEND_CHECK", "1") != "0"
 API = BASE + "/api/v1"
-EXPECTED_VERSION = "0.16.0-working"
+EXPECTED_VERSION = "0.16.1-working"
 DATASETS = API + "/ml/external-datasets"
 TRAINING = API + "/ml/external-training"
 TIMEOUT = 60

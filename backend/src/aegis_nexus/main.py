@@ -24,7 +24,7 @@ def create_app() -> FastAPI:
     settings = get_settings()
     application = FastAPI(
         title=settings.app_name,
-        version=settings.app_version,
+        version=settings.api_contract_version,
         description="AEGIS NEXUS API with local synthetic-only ML analytics.",
         docs_url="/api/docs",
         redoc_url=None,

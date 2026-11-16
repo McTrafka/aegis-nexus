@@ -31,7 +31,7 @@ SECRETS_DIR="$PROJECT_DIR/secrets"
 PASSWORD_FILE="$SECRETS_DIR/worker_db_password"
 SPLIT_KEY_FILE="$SECRETS_DIR/ml_split_key"
 WORKER_CONTAINER="aegis-ml-worker"
-WORKER_IMAGE="aegis-nexus-api:0.16.0-working"
+WORKER_IMAGE="aegis-nexus-api:0.16.1-working"
 WORKER_UID=10001
 WORKER_GID=10001
 QUARANTINE_DIR="/var/lib/aegis-nexus/ml-quarantine"
@@ -155,7 +155,14 @@ key_id_of_file() { python3 -I "$SCRIPT_DIR/v14_6b_split_key_id.py" "$SPLIT_KEY_F
 docker_selinux() { [[ "$(docker info --format '{{json .SecurityOptions}}')" == *name=selinux* ]]; }
 host_selinux() { command -v selinuxenabled >/dev/null && selinuxenabled; }
 
-container_state() { docker inspect "$WORKER_CONTAINER" --format '{{.State.Status}}' 2>/dev/null || echo absent; }
+# One line: the container status, or "absent". docker inspect prints an empty line
+# for a missing container before failing, which must not leak into the value.
+container_state() {
+    local state
+    state="$(docker inspect "$WORKER_CONTAINER" \
+        --format '{{.State.Status}}' 2>/dev/null || true)"
+    printf '%s\n' "${state:-absent}"
+}
 health_of() { docker inspect "$1" --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' 2>/dev/null || echo missing; }
 wait_healthy() {
     local container="$1" attempts="$2"

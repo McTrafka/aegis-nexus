@@ -43,7 +43,7 @@ BASE = os.environ.get("AEGIS_SMOKE_BASE_URL", "http://192.168.1.192:8080").rstri
 # through the frontend proxy and check it.
 FRONTEND_CHECK = os.environ.get("AEGIS_SMOKE_FRONTEND_CHECK", "1") != "0"
 API = BASE + "/api/v1"
-EXPECTED_VERSION = "0.16.0-working"
+EXPECTED_VERSION = "0.16.1-working"
 DATASETS = API + "/ml/external-datasets"
 TIMEOUT = 60
 
