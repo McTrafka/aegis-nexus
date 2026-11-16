@@ -77,7 +77,8 @@ def generate(n: int) -> dict[str, Any]:
         if rng.random() < 0.01:                       # 1 % missing cells exercise median imputation
             x[rng.randrange(NUMERIC)] = None
         c = [group_family[g], rng.randrange(CATEGORIES[1])]
-        y = 50.0 + sum(w * (v or 0.0) for w, v in zip(weights, x)) + cat_effect[0][c[0]] + cat_effect[1][c[1]]
+        y = 50.0 + sum(w * (v or 0.0) for w, v in zip(weights, x, strict=True))
+        y += cat_effect[0][c[0]] + cat_effect[1][c[1]]
         y += rng.gauss(0.0, 3.0)
         rows_num.append(x)
         rows_cat.append(c)
@@ -112,7 +113,9 @@ def run_python(data: dict[str, Any]) -> dict[str, Any]:
         filled = [data["num"][i][j] if data["num"][i][j] is not None else med for i in tr]
         mu = math.fsum(filled) / len(filled)
         var = math.fsum((v - mu) ** 2 for v in filled) / len(filled)
-        medians.append(med); means.append(mu); scales.append(math.sqrt(var) if var > 1e-12 else 1.0)
+        medians.append(med)
+        means.append(mu)
+        scales.append(math.sqrt(var) if var > 1e-12 else 1.0)
     levels = []
     for k in range(len(CATEGORIES)):
         counts: dict[int, int] = {}
@@ -138,7 +141,7 @@ def run_python(data: dict[str, Any]) -> dict[str, Any]:
     y_mean = math.fsum(ys[0]) / len(ys[0])
     gram = [[0.0] * d for _ in range(d)]
     rhs = [0.0] * d
-    for row, y in zip(xs[0], ys[0]):
+    for row, y in zip(xs[0], ys[0], strict=True):
         t = y - y_mean
         for a in range(d):
             ra = row[a]
@@ -162,16 +165,16 @@ def run_python(data: dict[str, Any]) -> dict[str, Any]:
             for r in range(d):
                 if r != c and m[r][c] != 0.0:
                     f = m[r][c]
-                    m[r] = [cur - f * src for cur, src in zip(m[r], m[c])]
+                    m[r] = [cur - f * src for cur, src in zip(m[r], m[c], strict=True)]
         return [m[a][d] for a in range(d)]
 
     def predict(coef: list[float], x: list[list[float]]) -> list[float]:
-        return [min(100.0, max(0.0, y_mean + math.fsum(c * v for c, v in zip(coef, row)))) for row in x]
+        return [min(100.0, max(0.0, y_mean + math.fsum(c * v for c, v in zip(coef, row, strict=True)))) for row in x]
 
     best = None
     for alpha in ALPHAS:
         coef = solve(alpha)
-        err = [p - t for p, t in zip(predict(coef, xs[1]), ys[1])]
+        err = [p - t for p, t in zip(predict(coef, xs[1]), ys[1], strict=True)]
         rmse = math.sqrt(math.fsum(e * e for e in err) / len(err))
         if best is None or rmse < best[1] - 1e-12:
             best = (alpha, rmse, coef)
@@ -198,7 +201,7 @@ def run_numpy(data: dict[str, Any]) -> dict[str, Any]:
     levels = []
     for k in range(len(CATEGORIES)):
         vals, counts = np.unique(cat[tr, k], return_counts=True)
-        keep = sorted(int(v) for v, c in zip(vals, counts) if c >= MIN_FREQUENCY)[: MAX_CATEGORIES - 1]
+        keep = sorted(int(v) for v, c in zip(vals, counts, strict=True) if c >= MIN_FREQUENCY)[: MAX_CATEGORIES - 1]
         levels.append(keep)
         onehot = (cat[:, k : k + 1] == np.asarray(keep)[None, :]).astype(np.float64)
         other = (~np.isin(cat[:, k], keep)).astype(np.float64)[:, None]
@@ -225,11 +228,11 @@ def run_numpy(data: dict[str, Any]) -> dict[str, Any]:
 def finish(data, part, prep, alpha, coef, preds, truths) -> dict[str, Any]:
     n = len(data["y"])
     counts = [part.count(s) for s in range(3)]
-    groups = [{g for g, p in zip(data["group"], part) if p == s} for s in range(3)]
+    groups = [{g for g, p in zip(data["group"], part, strict=True) if p == s} for s in range(3)]
     overlap = len(groups[0] & groups[1]) + len(groups[0] & groups[2]) + len(groups[1] & groups[2])
 
     def metrics(p, t):
-        err = [a - b for a, b in zip(p, t)]
+        err = [a - b for a, b in zip(p, t, strict=True)]
         mu = math.fsum(t) / len(t)
         sst = math.fsum((v - mu) ** 2 for v in t)
         sse = math.fsum(e * e for e in err)
@@ -240,7 +243,7 @@ def finish(data, part, prep, alpha, coef, preds, truths) -> dict[str, Any]:
         "rows": n,
         "accounting": {"train": counts[0], "validation": counts[1], "test": counts[2],
                        "sum_equals_rows": sum(counts) == n, "group_overlap": overlap,
-                       "min_rows_ok": all(c >= m for c, m in zip(counts, MIN_ROWS))},
+                       "min_rows_ok": all(c >= m for c, m in zip(counts, MIN_ROWS, strict=True))},
         "alpha": alpha,
         "design_width": len(coef),
         "metrics": {"validation": metrics(preds[0], truths[0]), "test": metrics(preds[1], truths[1])},
@@ -250,7 +253,7 @@ def finish(data, part, prep, alpha, coef, preds, truths) -> dict[str, Any]:
 
 
 def measure(impl: str, rows: int) -> dict[str, Any]:
-    t0, c0 = time.perf_counter(), time.process_time()
+    t0 = time.perf_counter()
     data = generate(rows)
     t1, c1 = time.perf_counter(), time.process_time()
     result = (run_python if impl == "python" else run_numpy)(data)
@@ -290,10 +293,13 @@ def suite(repeat: int, sizes: tuple[int, ...], impls: tuple[str, ...], threads: 
                 "cpu_utilisation_median": statistics.median(r["cpu_utilisation"] for r in runs),
                 "generate_wall_s_median": statistics.median(r["generate_wall_s"] for r in runs),
                 "peak_rss_mib_max": max(r["peak_rss_mib"] for r in runs),
-                "deterministic_across_runs": len({(r["model_checksum"], r["preprocessing_checksum"]) for r in runs}) == 1,
+                "deterministic_across_runs": len(
+                    {(r["model_checksum"], r["preprocessing_checksum"]) for r in runs}
+                ) == 1,
                 "model_checksum": first["model_checksum"], "preprocessing_checksum": first["preprocessing_checksum"],
                 "accounting": first["accounting"], "alpha": first["alpha"], "design_width": first["design_width"],
-                "test_rmse": round(first["metrics"]["test"]["rmse"], 6), "test_r2": round(first["metrics"]["test"]["r2"], 6),
+                "test_rmse": round(first["metrics"]["test"]["rmse"], 6),
+                "test_r2": round(first["metrics"]["test"]["r2"], 6),
             })
             print(f"{impl:6} rows={rows:>6} wall={out[-1]['pipeline_wall_s_median']:.3f}s "
                   f"rss={out[-1]['peak_rss_mib_max']}MiB det={out[-1]['deterministic_across_runs']}", file=sys.stderr)
