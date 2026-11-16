@@ -211,10 +211,12 @@ def check_capabilities(user: Session) -> None:
     if caps.get("cloud_services") is not False:
         fail("cloud services must stay disabled")
     external = caps.get("approved_external") or {}
-    expected = {"eligibility": True, "mapping": True, "training": False, "inference": False, "publication": False}
+    # V14.6b: the prepare worker is off by default (AEGIS_ML_WORKER_ENABLED=false).
+    expected = {"eligibility": True, "mapping": True, "worker": False,
+                "training": False, "inference": False, "publication": False}
     if external != expected:
-        fail(f"approved_external capabilities differ: {sorted(k for k in expected if external.get(k) != expected[k])}")
-    ok("ML capabilities", "synthetic_only, external training/inference/publication disabled")
+        fail(f"approved_external capabilities differ: {sorted(k for k in expected.keys() | external.keys() if external.get(k) != expected.get(k))}")
+    ok("ML capabilities", "synthetic_only, prepare worker off, external training/inference/publication disabled")
 
 
 def check_v14_reads(user: Session) -> None:
