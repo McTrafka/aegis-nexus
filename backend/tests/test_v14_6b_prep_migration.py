@@ -47,15 +47,27 @@ def test_0012_leaves_the_ml_training_run_guard_alone() -> None:
     assert "ml_training_run_eligibility_guard" not in sql and "ml_training_run_update_guard" not in sql
 
 
-def test_0012_worker_role_has_no_table_dml() -> None:
+def test_0012_worker_role_has_no_table_privileges() -> None:
     sql = code()
     assert "CREATE ROLE aegis_worker NOLOGIN NOINHERIT" in sql
     grants = re.findall(r"GRANT ([A-Z, ]+) ON\s+([^;]*?)\s+TO aegis_worker;", sql, flags=re.S)
     assert grants, "worker grants missing"
-    for privileges, _objects in grants:
-        assert set(p.strip() for p in privileges.split(",")) <= {"SELECT", "EXECUTE"}, privileges
-    table_grant = next(objects for privileges, objects in grants if privileges.strip() == "SELECT")
-    assert "audit_event" not in table_grant and "app_user" not in table_grant and "auth_session" not in table_grant
+    for privileges, objects in grants:
+        assert privileges.strip() == "EXECUTE", privileges
+        assert objects.strip().startswith("FUNCTION"), objects
+    executable = re.findall(r"(ml_prep_job_\w+)\(", grants[0][1])
+    assert sorted(executable) == sorted(["ml_prep_job_claim", "ml_prep_job_heartbeat", "ml_prep_job_input",
+                                         "ml_prep_job_complete", "ml_prep_job_fail", "ml_prep_job_reap"])
+    assert "REVOKE ALL ON ALL TABLES IN SCHEMA public FROM aegis_worker;" in sql
+
+
+def test_0012_job_input_is_bound_to_a_live_lease() -> None:
+    sql = code()
+    body = sql.split("CREATE OR REPLACE FUNCTION ml_prep_job_input", 1)[1].split("$$;", 1)[0]
+    assert "status = 'running' AND lease_token = p_lease_token" in body
+    assert "lease_expires_at > clock_timestamp()" in body
+    for forbidden in ("audit_event", "app_user", "auth_session", "ml_training_run", "UPDATE ", "INSERT ", "DELETE "):
+        assert forbidden not in body, forbidden
 
 
 def test_0012_security_definer_functions_are_pinned_and_not_public() -> None:
@@ -63,8 +75,8 @@ def test_0012_security_definer_functions_are_pinned_and_not_public() -> None:
     definers = re.findall(r"CREATE OR REPLACE FUNCTION (\w+)\([^)]*\)[^$]*?SECURITY DEFINER SET search_path = pg_catalog,\s*public", sql, re.S)
     assert set(definers) >= {
         "ml_prep_job_enqueue", "ml_prep_job_cancel", "ml_prep_job_claim", "ml_prep_job_heartbeat",
-        "ml_prep_job_complete", "ml_prep_job_fail", "ml_prep_job_reap", "ml_prep_training_blockers",
-        "ml_prep_false_positive_overrides", "ml_prep_job_audit",
+        "ml_prep_job_complete", "ml_prep_job_fail", "ml_prep_job_reap", "ml_prep_job_input",
+        "ml_prep_job_audit",
     }
     revoked = sql.split("REVOKE ALL ON FUNCTION", 1)[1].split("FROM PUBLIC;", 1)[0]
     for name in definers:

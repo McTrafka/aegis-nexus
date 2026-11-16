@@ -33,7 +33,7 @@ from sqlalchemy import text
 from sqlalchemy.engine import Connection, Engine
 
 from aegis_nexus.external_dataset_profiling import resolve_quarantined_path
-from aegis_nexus.external_training import json_document, policy_snapshot, training_blockers
+from aegis_nexus.external_training import json_document, policy_snapshot_from_input
 from aegis_nexus.ml_prepare.errors import PrepareFailure
 from aegis_nexus.ml_prepare.pipeline import PinnedChecksums, PrepJobInput, run_prepare
 
@@ -100,54 +100,42 @@ def _strip(value: Any) -> str:
     return str(value).strip()
 
 
-def load_job_input(connection: Connection, job_id: UUID, quarantine_root: Path) -> PrepJobInput:
-    """Pinned checksums from the job and the current state, read as aegis_worker."""
-    job = connection.execute(
-        text(
-            """
-            SELECT j.id, j.organization_id, j.dataset_version_id, j.mapping_id, j.mapping_checksum,
-                   j.profile_checksum, j.policy_snapshot_checksum, j.asset_sha256, j.config_checksum,
-                   m.status::text AS mapping_status, m.mapping_checksum AS current_mapping_checksum,
-                   m.mapping_document, d.row_count, a.sha256 AS current_asset_sha256, a.storage_key,
-                   a.asset_format::text AS asset_format, p.checksum AS current_profile_checksum
-              FROM ml_training_prep_job j
-              JOIN ml_feature_mapping m ON m.id = j.mapping_id
-              JOIN ml_external_dataset_version d ON d.id = j.dataset_version_id
-              JOIN ml_dataset_asset a ON a.id = d.asset_id
-              JOIN ml_dataset_profile p ON p.dataset_version_id = d.id
-             WHERE j.id = :id AND j.status = 'running'
-            """
-        ),
-        {"id": job_id},
-    ).mappings().one()
-    columns = connection.execute(
-        text("SELECT normalized_name FROM ml_dataset_column WHERE dataset_version_id = :id ORDER BY ordinal_no"),
-        {"id": job["dataset_version_id"]},
-    ).scalars().all()
-    blockers = training_blockers(connection, job["dataset_version_id"], job["organization_id"], worker=True)
-    _, current_snapshot = policy_snapshot(
-        connection, job["dataset_version_id"], job["organization_id"], worker=True,
-    )
+class LeaseLost(Exception):
+    """The job input is no longer available to this lease (expired, cancelled or taken over)."""
+
+
+def load_job_input(connection: Connection, job_id: UUID, lease_token: UUID, quarantine_root: Path) -> PrepJobInput:
+    """Job input through ml_prep_job_input only: aegis_worker has no privilege on any table."""
+    document = connection.execute(
+        text("SELECT ml_prep_job_input(:id, :token)"), {"id": job_id, "token": lease_token},
+    ).scalar_one()
+    if document is None:
+        raise LeaseLost(str(job_id))
+    doc = json_document(document)
+    version_id = UUID(doc["dataset_version_id"])
+    policy = doc["policy"]
+    _, current_snapshot = policy_snapshot_from_input(version_id, policy)
+    pinned, current = doc["pinned"], doc["current"]
     return PrepJobInput(
-        job_id=job["id"],
-        organization_id=job["organization_id"],
-        mapping_id=job["mapping_id"],
-        mapping_status=job["mapping_status"],
-        blockers=tuple(blockers),
-        row_count=int(job["row_count"] or 0),
-        asset_format=job["asset_format"],
-        path=resolve_quarantined_path(quarantine_root, job["storage_key"]),
-        profile_columns=tuple(columns),
-        mapping_document=json_document(job["mapping_document"]),
+        job_id=UUID(doc["job_id"]),
+        organization_id=UUID(doc["organization_id"]),
+        mapping_id=UUID(doc["mapping_id"]),
+        mapping_status=doc["mapping_status"],
+        blockers=tuple(policy.get("blockers") or ()),
+        row_count=int(doc.get("row_count") or 0),
+        asset_format=doc["asset_format"],
+        path=resolve_quarantined_path(quarantine_root, doc["storage_key"]),
+        profile_columns=tuple(doc.get("profile_columns") or ()),
+        mapping_document=json_document(doc["mapping_document"]),
         pinned=PinnedChecksums(
-            mapping=_strip(job["mapping_checksum"]), profile=_strip(job["profile_checksum"]),
-            policy_snapshot=_strip(job["policy_snapshot_checksum"]), asset=_strip(job["asset_sha256"]),
+            mapping=_strip(pinned["mapping"]), profile=_strip(pinned["profile"]),
+            policy_snapshot=_strip(pinned["policy_snapshot"]), asset=_strip(pinned["asset"]),
         ),
         current=PinnedChecksums(
-            mapping=_strip(job["current_mapping_checksum"]), profile=_strip(job["current_profile_checksum"]),
-            policy_snapshot=current_snapshot, asset=_strip(job["current_asset_sha256"]),
+            mapping=_strip(current["mapping"]), profile=_strip(current["profile"]),
+            policy_snapshot=current_snapshot, asset=_strip(current["asset"]),
         ),
-        config_checksum=_strip(job["config_checksum"]),
+        config_checksum=_strip(pinned["config"]),
     )
 
 
@@ -177,11 +165,13 @@ def run_once(engine: Engine, settings: Any, *, worker_id: str, split_key: bytes)
     result: dict[str, Any] | None = None
     try:
         with engine.connect() as connection:
-            job = load_job_input(connection, job_id, settings.ml_dataset_quarantine_root)
+            job = load_job_input(connection, job_id, token, settings.ml_dataset_quarantine_root)
         result = run_prepare(
             job, split_key=split_key, max_rows=settings.ml_worker_max_rows,
             timeout_seconds=settings.ml_worker_timeout_seconds,
         )
+    except LeaseLost:
+        heartbeat.lost.set()
     except PrepareFailure as failure:
         code = failure.code
     except _Timeout:

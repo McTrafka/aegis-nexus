@@ -404,6 +404,21 @@ def test_disabled_flag_refuses_enqueue(env, clients, monkeypatch) -> None:
 # ------------------------------------------------------------------ privileges
 
 
+GOVERNANCE_TABLES = [
+    "ml_training_prep_job", "ml_feature_mapping", "ml_external_dataset_version", "ml_dataset_asset",
+    "ml_dataset_profile", "ml_dataset_column", "ml_dataset_review_submission", "ml_dataset_approval",
+    "ml_dataset_provenance",
+]
+
+
+@pytest.mark.parametrize("table", GOVERNANCE_TABLES)
+def test_worker_cannot_select_governance_tables(env, table) -> None:
+    import psycopg
+
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        as_role(env, "worker", f"SELECT 1 FROM {table} LIMIT 1")
+
+
 @pytest.mark.parametrize("query", [
     "INSERT INTO ml_training_prep_job (id) VALUES (gen_random_uuid())",
     "UPDATE ml_training_prep_job SET attempt = attempt",
@@ -437,15 +452,128 @@ def test_app_role_uses_functions_only(env, query) -> None:
         as_role(env, "app", query)
 
 
-def test_worker_has_no_dml_on_any_table(env) -> None:
-    rows = sql(env, """
+def test_worker_has_no_privilege_on_any_table_or_sequence(env) -> None:
+    privileges = ("SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER")
+    checks = " OR ".join(f"has_table_privilege('aegis_worker', c.oid, '{p}')" for p in privileges)
+    rows = sql(env, f"""
         SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-         WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
-           AND (has_table_privilege('aegis_worker', c.oid, 'INSERT')
-             OR has_table_privilege('aegis_worker', c.oid, 'UPDATE')
-             OR has_table_privilege('aegis_worker', c.oid, 'DELETE')
-             OR has_table_privilege('aegis_worker', c.oid, 'TRUNCATE'))""")
+         WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'f') AND ({checks})""")
     assert rows == []
+    sequences = sql(env, """
+        SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname = 'public' AND c.relkind = 'S'
+           AND (has_sequence_privilege('aegis_worker', c.oid, 'USAGE')
+             OR has_sequence_privilege('aegis_worker', c.oid, 'SELECT'))""")
+    assert sequences == []
+
+
+def test_worker_executes_only_the_lease_interface(env) -> None:
+    rows = sql(env, """
+        SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+         WHERE n.nspname = 'public' AND left(p.proname, 3) = 'ml_'
+           AND has_function_privilege('aegis_worker', p.oid, 'EXECUTE')
+           AND NOT has_function_privilege('public', p.oid, 'EXECUTE')""")
+    assert sorted(row[0] for row in rows) == sorted([
+        "ml_prep_job_claim", "ml_prep_job_heartbeat", "ml_prep_job_input",
+        "ml_prep_job_complete", "ml_prep_job_fail", "ml_prep_job_reap",
+    ])
+
+
+# ------------------------------------------------------------- job input (§1.2)
+
+
+def job_input(env, job_id, token):
+    return as_role(env, "worker", "SELECT ml_prep_job_input(%s, %s)", (UUID(str(job_id)), token))[0][0]
+
+
+def claim(env, owner: str = "it-input"):
+    rows = as_role(env, "worker", "SELECT job_id, lease_token FROM ml_prep_job_claim(%s, 30)", (owner,))
+    assert rows, "nothing to claim"
+    return rows[0]
+
+
+def finish(env, job_id, token) -> None:
+    """Close a manually claimed job with a non-retryable code so no job leaks into later tests."""
+    as_role(env, "worker", "SELECT ml_prep_job_fail(%s, %s, 'policy.blocked')", (job_id, token))
+
+
+def test_job_input_opens_only_the_claimed_job_with_its_live_lease(env, clients) -> None:
+    from aegis_nexus.external_training import policy_snapshot, policy_snapshot_from_input
+    from aegis_nexus.database import get_engine
+
+    first_version, first_mapping, marker = ready(clients, "prep-input-a")
+    second_version, second_mapping, _ = ready(clients, "prep-input-b")
+    first = enqueue(clients["admin"], first_version, first_mapping).json()
+    second = enqueue(clients["admin"], second_version, second_mapping).json()
+    # Before a claim nobody can read the inputs, whatever token is offered.
+    assert job_input(env, first["id"], uuid4()) is None
+    a_id, a_token = claim(env)
+    b_id, b_token = claim(env)
+    assert {str(a_id), str(b_id)} == {first["id"], second["id"]}
+
+    document = job_input(env, a_id, a_token)
+    assert document["job_id"] == str(a_id)
+    assert set(document) == {
+        "job_id", "organization_id", "dataset_version_id", "mapping_id", "pinned", "current", "mapping_status",
+        "mapping_document", "row_count", "storage_key", "asset_format", "profile_columns", "policy",
+    }
+    assert document["row_count"] == ROWS and document["mapping_status"] == "approved"
+    text = str(document)
+    for leaked in (marker, "cmp-", "example.invalid", "password", "session"):
+        assert leaked not in text, leaked
+    # The worker recomputes exactly the policy snapshot the API pinned at enqueue time.
+    version_id = UUID(document["dataset_version_id"])
+    with get_engine().connect() as connection:
+        _, api_checksum = policy_snapshot(connection, version_id, UUID(document["organization_id"]))
+    _, worker_checksum = policy_snapshot_from_input(version_id, document["policy"])
+    assert worker_checksum == api_checksum == document["pinned"]["policy_snapshot"].strip()
+
+    # Wrong token, a token of another running job, and a random token: nothing.
+    assert job_input(env, a_id, b_token) is None
+    assert job_input(env, b_id, a_token) is None
+    assert job_input(env, a_id, uuid4()) is None
+    assert job_input(env, b_id, b_token)["job_id"] == str(b_id)
+
+    # Expired lease: nothing, even with the right token.
+    sql(env, "UPDATE ml_training_prep_job SET lease_expires_at = clock_timestamp() - interval '1 second' "
+             "WHERE id = %s", (a_id,), bypass_triggers=True)
+    assert job_input(env, a_id, a_token) is None
+
+    # Re-claimed after the reaper: the old token stays dead, the new one works.
+    assert as_role(env, "worker", "SELECT ml_prep_job_reap()")[0][0] == 1
+    c_id, c_token = claim(env)
+    assert c_id == a_id and c_token != a_token
+    assert job_input(env, a_id, a_token) is None
+    assert job_input(env, a_id, c_token)["job_id"] == str(a_id)
+
+    finish(env, a_id, c_token)
+    finish(env, b_id, b_token)
+    # Terminal jobs expose nothing.
+    assert job_input(env, a_id, c_token) is None and job_input(env, b_id, b_token) is None
+    no_queued_jobs(env)
+    assert sql(env, "SELECT count(*) FROM ml_training_run")[0][0] == 0
+
+
+def test_lost_lease_discards_the_run_without_reading_input(env, clients, monkeypatch) -> None:
+    from aegis_nexus import ml_worker
+
+    version_id, mapping, _ = ready(clients, "prep-input-lost")
+    job = enqueue(clients["admin"], version_id, mapping).json()
+    real = ml_worker.load_job_input
+
+    def expire_then_load(connection, job_id, token, root):
+        sql(env, "UPDATE ml_training_prep_job SET lease_expires_at = clock_timestamp() - interval '1 second' "
+                 "WHERE id = %s", (job_id,), bypass_triggers=True)
+        return real(connection, job_id, token, root)
+
+    monkeypatch.setattr(ml_worker, "load_job_input", expire_then_load)
+    assert work(env) == "lost"
+    assert job_row(env, job["id"])["result"] is None
+    monkeypatch.setattr(ml_worker, "load_job_input", real)
+    assert as_role(env, "worker", "SELECT ml_prep_job_reap()")[0][0] == 1
+    assert work(env) == "succeeded"
+    assert job_row(env, job["id"])["attempt"] == 2
+    no_queued_jobs(env)
 
 
 def test_training_run_table_stays_empty_after_the_module(env) -> None:

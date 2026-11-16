@@ -10,8 +10,8 @@ DO $$ BEGIN
 EXCEPTION WHEN duplicate_object THEN NULL;
 END $$;
 
--- Worker role: no login here (the installer grants LOGIN and a password when the
--- worker is deployed), no inheritance, no table DML.
+-- Worker role: no login here (LOGIN and a password are granted by a separate,
+-- approved activation step), no inheritance, no table privileges at all.
 DO $$ BEGIN
     CREATE ROLE aegis_worker NOLOGIN NOINHERIT;
 EXCEPTION WHEN duplicate_object THEN NULL;
@@ -369,22 +369,87 @@ BEGIN
 END;
 $$;
 
--- Read-only policy inputs for the worker without granting it audit_event access.
-CREATE OR REPLACE FUNCTION ml_prep_training_blockers(p_version_id uuid, p_organization_id uuid)
-RETURNS TABLE (reason text)
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
-    SELECT DISTINCT b.reason FROM ml_external_training_blockers(p_version_id, p_organization_id) b;
-$$;
-
-CREATE OR REPLACE FUNCTION ml_prep_false_positive_overrides(p_version_id uuid)
-RETURNS TABLE (id uuid, code text, column_name text)
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
-    SELECT f.id, f.location_document->>'code', f.column_name
-      FROM ml_data_finding f
-     WHERE f.dataset_version_id = p_version_id
-       AND f.finding_type IN ('secret', 'personal_data', 'target_leakage', 'schema')
-       AND ml_finding_verified_false_positive(f.id)
-     ORDER BY f.id;
+-- The only read interface of the worker (design §1.2): the inputs of the job it
+-- holds, and nothing else. NULL unless the job is running, the lease token matches
+-- and the lease has not expired. Returns pinned and current checksums, the mapping
+-- document, profiled column names, row count, storage key and format, and the
+-- governance metadata the policy-snapshot checksum is recomputed from (ids,
+-- statuses, provenance record, blocker codes). No dataset cell values, no users,
+-- sessions, audit events or other jobs.
+CREATE OR REPLACE FUNCTION ml_prep_job_input(p_job_id uuid, p_lease_token uuid)
+RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+DECLARE
+    job ml_training_prep_job;
+    v_doc jsonb;
+BEGIN
+    IF p_job_id IS NULL OR p_lease_token IS NULL THEN
+        RETURN NULL;
+    END IF;
+    SELECT * INTO job FROM ml_training_prep_job
+     WHERE id = p_job_id AND status = 'running' AND lease_token = p_lease_token
+       AND lease_expires_at > clock_timestamp();
+    IF NOT FOUND THEN
+        RETURN NULL;
+    END IF;
+    SELECT jsonb_build_object(
+               'job_id', job.id,
+               'organization_id', job.organization_id,
+               'dataset_version_id', job.dataset_version_id,
+               'mapping_id', job.mapping_id,
+               'pinned', jsonb_build_object(
+                   'mapping', job.mapping_checksum, 'profile', job.profile_checksum,
+                   'policy_snapshot', job.policy_snapshot_checksum, 'asset', job.asset_sha256,
+                   'config', job.config_checksum),
+               'current', jsonb_build_object(
+                   'mapping', m.mapping_checksum, 'profile', p.checksum, 'asset', a.sha256),
+               'mapping_status', m.status::text,
+               'mapping_document', m.mapping_document,
+               'row_count', d.row_count,
+               'storage_key', a.storage_key,
+               'asset_format', a.asset_format::text,
+               'profile_columns', coalesce((
+                   SELECT jsonb_agg(c.normalized_name ORDER BY c.ordinal_no)
+                     FROM ml_dataset_column c WHERE c.dataset_version_id = d.id), '[]'::jsonb),
+               'policy', jsonb_build_object(
+                   'version_status', d.status::text,
+                   'asset_sha256', a.sha256,
+                   'profile_checksum', p.checksum,
+                   'detector_ruleset', p.summary->'detector_ruleset',
+                   'review_submission_id', s.id,
+                   'approvals', coalesce((
+                       SELECT jsonb_agg(jsonb_build_object('id', ap.id, 'decided_by', ap.decided_by) ORDER BY ap.id)
+                         FROM ml_dataset_approval ap
+                        WHERE ap.review_submission_id = s.id AND ap.decision = 'approved'), '[]'::jsonb),
+                   'false_positive_overrides', coalesce((
+                       SELECT jsonb_agg(jsonb_build_object('finding_id', f.id, 'code', f.location_document->>'code',
+                                                           'column', f.column_name) ORDER BY f.id)
+                         FROM ml_data_finding f
+                        WHERE f.dataset_version_id = d.id
+                          AND f.finding_type IN ('secret', 'personal_data', 'target_leakage', 'schema')
+                          AND ml_finding_verified_false_positive(f.id)), '[]'::jsonb),
+                   'blockers', coalesce((
+                       SELECT jsonb_agg(DISTINCT b.reason ORDER BY b.reason)
+                         FROM ml_external_training_blockers(d.id, d.organization_id) b), '[]'::jsonb),
+                   'provenance', (
+                       SELECT jsonb_build_object(
+                                  'source_owner', pv.source_owner, 'source_uri', pv.source_uri,
+                                  'lawful_basis', pv.lawful_basis, 'permitted_purpose', pv.permitted_purpose,
+                                  'license_or_terms', pv.license_or_terms,
+                                  'contains_personal_data', pv.contains_personal_data,
+                                  'retention_until', pv.retention_until, 'recorded_by', pv.recorded_by,
+                                  'recorded_at', pv.recorded_at)
+                         FROM ml_dataset_provenance pv WHERE pv.dataset_version_id = d.id)))
+      INTO v_doc
+      FROM ml_feature_mapping m
+      JOIN ml_external_dataset_version d
+        ON d.id = job.dataset_version_id AND d.organization_id = job.organization_id
+      JOIN ml_dataset_asset a ON a.id = d.asset_id
+      JOIN ml_dataset_profile p ON p.dataset_version_id = d.id
+      LEFT JOIN ml_dataset_review_submission s ON s.dataset_version_id = d.id
+     WHERE m.id = job.mapping_id AND m.organization_id = job.organization_id;
+    RETURN v_doc;
+END;
 $$;
 
 -- ------------------------------------------------------------------------ grants
@@ -398,8 +463,7 @@ REVOKE ALL ON FUNCTION
     ml_prep_job_complete(uuid, uuid, jsonb, text),
     ml_prep_job_fail(uuid, uuid, text),
     ml_prep_job_reap(),
-    ml_prep_training_blockers(uuid, uuid),
-    ml_prep_false_positive_overrides(uuid)
+    ml_prep_job_input(uuid, uuid)
 FROM PUBLIC;
 
 -- Application: read jobs, enqueue, cancel, reap. No direct DML on the queue.
@@ -410,21 +474,17 @@ GRANT EXECUTE ON FUNCTION
     ml_prep_job_reap()
 TO aegis_app;
 
--- Worker: read-only access to the governance metadata the policy snapshot needs
--- (no users, sessions or audit), plus the lease functions. No table DML at all.
-GRANT SELECT ON
-    ml_training_prep_job, ml_feature_mapping, ml_external_dataset_version, ml_dataset_asset,
-    ml_dataset_profile, ml_dataset_column, ml_dataset_review_submission, ml_dataset_approval,
-    ml_dataset_provenance
-TO aegis_worker;
+-- Worker: no privilege on any table. Only the lease functions and the input of the
+-- job it holds (design §1.2). Strip anything a re-run or earlier draft may have left.
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM aegis_worker;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM aegis_worker;
 GRANT EXECUTE ON FUNCTION
     ml_prep_job_claim(text, integer),
     ml_prep_job_heartbeat(uuid, uuid, integer),
+    ml_prep_job_input(uuid, uuid),
     ml_prep_job_complete(uuid, uuid, jsonb, text),
     ml_prep_job_fail(uuid, uuid, text),
-    ml_prep_job_reap(),
-    ml_prep_training_blockers(uuid, uuid),
-    ml_prep_false_positive_overrides(uuid)
+    ml_prep_job_reap()
 TO aegis_worker;
 
 INSERT INTO schema_migrations (version, description)
