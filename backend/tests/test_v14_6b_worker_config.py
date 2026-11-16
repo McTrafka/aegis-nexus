@@ -84,16 +84,57 @@ def test_worker_refuses_to_start_without_split_key(fresh_settings) -> None:
     assert ml_worker.main(["--once"]) == ml_worker.EXIT_CONFIG == 4
 
 
-def test_worker_refuses_to_start_when_the_configured_key_id_differs(fresh_settings, tmp_path) -> None:
+def _enabled_worker_with_key(fresh_settings, tmp_path, key_id: str | None, engines: list[str]) -> None:
+    """Flag on, a valid 32-byte split key, no egress; get_engine records that it was reached."""
     key = tmp_path / "ml_split_key"
     key.write_bytes(b"k" * 32)
     fresh_settings.setenv("AEGIS_ML_WORKER_ENABLED", "true")
     fresh_settings.setenv("AEGIS_ML_SPLIT_KEY_FILE", str(key))
-    fresh_settings.setenv("AEGIS_ML_SPLIT_KEY_ID", "0" * 64)
+    if key_id is not None:
+        fresh_settings.setenv("AEGIS_ML_SPLIT_KEY_ID", key_id)
     fresh_settings.setattr(ml_worker, "network_isolated", lambda: True)
-    fresh_settings.setattr("aegis_nexus.database.get_engine",
-                           lambda: (_ for _ in ()).throw(AssertionError("engine created")))
-    assert ml_worker.main(["--once"]) == ml_worker.EXIT_CONFIG == 4
+
+    class EngineReached(Exception):
+        pass
+
+    def get_engine():
+        engines.append("created")
+        raise EngineReached()
+
+    fresh_settings.setattr("aegis_nexus.database.get_engine", get_engine)
+    fresh_settings.setattr(ml_worker, "EngineReached", EngineReached, raising=False)
+
+
+@pytest.mark.parametrize("case,key_id", [
+    ("missing", None),
+    ("empty", ""),
+    ("invalid: uppercase", "A" * 64),
+    ("invalid: too short", "a" * 63),
+    ("invalid: not hex", "g" * 64),
+    ("invalid: surrounding space", " " + "a" * 63),
+    ("mismatching", "0" * 64),
+])
+def test_worker_fails_closed_on_a_missing_invalid_or_mismatching_key_id(fresh_settings, tmp_path, caplog,
+                                                                        case, key_id) -> None:
+    """Review PR #45: flag on + bad AEGIS_ML_SPLIT_KEY_ID -> EXIT_CONFIG=4 before any database engine."""
+    engines: list[str] = []
+    _enabled_worker_with_key(fresh_settings, tmp_path, key_id, engines)
+    with caplog.at_level("ERROR", logger="aegis_nexus.ml_worker"):
+        assert ml_worker.main(["--once"]) == ml_worker.EXIT_CONFIG == 4, case
+    assert engines == [], f"{case}: database engine was created"
+    expected = "does not match the split key" if case == "mismatching" else "missing or invalid"
+    assert expected in caplog.text, case
+    assert "k" * 32 not in caplog.text
+
+
+def test_worker_starts_with_the_matching_key_id(fresh_settings, tmp_path) -> None:
+    from aegis_nexus.ml_prepare.split import split_key_id
+
+    engines: list[str] = []
+    _enabled_worker_with_key(fresh_settings, tmp_path, split_key_id(b"k" * 32), engines)
+    with pytest.raises(ml_worker.EngineReached):
+        ml_worker.main(["--once"])
+    assert engines == ["created"]
 
 
 def test_worker_logs_the_key_id_never_the_key(fresh_settings, tmp_path, caplog) -> None:
@@ -258,3 +299,4 @@ def test_sigterm_drains_the_running_job_and_claims_no_new_one(fresh_settings, tm
         signal.signal(signal.SIGTERM, previous[0])
         signal.signal(signal.SIGINT, previous[1])
     assert claims == ["claim"]
+

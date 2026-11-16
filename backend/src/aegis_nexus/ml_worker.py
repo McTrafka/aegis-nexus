@@ -9,9 +9,10 @@ writes the quarantine.
 * With ``AEGIS_ML_WORKER_ENABLED=false`` (the default) it exits with code 0
   before any database or file access.
 * It refuses to start (exit code 3) when it can reach the internet.
-* It refuses to start (exit code 4) without a valid split key, or when
-  ``AEGIS_ML_SPLIT_KEY_ID`` is set and differs from the ID of that key. Every job
-  recomputes the ID again (config check, ``checksum_drift.config``).
+* It fails closed (exit code 4, before a database engine is created) without a
+  valid split key, or when ``AEGIS_ML_SPLIT_KEY_ID`` is missing, is not 64
+  lowercase hex characters, or differs from the ID computed from the split key
+  secret. Every job recomputes the ID again (config check, ``checksum_drift.config``).
 * SIGTERM/SIGINT drain it: the running job finishes, no further job is
   claimed, and the process exits with code 0.
 * The database role is ``aegis_worker``: SELECT on governance metadata and the
@@ -252,7 +253,13 @@ def main(argv: list[str] | None = None) -> int:
         LOG.error("%s", error)
         return EXIT_CONFIG
     key_id = split_key_id(split_key)
-    if settings.ml_split_key_id and settings.ml_split_key_id != key_id:
+    # Fail closed: the configured ID must be present, valid and equal to the ID of the
+    # key this worker holds (the API pins the same configured ID in every job config).
+    configured_id = settings.ml_split_key_id_value()
+    if configured_id is None:
+        LOG.error("AEGIS_ML_SPLIT_KEY_ID is missing or invalid (64 lowercase hex); refusing to start")
+        return EXIT_CONFIG
+    if configured_id != key_id:
         LOG.error("AEGIS_ML_SPLIT_KEY_ID does not match the split key; refusing to start")
         return EXIT_CONFIG
     # The ID is not secret: it is logged so that operators can compare it with the API's.

@@ -18,8 +18,9 @@ SELinux support (C2) first. V14.6c (training on external data) is not part of th
   `approved_external.worker` in `/api/v1/ml-capabilities` reports exactly that.
 - C0.7 split key ID: `split_key_id = SHA-256("aegis.ml.prep.split-key-id.v1" ‖ 0x1F ‖ key)`.
   The API pins it in every job `config` (so it is part of `config_checksum`) and never sees
-  the key. The worker recomputes it from `secrets/ml_split_key` at start (exit 4 on mismatch)
-  and in every job (`checksum_drift.config`, no retry).
+  the key. The worker recomputes it from `secrets/ml_split_key` at start and fails closed
+  (exit 4, before any database connection) when `AEGIS_ML_SPLIT_KEY_ID` is missing, invalid or
+  different; and again in every job (`checksum_drift.config`, no retry).
 - C0.8: the API (`compose.backend.yaml`) and the worker (`compose.worker.yaml`) read the same
   `.env` parameters `AEGIS_ML_WORKER_ENABLED` and `AEGIS_ML_SPLIT_KEY_ID`.
 - C0.6: the quarantine is mounted with the shared SELinux label `:z` (API `rw`, worker `ro`).

@@ -37,7 +37,8 @@ services:
       AEGIS_DB_CONNECT_TIMEOUT_SECONDS: "5"
       AEGIS_ML_DATASET_QUARANTINE_ROOT: /var/lib/aegis-nexus/ml-quarantine
       AEGIS_ML_SPLIT_KEY_FILE: /run/secrets/ml_split_key
-      # Non-secret ID of the split key (C0.7): the worker refuses to start when it differs.
+      # Non-secret ID of the split key (C0.7): with the flag on, the worker refuses to start
+      # (exit 4) when it is missing, invalid or differs from the ID of secrets/ml_split_key.
       AEGIS_ML_SPLIT_KEY_ID: ${AEGIS_ML_SPLIT_KEY_ID:-}
       AEGIS_ML_WORKER_MAX_ROWS: "50000"
       AEGIS_ML_WORKER_TIMEOUT_SECONDS: "600"

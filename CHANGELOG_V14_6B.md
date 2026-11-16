@@ -86,7 +86,7 @@ the server; Docker, SELinux, firewall and the worker flag are untouched.
 | C0.4 | `scripts/v14_6b_worker_activate.sh --check/--prepare/--enable/--disable`; `--disable` cancels queued jobs by default (`--actor <admin>`) or keeps them with `--keep-queued`; graceful drain by SIGTERM (new worker handling: finish the running job, claim nothing more); explicit reaper; NOLOGIN only at `running = 0`. Helper `scripts/v14_6b_role_password.py` (SCRAM verifier) |
 | C0.5 | `scripts/v14_6b_prepare_smoke.py --phase enqueue / verify` through `:8080` (D3) |
 | C0.6 | quarantine mounted with the shared label `:z` (API `rw`, worker `ro`) |
-| C0.7 | `split_key_id` (SHA-256 of a domain and the key) pinned in the job `config` by the API (`AEGIS_ML_SPLIT_KEY_ID`, fail-closed), recomputed by the worker at start and per job (`checksum_drift.config`); helper `scripts/v14_6b_split_key_id.py` |
+| C0.7 | `split_key_id` (SHA-256 of a domain and the key) pinned in the job `config` by the API (`AEGIS_ML_SPLIT_KEY_ID`, fail-closed), recomputed by the worker at start (exit 4 before any database engine when the configured ID is missing, invalid or different) and per job (`checksum_drift.config`); helper `scripts/v14_6b_split_key_id.py` |
 | C0.8 | one `.env` parameter `AEGIS_ML_WORKER_ENABLED` (and `AEGIS_ML_SPLIT_KEY_ID`) for the API and the worker |
 
 API behaviour change: with the flag on but without a valid `AEGIS_ML_SPLIT_KEY_ID`, enqueue answers
