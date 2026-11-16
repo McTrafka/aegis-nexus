@@ -12,6 +12,7 @@ from array import array
 from dataclasses import dataclass
 import hashlib
 import hmac
+import re
 from typing import Sequence
 from uuid import UUID
 
@@ -19,6 +20,25 @@ from aegis_nexus import canonical
 from aegis_nexus.ml_prepare.errors import PrepareFailure
 
 TRAIN, VALIDATION, TEST = 0, 1, 2
+
+# Non-secret identifier of the split key (Stage 2C, C0.7). The API pins it in the
+# job config (so it is part of config_checksum) without ever seeing the key; the
+# worker recomputes it from the key for every job. A key change therefore shows
+# up as checksum_drift.config instead of silently changing the split.
+# scripts/v14_6b_split_key_id.py implements the same formula with the stdlib only.
+SPLIT_KEY_ID_DOMAIN = b"aegis.ml.prep.split-key-id.v1"
+_SPLIT_KEY_ID = re.compile(r"[0-9a-f]{64}")
+
+
+def split_key_id(key: bytes) -> str:
+    """SHA-256("aegis.ml.prep.split-key-id.v1" || 0x1F || key), lowercase hex."""
+    if len(key) < 32:
+        raise ValueError("split key must be at least 32 bytes")
+    return hashlib.sha256(SPLIT_KEY_ID_DOMAIN + b"\x1f" + key).hexdigest()
+
+
+def is_split_key_id(value: object) -> bool:
+    return isinstance(value, str) and _SPLIT_KEY_ID.fullmatch(value) is not None
 
 
 @dataclass(frozen=True)

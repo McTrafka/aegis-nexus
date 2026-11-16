@@ -9,8 +9,18 @@ writes the quarantine.
 * With ``AEGIS_ML_WORKER_ENABLED=false`` (the default) it exits with code 0
   before any database or file access.
 * It refuses to start (exit code 3) when it can reach the internet.
-* The database role is ``aegis_worker``: SELECT on governance metadata and the
-  SECURITY DEFINER lease functions of migration 0012, no table DML.
+* It fails closed (exit code 4, before a database engine is created) without a
+  valid split key, or when ``AEGIS_ML_SPLIT_KEY_ID`` is missing, is not 64
+  lowercase hex characters, or differs from the ID computed from the split key
+  secret. Every job recomputes the ID again (config check, ``checksum_drift.config``).
+* SIGTERM/SIGINT drain it: the running job finishes, no further job is
+  claimed, and the process exits with code 0.
+* The database role is ``aegis_worker`` (migration 0012): it has no privilege on
+  any table or sequence. It can only EXECUTE six SECURITY DEFINER functions with a
+  fixed search_path: ``ml_prep_job_claim``, ``ml_prep_job_heartbeat``,
+  ``ml_prep_job_input``, ``ml_prep_job_complete``, ``ml_prep_job_fail`` and
+  ``ml_prep_job_reap``. The governance metadata of one leased job reaches it only
+  through ``ml_prep_job_input(job_id, lease_token)``.
 """
 
 from __future__ import annotations
@@ -24,7 +34,6 @@ import signal
 import socket
 import sys
 import threading
-import time
 from types import FrameType
 from typing import Any
 from uuid import UUID
@@ -36,6 +45,7 @@ from aegis_nexus.external_dataset_profiling import resolve_quarantined_path
 from aegis_nexus.external_training import json_document, policy_snapshot_from_input
 from aegis_nexus.ml_prepare.errors import PrepareFailure
 from aegis_nexus.ml_prepare.pipeline import PinnedChecksums, PrepJobInput, run_prepare
+from aegis_nexus.ml_prepare.split import split_key_id
 
 LOG = logging.getLogger("aegis_nexus.ml_worker")
 HEALTH_FILE = Path("/tmp/aegis-worker.alive")
@@ -202,6 +212,25 @@ def run_once(engine: Engine, settings: Any, *, worker_id: str, split_key: bytes)
     return "succeeded" if accepted else "lost"
 
 
+def install_drain_handlers() -> threading.Event:
+    """SIGTERM/SIGINT ask for a graceful drain (Stage 2C, v14_6b_worker_activate.sh --disable).
+
+    The job being prepared runs to its end (bounded by the job timeout and the
+    lease); afterwards the loop exits with code 0 without claiming another job,
+    so queued jobs stay queued (or were cancelled by the operator beforehand).
+    """
+    stopping = threading.Event()
+
+    def request_drain(signum: int, _frame: FrameType | None) -> None:
+        if not stopping.is_set():
+            LOG.info("signal %s: finishing the current job, claiming no new one", signum)
+        stopping.set()
+
+    signal.signal(signal.SIGTERM, request_drain)
+    signal.signal(signal.SIGINT, request_drain)
+    return stopping
+
+
 def _limit_memory(mebibytes: int) -> None:
     """Turn container OOM kills into a reportable MemoryError (limits.memory)."""
     limit = mebibytes * 1024 * 1024
@@ -227,6 +256,18 @@ def main(argv: list[str] | None = None) -> int:
     except RuntimeError as error:
         LOG.error("%s", error)
         return EXIT_CONFIG
+    key_id = split_key_id(split_key)
+    # Fail closed: the configured ID must be present, valid and equal to the ID of the
+    # key this worker holds (the API pins the same configured ID in every job config).
+    configured_id = settings.ml_split_key_id_value()
+    if configured_id is None:
+        LOG.error("AEGIS_ML_SPLIT_KEY_ID is missing or invalid (64 lowercase hex); refusing to start")
+        return EXIT_CONFIG
+    if configured_id != key_id:
+        LOG.error("AEGIS_ML_SPLIT_KEY_ID does not match the split key; refusing to start")
+        return EXIT_CONFIG
+    # The ID is not secret: it is logged so that operators can compare it with the API's.
+    LOG.info("split key id %s", key_id)
     # Optional: an address-space cap below the container limit turns OOM kills into
     # a reported limits.memory. Off by default (virtual size exceeds RSS); the
     # container memory limit stays authoritative and an OOM kill ends as lease_expired.
@@ -239,15 +280,20 @@ def main(argv: list[str] | None = None) -> int:
     engine = get_engine()
     worker_id = f"{socket.gethostname()}:{os.getpid()}"[:128]
     once = bool(argv and "--once" in argv)
-    while True:
+    stopping = install_drain_handlers()
+    while not stopping.is_set():
         _touch_health()
         with engine.begin() as connection:
             connection.execute(text("SELECT ml_prep_job_reap()"))
+        if stopping.is_set():  # a drain request arrived during the reap: claim nothing
+            break
         status = run_once(engine, settings, worker_id=worker_id, split_key=split_key)
         if once:
             return 0
         if status is None:
-            time.sleep(settings.ml_worker_poll_seconds)
+            stopping.wait(settings.ml_worker_poll_seconds)
+    LOG.info("prepare worker drained: no new job is claimed; exiting")
+    return 0
 
 
 if __name__ == "__main__":

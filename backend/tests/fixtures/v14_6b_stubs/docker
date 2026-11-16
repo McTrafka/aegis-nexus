@@ -1,0 +1,248 @@
+#!/usr/bin/env python3
+"""Test double for ``docker`` used by the V14.6b installer and activation tests.
+
+Never talks to a Docker daemon. Every call is appended (one JSON line) to
+$STUB_LOG. Answers come from $STUB_STATE (JSON file) so that a test can describe
+the server: running containers, API version, registered migrations, roles, jobs.
+The activation script needs a stateful database: SQL statements carry a leading
+``/* q:<name> */`` tag that this stub dispatches on.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import re
+import sys
+
+STATE_PATH = Path(os.environ["STUB_STATE"])
+
+
+def load() -> dict:
+    return json.loads(STATE_PATH.read_text(encoding="utf-8"))
+
+
+def save(state: dict) -> None:
+    STATE_PATH.write_text(json.dumps(state, indent=1), encoding="utf-8")
+
+
+def record(argv: list[str], stdin: str | None = None) -> None:
+    entry = {"argv": argv}
+    if stdin is not None:
+        entry["stdin"] = stdin
+    with open(os.environ["STUB_LOG"], "a", encoding="utf-8") as log:
+        log.write(json.dumps(entry) + "\n")
+
+
+def out(text: str = "", code: int = 0) -> None:
+    if text:
+        sys.stdout.write(text if text.endswith("\n") else text + "\n")
+    sys.exit(code)
+
+
+def jobs(state: dict, *statuses: str) -> list[dict]:
+    return [job for job in state.get("jobs", []) if not statuses or job["status"] in statuses]
+
+
+def sql_answer(state: dict, sql: str) -> str:
+    tag = re.search(r"/\* q:([a-z_]+) \*/", sql)
+    name = tag.group(1) if tag else ""
+    # --- installer queries (untagged, matched on their text) ---
+    if "string_agg(version" in sql:
+        return ",".join(state.get("registered", []))
+    if "FROM ml_external_dataset_version d LEFT JOIN" in sql:
+        return "\n".join(state.get("approved_versions", []))
+    if "FROM ml_feature_mapping m WHERE m.status = 'approved'" in sql:
+        return "\n".join(state.get("approved_mappings", []))
+    if "to_regclass('public.ml_training_prep_job')" in sql:
+        return "t" if "0012" in state.get("registered", []) else "f"
+    if "SELECT count(*) FROM ml_training_prep_job" in sql and not name:
+        return str(len(state.get("jobs", [])))
+    if "SELECT count(*) FROM ml_training_run" in sql and not name:
+        return str(state.get("training_runs", 0))
+    if "rolcanlogin FROM pg_roles WHERE rolname = 'aegis_worker'" in sql and not name:
+        return "t" if state.get("worker_login") else "f"
+    # --- activation script queries (tagged) ---
+    if name == "count_status":
+        status = re.search(r"status = '([a-z]+)'", sql).group(1)
+        return str(len(jobs(state, status)))
+    if name == "count_active":
+        return str(len(jobs(state, "queued", "running")))
+    if name == "count_training_runs":
+        return str(state.get("training_runs", 0))
+    if name == "worker_login":
+        return "t" if state.get("worker_login") else "f"
+    if name == "worker_sessions":
+        return str(state.get("worker_sessions", 0))
+    if name == "active_key_mismatch":
+        key_id = re.search(r"'([0-9a-f]{64})'", sql).group(1)
+        return str(sum(1 for job in jobs(state, "queued", "running") if job.get("split_key_id") != key_id))
+    if name == "lease_wait":
+        return "0"
+    if name == "terminate_sessions":
+        state["worker_sessions"] = 0
+        save(state)
+        return "0"
+    if name == "job_status":
+        return state.get("job_status", "")
+    if name == "job_asset":
+        return state.get("job_asset", "")
+    if name == "status_summary":
+        counts: dict[str, int] = {}
+        for job in state.get("jobs", []):
+            counts[job["status"]] = counts.get(job["status"], 0) + 1
+        return "\n".join(f"{status}|{count}" for status, count in sorted(counts.items()))
+    if name == "actor_admin":
+        return state.get("admins", {}).get(re.search(r"username = '([^']+)'", sql).group(1), "")
+    if name == "cancel_queued":
+        cancelled = 0
+        for job in jobs(state, "queued"):
+            job["status"] = "cancelled"
+            cancelled += 1
+        state.setdefault("events", []).append(["cancel", cancelled])
+        save(state)
+        return str(cancelled)
+    if name == "reap":
+        reaped = 0
+        for job in jobs(state, "running"):
+            if job.get("lease_expired", True):
+                job["status"] = "queued"
+                reaped += 1
+        state.setdefault("events", []).append(["reap", reaped])
+        save(state)
+        return str(reaped)
+    if name == "set_login":
+        state["worker_login"] = True
+        state.setdefault("events", []).append(["login"])
+        save(state)
+        return ""
+    if name == "set_nologin":
+        state["worker_login"] = False
+        state.setdefault("events", []).append(["nologin"])
+        save(state)
+        return ""
+    if name == "job_audit":
+        return state.get("job_audit", "")
+    if name == "job_key_id":
+        return state.get("job_key_id", "")
+    raise SystemExit(f"stub docker: unexpected SQL: {sql[:120]}")
+
+
+def main(argv: list[str]) -> None:
+    state = load()
+    stdin = None
+    if argv[:2] == ["exec", "-i"] or (argv and argv[0] == "exec" and "-i" in argv[:3]):
+        stdin = sys.stdin.read()
+    record(argv, stdin)
+    if not argv:
+        out(code=1)
+    command = argv[0]
+    if command == "compose":
+        rest = argv[1:]
+        if rest == ["version"]:
+            out("Docker Compose version v2-stub")
+        if "config" in rest:
+            if "--format" in rest:
+                out(json.dumps(state.get("compose_config", {})))
+            if "--images" in rest:
+                out("\n".join(state.get("compose_images", [])))
+            out()
+        if "up" in rest and "ml-worker" in rest:
+            state["worker_container"] = state.get("worker_state_after_up", "running")
+            state.setdefault("events", []).append(["worker_up"])
+            save(state)
+            out()
+        if "up" in rest and "api" in rest:
+            env = dict(line.split("=", 1) for line in Path(".env").read_text().splitlines() if "=" in line)
+            enabled = env.get("AEGIS_ML_WORKER_ENABLED", "false").strip().lower() == "true"
+            key_id = env.get("AEGIS_ML_SPLIT_KEY_ID", "").strip()
+            valid = re.fullmatch(r"[0-9a-f]{64}", key_id) is not None
+            state.update(api_enabled=enabled, api_ready=enabled and valid, api_key_id=key_id if valid else "")
+            if state.get("api_health_after_recreate"):
+                state.setdefault("health", {})["aegis-api"] = state["api_health_after_recreate"]
+            state.setdefault("events", []).append(["api_recreate", enabled])
+            save(state)
+            out()
+        if "run" in rest:
+            state.setdefault("events", []).append(["trial_run"])
+            save(state)
+            out("INFO aegis_nexus.ml_worker AEGIS_ML_WORKER_ENABLED is false: the prepare worker is disabled")
+        if "stop" in rest:
+            state["worker_container"] = "exited"
+            state.setdefault("events", []).append(["worker_stop"])
+            save(state)
+            out()
+        out()
+    if command == "info":
+        fmt = argv[argv.index("--format") + 1]
+        if "DockerRootDir" in fmt:
+            out("/var/lib/docker")
+        if "SecurityOptions" in fmt:
+            out(json.dumps(state.get("security_options", ["name=seccomp,profile=builtin"])))
+        out()
+    if command == "inspect":
+        target = argv[1]
+        fmt = argv[argv.index("--format") + 1]
+        if target == "aegis-ml-worker":
+            container = state.get("worker_container")
+            if container is None:
+                out(code=1)
+            if "State.Status" in fmt:
+                out(container)
+            if fmt == "{{.ProcessLabel}}":
+                out(state.get("worker_process_label", ""))
+            if "HostConfig.Memory" in fmt:
+                out(state.get("worker_limits", '536870912|536870912|1000000000|64|true|["ALL"]|{}'))
+            out()
+        if "State.Health" in fmt:
+            out(state.get("health", {}).get(target, "healthy"))
+        if fmt == "{{.Config.Image}}":
+            out(state.get("images", {}).get(target, "image:baseline"))
+        if fmt == "{{.Image}}":
+            out("sha256:" + "0" * 64)
+        if fmt == "{{.Config.User}}":
+            out("10001:10001")
+        if "ProcessLabel" in fmt:
+            out(state.get("process_label", ""))
+        out()
+    if command == "ps":
+        name = state.get("worker_container")
+        running_only = "-a" not in argv
+        if name and (not running_only or name == "running"):
+            out("aegis-ml-worker")
+        out()
+    if command == "exec" and "aegis-api" in argv:
+        # api_worker_state(): what the running API uses.
+        out(f"{str(state.get('api_enabled', False)).lower()}|{str(state.get('api_ready', False)).lower()}|"
+            f"{state.get('api_key_id') or '-'}")
+    if command == "exec":
+        sql = argv[-1]
+        if stdin is not None and "psql" in " ".join(argv):
+            # Files and statements piped into psql (migrations, checks, ALTER ROLE).
+            text = stdin
+            tag = re.search(r"/\* q:([a-z_]+) \*/", text)
+            if tag:
+                out(sql_answer(state, text))
+            out()
+        out(sql_answer(state, sql))
+    if command == "logs":
+        out(state.get("worker_log", ""))
+    if command in {"kill", "update", "tag", "run", "image"}:
+        if command == "kill":
+            state.setdefault("events", []).append(["worker_kill", argv[1:]])
+            if not state.get("worker_hangs") or "--signal" not in argv:
+                # Graceful drain: the running job finishes, nothing new is claimed.
+                for job in jobs(state, "running"):
+                    job["status"] = "succeeded"
+                state["worker_container"] = "exited"
+            save(state)
+        if command == "update":
+            state.setdefault("events", []).append(["restart_no"])
+            save(state)
+        out()
+    raise SystemExit(f"stub docker: unsupported call {argv}")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

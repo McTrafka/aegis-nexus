@@ -65,6 +65,23 @@ class Settings(BaseSettings):
     ml_worker_poll_seconds: int = Field(default=10, ge=1, le=300)
     # HMAC key ordering groups for the split (>= 32 bytes); only the worker reads it.
     ml_split_key_file: Path | None = None
+    # Non-secret SHA-256 identifier of the split key (Stage 2C, C0.7), written to .env by
+    # scripts/v14_6b_worker_activate.sh --prepare. The API pins it in every prepare-job
+    # config and refuses to enqueue without a valid one (fail-closed); the API never
+    # receives the key itself. The worker compares it with the ID of its key at start.
+    ml_split_key_id: str | None = None
+
+    def ml_split_key_id_value(self) -> str | None:
+        """The configured split key ID when it is exactly 64 lowercase hex characters, else None."""
+        from aegis_nexus.ml_prepare.split import is_split_key_id
+
+        value = self.ml_split_key_id
+        return value if is_split_key_id(value) else None
+
+    @property
+    def ml_worker_ready(self) -> bool:
+        """Prepare jobs can be enqueued: the flag is on and a valid split key ID is configured."""
+        return self.ml_worker_enabled and self.ml_split_key_id_value() is not None
 
     def ml_split_key(self) -> bytes:
         if self.ml_split_key_file is None:

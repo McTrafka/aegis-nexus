@@ -18,7 +18,8 @@ from aegis_nexus.external_dataset_profiling import verify_quarantined_file
 from aegis_nexus.ml_prepare.errors import PrepareFailure
 from aegis_nexus.ml_prepare.load import LoadSpec, load_columns
 from aegis_nexus.ml_prepare.preprocess import FeatureSpec, fit_preprocessing
-from aegis_nexus.ml_prepare.split import assign_groups, check_split
+from aegis_nexus.ml_prepare.split import assign_groups, check_split, is_split_key_id
+from aegis_nexus.ml_prepare.split import split_key_id as compute_split_key_id
 
 IMPLEMENTATION = "prep-python-1"
 SUPPORTED_FEATURE_TYPES = frozenset({"numeric", "categorical", "boolean"})
@@ -53,13 +54,18 @@ def python_version() -> str:
     return f"{sys.version_info.major}.{sys.version_info.minor}"
 
 
-def build_config(*, mapping_checksum: str, max_rows: int, timeout_seconds: int) -> tuple[dict[str, Any], str]:
+def build_config(*, mapping_checksum: str, max_rows: int, timeout_seconds: int,
+                 split_key_id: str) -> tuple[dict[str, Any], str]:
+    """Job parameters pinned at enqueue; ``split_key_id`` identifies the split key (never the key)."""
+    if not is_split_key_id(split_key_id):
+        raise ValueError("split_key_id must be 64 lowercase hex characters")
     config = {
         "implementation": IMPLEMENTATION,
         "python": python_version(),
         "mapping_checksum": mapping_checksum,
         "max_rows": max_rows,
         "timeout_seconds": timeout_seconds,
+        "split_key_id": split_key_id,
     }
     return config, canonical.digest(canonical.PREP_CONFIG_DOMAIN, config)
 
@@ -110,8 +116,12 @@ def _spec(job: PrepJobInput) -> tuple[LoadSpec, tuple[int, int, int], float, flo
     return spec, (minimums["train"], minimums["validation"], minimums["test"]), train, validation
 
 
-def verify_chain(job: PrepJobInput, *, max_rows: int, timeout_seconds: int) -> None:
-    """Checks 1-5 of design section 4.1, in order, before any row is read."""
+def verify_chain(job: PrepJobInput, *, split_key: bytes, max_rows: int, timeout_seconds: int) -> None:
+    """Checks 1-5 of design section 4.1, in order, before any row is read.
+
+    The config check recomputes ``split_key_id`` from the key this worker holds:
+    a job pinned with another key's ID fails with checksum_drift.config.
+    """
     if job.mapping_status != "approved":
         raise PrepareFailure("mapping.not_approved")
     for field in ("mapping", "profile", "policy_snapshot", "asset"):
@@ -121,6 +131,7 @@ def verify_chain(job: PrepJobInput, *, max_rows: int, timeout_seconds: int) -> N
         raise PrepareFailure("checksum_drift.mapping")
     _, config_checksum = build_config(
         mapping_checksum=job.pinned.mapping, max_rows=max_rows, timeout_seconds=timeout_seconds,
+        split_key_id=compute_split_key_id(split_key),
     )
     if config_checksum != job.config_checksum:
         raise PrepareFailure("checksum_drift.config")
@@ -133,7 +144,7 @@ def verify_chain(job: PrepJobInput, *, max_rows: int, timeout_seconds: int) -> N
 
 
 def run_prepare(job: PrepJobInput, *, split_key: bytes, max_rows: int, timeout_seconds: int) -> dict[str, Any]:
-    verify_chain(job, max_rows=max_rows, timeout_seconds=timeout_seconds)
+    verify_chain(job, split_key=split_key, max_rows=max_rows, timeout_seconds=timeout_seconds)
     spec, minimums, train, validation = _spec(job)
     data, rows_read = load_columns(job.path, job.asset_format, spec, max_rows=max_rows)
     if rows_read != job.row_count:
@@ -149,6 +160,7 @@ def run_prepare(job: PrepJobInput, *, split_key: bytes, max_rows: int, timeout_s
         raise PrepareFailure("accounting.sum_mismatch")
     _, config_checksum = build_config(
         mapping_checksum=job.pinned.mapping, max_rows=max_rows, timeout_seconds=timeout_seconds,
+        split_key_id=compute_split_key_id(split_key),
     )
     result: dict[str, Any] = {
         "rows_read": rows_read,

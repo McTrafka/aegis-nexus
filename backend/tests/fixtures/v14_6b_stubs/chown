@@ -1,0 +1,3 @@
+#!/bin/sh
+# Test double: tests run unprivileged; ownership is reported by the stat double.
+exit 0

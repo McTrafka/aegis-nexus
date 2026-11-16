@@ -3,7 +3,8 @@
 Data preparation only: a prepare job checks the checksum chain, splits by group
 and fits train-only preprocessing in the worker. It never trains a model.
 
-* Enqueue needs the worker flag, an approved and supported mapping, no
+* Enqueue needs the worker flag and a valid split key ID (pinned in the job
+  config, so it is covered by config_checksum), an approved and supported mapping, no
   eligibility blockers and an unchanged policy snapshot; migration 0012 repeats
   these rules and writes the audit event (identifiers, statuses and checksums only).
 * Read models never expose lease tokens, worker identities or quarantine paths.
@@ -49,6 +50,12 @@ def prep_job_not_found() -> ProblemException:
 def worker_disabled() -> ProblemException:
     return _problem(403, "ml.worker.disabled", "Preparation worker disabled",
                     "Data preparation is disabled on this installation (AEGIS_ML_WORKER_ENABLED=false)")
+
+
+def worker_not_configured() -> ProblemException:
+    return _problem(403, "ml.worker.disabled", "Preparation worker not configured",
+                    "Data preparation is disabled on this installation: the split key ID "
+                    "(AEGIS_ML_SPLIT_KEY_ID) is missing or invalid")
 
 
 def _row(row: Any) -> dict[str, Any]:
@@ -98,6 +105,9 @@ def enqueue_prep_job(connection: Connection, user: AuthenticatedUser, settings: 
                      mapping_id: UUID, correlation_id: str) -> dict[str, Any]:
     if not settings.ml_worker_enabled:
         raise worker_disabled()
+    key_id = settings.ml_split_key_id_value()
+    if key_id is None:
+        raise worker_not_configured()
     _version_exists(connection, version_id, user)
     mapping = connection.execute(
         text(
@@ -126,7 +136,7 @@ def enqueue_prep_job(connection: Connection, user: AuthenticatedUser, settings: 
                        "The dataset governance state changed after the mapping was approved")
     config, config_checksum = build_config(
         mapping_checksum=mapping["mapping_checksum"].strip(), max_rows=settings.ml_worker_max_rows,
-        timeout_seconds=settings.ml_worker_timeout_seconds,
+        timeout_seconds=settings.ml_worker_timeout_seconds, split_key_id=key_id,
     )
     try:
         with connection.begin_nested():

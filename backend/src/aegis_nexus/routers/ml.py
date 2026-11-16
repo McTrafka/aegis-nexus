@@ -174,12 +174,13 @@ def ml_capabilities(user: MlReader) -> dict[str, Any]:
         "minimum_training_rows": 4,
         "validation": "leave_one_out",
         # V14.6a: governed external datasets reach eligibility and feature mapping.
-        # V14.6b: data preparation (prepare jobs) when the worker flag is on.
+        # V14.6b: data preparation (prepare jobs) when the worker flag is on and a
+        # valid split key ID is configured (Stage 2C, C0.7).
         # Training, inference and publication on them stay disabled.
         "approved_external": {
             "eligibility": True,
             "mapping": True,
-            "worker": get_settings().ml_worker_enabled,
+            "worker": get_settings().ml_worker_ready,
             "training": False,
             "inference": False,
             "publication": False,

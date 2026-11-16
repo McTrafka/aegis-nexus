@@ -39,7 +39,8 @@ def test_container_hardening(name: str) -> None:
 
 def test_quarantine_and_fingerprint_key_are_mounted_safely() -> None:
     api = compose()["services"]["api"]
-    assert "/var/lib/aegis-nexus/ml-quarantine:/var/lib/aegis-nexus/ml-quarantine:Z" in api["volumes"]
+    # Shared label :z since V14.6b Stage 2C (C0.6): the read-only prepare worker mounts it too.
+    assert "/var/lib/aegis-nexus/ml-quarantine:/var/lib/aegis-nexus/ml-quarantine:z" in api["volumes"]
     assert api["environment"]["AEGIS_ML_FINGERPRINT_KEY_FILE"] == "/run/secrets/ml_fingerprint_key"
     assert "ml_fingerprint_key" in api["secrets"]
     assert compose()["secrets"]["ml_fingerprint_key"]["file"] == "./secrets/ml_fingerprint_key"

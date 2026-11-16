@@ -1,0 +1,4 @@
+#!/bin/sh
+# Test double: report secret files as owned by uid 10001 (the worker), delegate everything else.
+if [ "$1" = "-c" ] && [ "$2" = "%u" ]; then echo 10001; exit 0; fi
+exec /usr/bin/stat "$@"

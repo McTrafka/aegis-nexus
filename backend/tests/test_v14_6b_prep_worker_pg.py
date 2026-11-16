@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import secrets
 import time
 from types import SimpleNamespace
@@ -55,6 +56,9 @@ def env(tmp_path_factory):
     (work / "db_password").write_text(APP_PASSWORD, encoding="utf-8")
     (work / "fingerprint_key").write_bytes(secrets.token_bytes(32).hex().encode())
     (work / "split_key").write_bytes(secrets.token_bytes(32).hex().encode())
+    from aegis_nexus.ml_prepare.split import split_key_id
+
+    key_id = split_key_id((work / "split_key").read_bytes().strip())
     quarantine = work / "quarantine"
     quarantine.mkdir()
     overrides = {
@@ -69,6 +73,7 @@ def env(tmp_path_factory):
         "AEGIS_ML_FINGERPRINT_KEY_FILE": str(work / "fingerprint_key"),
         "AEGIS_ML_WORKER_ENABLED": "true",
         "AEGIS_ML_SPLIT_KEY_FILE": str(work / "split_key"),
+        "AEGIS_ML_SPLIT_KEY_ID": key_id,
     }
     previous = {key: os.environ.get(key) for key in overrides}
     os.environ.update(overrides)
@@ -107,6 +112,7 @@ def env(tmp_path_factory):
         "app_dsn": make_conninfo(PG_DSN, dbname=db_name, user="aegis_app", password=APP_PASSWORD),
         "quarantine": quarantine,
         "split_key": (work / "split_key").read_bytes().strip(),
+        "split_key_id": key_id,
         "worker_engine": worker_engine,
         "org": org,
     }
@@ -168,10 +174,20 @@ def prep_csv(marker: str) -> bytes:
     return ("\n".join(lines) + "\n").encode()
 
 
-def ready(clients, name: str) -> tuple[str, dict, str]:
+def control_csv(marker: str) -> bytes:
+    """Shape of the Stage 2C control mapping: 384 rows, 16 groups of 24 rows (synthetic)."""
+    zones = ("core", "edge", "dmz")
+    lines = ["component_ref,zone,load_level,contact_email,incident,incident_copy,batch"]
+    for i in range(384):
+        lines.append(f"cmp-{i // 24},{zones[i % 3]},{(i * 7) % 13}.5,user{i}.{marker}@example.invalid,"
+                     f"{i % 2},{i % 2},{marker}")
+    return ("\n".join(lines) + "\n").encode()
+
+
+def ready(clients, name: str, *, content=prep_csv) -> tuple[str, dict, str]:
     """Approved dataset version + approved group-split mapping (synthetic)."""
     marker = secrets.token_hex(5)
-    report, _ = base.profiled(clients["analyst"], name, content=prep_csv(marker))
+    report, _ = base.profiled(clients["analyst"], name, content=content(marker))
     base.govern(clients, report)
     mapping = base.submitted_mapping(clients, report["id"])
     assert base.vote(clients["admin"], mapping).status_code == 201
@@ -399,6 +415,114 @@ def test_disabled_flag_refuses_enqueue(env, clients, monkeypatch) -> None:
     finally:
         monkeypatch.setenv("AEGIS_ML_WORKER_ENABLED", "true")
         get_settings.cache_clear()
+
+
+def test_split_key_id_is_required_and_pinned_in_config(env, clients, monkeypatch) -> None:
+    """C0.7: flag on without a valid AEGIS_ML_SPLIT_KEY_ID refuses (fail-closed); the ID is in config."""
+    from aegis_nexus.settings import get_settings
+
+    version_id, mapping, _ = ready(clients, "prep-key-id")
+    for bad in ("", "A" * 64, "0" * 63):
+        monkeypatch.setenv("AEGIS_ML_SPLIT_KEY_ID", bad)
+        get_settings.cache_clear()
+        try:
+            refused = enqueue(clients["admin"], version_id, mapping)
+            assert refused.status_code == 403 and refused.json()["code"] == "ml.worker.disabled", bad
+            assert clients["viewer"].get("/api/v1/ml-capabilities").json()["approved_external"]["worker"] is False
+        finally:
+            monkeypatch.setenv("AEGIS_ML_SPLIT_KEY_ID", env["split_key_id"])
+            get_settings.cache_clear()
+    job = enqueue(clients["admin"], version_id, mapping).json()
+    config = sql(env, "SELECT config FROM ml_training_prep_job WHERE id = %s", (UUID(job["id"]),))[0][0]
+    assert config["split_key_id"] == env["split_key_id"]
+    assert "split_key" not in config and env["split_key"].decode() not in str(config)
+    assert work(env) == "succeeded"
+    assert job_row(env, job["id"])["result"]["config_checksum"] == job["config_checksum"]
+
+
+def test_split_key_rotation_without_api_update_fails_with_config_drift(env, clients) -> None:
+    """A worker holding another key than the one pinned at enqueue stops with checksum_drift.config, no retry."""
+    from aegis_nexus import ml_worker
+
+    version_id, mapping, _ = ready(clients, "prep-key-rotated")
+    job = enqueue(clients["admin"], version_id, mapping).json()
+    rotated = secrets.token_bytes(32).hex().encode()
+    assert ml_worker.run_once(env["worker_engine"], worker_settings(env), worker_id="it-worker",
+                              split_key=rotated) == "failed"
+    row = job_row(env, job["id"])
+    assert row["failure_code"] == "checksum_drift.config" and row["attempt"] == 1 and row["result"] is None
+    no_queued_jobs(env)
+
+
+# ----------------------------------------------- C0.5 control smoke, end to end
+
+
+@pytest.fixture
+def live_api(env):
+    """The application on a real HTTP port (uvicorn in a thread), for the stdlib smoke script."""
+    import socket
+    import threading
+
+    import uvicorn
+
+    from aegis_nexus.main import app
+
+    probe = socket.socket()
+    probe.bind(("127.0.0.1", 0))
+    port = probe.getsockname()[1]
+    probe.close()
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", lifespan="off"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    deadline = time.monotonic() + 15
+    while not server.started and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert server.started, "uvicorn did not start"
+    yield f"http://127.0.0.1:{port}"
+    server.should_exit = True
+    thread.join(timeout=10)
+
+
+def run_smoke(base_url: str, tmp_path, version_id: str, mapping_id: str, *args: str):
+    import subprocess
+    import sys
+
+    password = tmp_path / "admin.password"
+    password.write_text(base.PASSWORD, encoding="utf-8")
+    password.chmod(0o600)
+    smoke_env = {
+        "PATH": os.environ.get("PATH", ""), "AEGIS_SMOKE_BASE_URL": base_url, "AEGIS_SMOKE_ALLOW_DIRECT_API": "1",
+        "AEGIS_SMOKE_USER": "admin", "AEGIS_SMOKE_USER_PASSWORD_FILE": str(password),
+        "AEGIS_SMOKE_VERSION_ID": version_id, "AEGIS_SMOKE_MAPPING_ID": mapping_id,
+        "AEGIS_SMOKE_HOLD_SECONDS": "2", "AEGIS_SMOKE_TIMEOUT_SECONDS": "30",
+    }
+    script = base.ROOT / "scripts" / "v14_6b_prepare_smoke.py"
+    return subprocess.run([sys.executable, "-I", str(script), *args], capture_output=True, text=True,
+                          env=smoke_env, check=False, timeout=120)
+
+
+def test_control_smoke_two_phases_against_the_real_api_and_worker(env, clients, live_api, tmp_path) -> None:
+    """Plan 6.2: enqueue while no worker runs (stays queued, duplicate 409), run the worker, verify 288/48/48."""
+    version_id, mapping, marker = ready(clients, "prep-control", content=control_csv)
+    enqueued = run_smoke(live_api, tmp_path, version_id, mapping["id"], "--phase", "enqueue")
+    assert enqueued.returncode == 0, enqueued.stdout + enqueued.stderr
+    assert "PASS worker stopped: after 2 s the job is still queued, attempt 0" in enqueued.stdout
+    assert "PASS duplicate enqueue: 409 ml.prep_job.active_exists" in enqueued.stdout
+    job_id = re.search(r"^JOB_ID=(\S+)$", enqueued.stdout, re.MULTILINE).group(1)
+    assert job_row(env, job_id)["status"] == "queued"
+
+    assert work(env) == "succeeded"  # the worker, started only now (in-process, as aegis_worker)
+
+    verified = run_smoke(live_api, tmp_path, version_id, mapping["id"], "--phase", "verify", "--job", job_id)
+    assert verified.returncode == 0, verified.stdout + verified.stderr
+    assert "rows_read 384, split 288/48/48, excluded 0, groups 16" in verified.stdout
+    config = sql(env, "SELECT config FROM ml_training_prep_job WHERE id = %s", (UUID(job_id),))[0][0]
+    assert config["split_key_id"] == env["split_key_id"]
+    for output in (enqueued.stdout + enqueued.stderr, verified.stdout + verified.stderr):
+        for leaked in (marker, "cmp-", "example.invalid", base.PASSWORD):
+            assert leaked not in output, leaked
+    assert sql(env, "SELECT count(*) FROM ml_training_run")[0][0] == 0
+    no_queued_jobs(env)
 
 
 # ------------------------------------------------------------------ privileges

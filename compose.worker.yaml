@@ -1,16 +1,19 @@
 # V14.6b — external dataset preparation worker (prepare only; no model training).
 #
 # Not part of the default stack: the service sits behind the "worker" profile and the
-# feature flag stays off (AEGIS_ML_WORKER_ENABLED=false), so even an explicit
+# feature flag stays off (AEGIS_ML_WORKER_ENABLED=false in .env, the same parameter the API
+# reads in compose.backend.yaml — Stage 2C, C0.8), so even an explicit
 #   docker compose -f compose.yaml -f compose.backend.yaml -f compose.worker.yaml --profile worker up
 # starts a process that exits 0 without touching the database.
-# Activation (role LOGIN + password, split key, flag) is a separate, Project-Lead-approved step.
+# Activation (role LOGIN + password, split key, flag) is a separate, Project-Lead-approved step:
+# scripts/v14_6b_worker_activate.sh (--check, --prepare, --enable, --disable).
 #
 # Isolation: internal network only (no egress, no published ports), quarantine mounted read-only,
 # read-only root FS, tmpfs /tmp 64 MiB, no capabilities, no privilege escalation, uid/gid 10001,
 # 1 CPU, 512 MiB RAM without swap, at most 64 processes/threads.
-# The quarantine mount carries no SELinux relabel option on purpose: the api mounts it with :Z, and
-# granting the worker a shared label is a SELinux change that needs Project Lead approval.
+# The quarantine is mounted with the shared SELinux label (:z) by both the api (rw) and the
+# worker (ro), Stage 2C C0.6: with a private :Z on the api, enabling Docker SELinux support (C2)
+# would hide the files from the worker. Labels take effect only once C2 is done.
 services:
   ml-worker:
     profiles: ["worker"]
@@ -23,7 +26,7 @@ services:
     environment:
       AEGIS_APP_VERSION: 0.16.0-working
       AEGIS_ENVIRONMENT: demo
-      AEGIS_ML_WORKER_ENABLED: "false"
+      AEGIS_ML_WORKER_ENABLED: ${AEGIS_ML_WORKER_ENABLED:-false}
       AEGIS_DB_HOST: postgres
       AEGIS_DB_PORT: "5432"
       AEGIS_DB_NAME: ${POSTGRES_DB}
@@ -34,6 +37,9 @@ services:
       AEGIS_DB_CONNECT_TIMEOUT_SECONDS: "5"
       AEGIS_ML_DATASET_QUARANTINE_ROOT: /var/lib/aegis-nexus/ml-quarantine
       AEGIS_ML_SPLIT_KEY_FILE: /run/secrets/ml_split_key
+      # Non-secret ID of the split key (C0.7): with the flag on, the worker refuses to start
+      # (exit 4) when it is missing, invalid or differs from the ID of secrets/ml_split_key.
+      AEGIS_ML_SPLIT_KEY_ID: ${AEGIS_ML_SPLIT_KEY_ID:-}
       AEGIS_ML_WORKER_MAX_ROWS: "50000"
       AEGIS_ML_WORKER_TIMEOUT_SECONDS: "600"
       OMP_NUM_THREADS: "1"
@@ -47,7 +53,7 @@ services:
     networks:
       - aegis-internal
     volumes:
-      - /var/lib/aegis-nexus/ml-quarantine:/var/lib/aegis-nexus/ml-quarantine:ro
+      - /var/lib/aegis-nexus/ml-quarantine:/var/lib/aegis-nexus/ml-quarantine:ro,z
     read_only: true
     tmpfs:
       - /tmp:size=64m,mode=1777
