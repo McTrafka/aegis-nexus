@@ -276,6 +276,12 @@ jobs:
           AEGIS_SMOKE_ML_TRAIN: auto
         run: python3 -I scripts/v14_6a_release_smoke.py
 
+      - name: V14.6b release checks after 0012 (read-only SQL, worker NOLOGIN, 0 prepare jobs)
+        run: |
+          psql "host=localhost port=5432 user=postgres dbname=aegis_smoke" -X -q \
+            -v ON_ERROR_STOP=1 -v min_approved=1 -v worker_login=0 -v expect_prep_jobs=0 \
+            -f scripts/v14_6b_release_checks.sql
+
       - name: No mapping, prepare job or training row was created by the smokes
         run: |
           test "$(psql "host=localhost port=5432 user=postgres dbname=aegis_smoke" -tAc \
