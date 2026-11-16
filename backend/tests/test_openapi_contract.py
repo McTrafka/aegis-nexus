@@ -228,3 +228,19 @@ def test_v14_6b_preparation_contract_is_prepare_only() -> None:
     assert result["group_overlap"]["const"] == 0
     post = current["paths"]["/api/v1/ml/external-training/dataset-versions/{version_id}/preparations"]["post"]
     assert {"201", "403", "409"} <= set(post["responses"])
+
+
+def test_0_16_1_hotfix_keeps_the_0_16_0_contract_byte_identical() -> None:
+    """0.16.1-working is a database security hotfix: /version reports 0.16.1, the published
+    OpenAPI (operations, schemas and info.version) is the unchanged 0.16.0-working contract."""
+    from aegis_nexus.settings import Settings, get_settings
+
+    assert get_settings().app_version == "0.16.1-working"
+    assert Settings.api_contract_version == "0.16.0-working"
+    current = app.openapi()
+    assert current["info"]["version"] == "0.16.0-working"
+    snapshot = Path(aegis_nexus.__file__).with_name("openapi-v1.7.json")
+    frontend = Path(aegis_nexus.__file__).resolve().parents[3] / "frontend" / "contract" / "openapi-0.16.0-working.json"
+    assert json.loads(snapshot.read_text(encoding="utf-8")) == current
+    if frontend.exists():  # not present inside the server test image
+        assert json.loads(frontend.read_text(encoding="utf-8")) == current

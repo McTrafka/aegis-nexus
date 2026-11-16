@@ -62,11 +62,14 @@ def test_installer_targets_0_16_from_0_15_1_and_verifies_itself() -> None:
     assert "--preflight) PREFLIGHT=1" in text and "--dry-run) DRY_RUN=1" in text
 
 
-def test_compose_versions_match_the_installer() -> None:
+def test_c1_installer_stays_pinned_to_the_0_16_0_release() -> None:
+    """install_v14_6b.sh records C1 (0.15.1 -> 0.16.0, installed 16.11.2026). compose.backend.yaml has
+    moved on to the 0.16.1 hotfix, installed by install_v14_6b1.sh; this installer refuses to deploy
+    anything but 0.16.0 (runtime check), so it cannot be misused for the hotfix."""
+    text = installer()
+    assert 'assert version == "0.16.0-working", version' in text
     backend = (ROOT / "compose.backend.yaml").read_text(encoding="utf-8")
-    assert "image: aegis-nexus-api:0.16.0-working" in backend
     assert "image: aegis-nexus-frontend:0.5.0-working" in backend
-    assert "AEGIS_APP_VERSION: 0.16.0-working" in backend
 
 
 def test_c1_never_installs_or_starts_the_worker() -> None:

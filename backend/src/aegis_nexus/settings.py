@@ -1,5 +1,6 @@
 from functools import lru_cache
 from pathlib import Path
+from typing import ClassVar
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -14,7 +15,11 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "AEGIS NEXUS API"
-    app_version: str = "0.16.0-working"
+    # Version of the API contract (OpenAPI info.version). 0.16.1-working is a database
+    # security hotfix (migration 0013) with byte-identical operations and schemas, so the
+    # published contract stays 0.16.0-working; /api/v1/version reports app_version.
+    api_contract_version: ClassVar[str] = "0.16.0-working"
+    app_version: str = "0.16.1-working"
     document_status: str = "IN REVIEW"
     environment: str = "demo"
 
