@@ -1,0 +1,15 @@
+{
+  "source": "console output of /root/bench_run.sh on aegis-nexus, 2026-11-16 15:28 (+05); script = blob of commit fea905e (sha256 f1f4fd8f44462cd8e76f01cf9bbc1409480b8e3a3bbe32f8d08ceb98002477d3)",
+  "host": "11th Gen Intel(R) Core(TM) i5-11600K @ 3.90GHz, 6 vCPU (KVM guest)",
+  "image": "aegis-nexus-api:0.15.1-working sha256:238a8a672e63e163cfc786ae762c9e1719d927d8d14edf20ce18ebb7fc5d7d2e",
+  "container": "--network none --read-only --cap-drop ALL --security-opt no-new-privileges --cpus 1 --memory 512m --memory-swap 512m --pids-limit 64 --tmpfs /tmp:size=64m --user 10001:10001; no DB, no quarantine",
+  "impl": "python",
+  "repeat": 3,
+  "results": [
+    {"rows": 384,   "pipeline_wall_s_median": 0.0784, "pipeline_cpu_s_median": 0.0758, "cpu_utilisation_median": 0.97, "peak_rss_mib_max": 25.2,  "deterministic_across_runs": true, "group_overlap": 0, "split": [288, 48, 48],         "sum_equals_rows": true, "min_rows_ok": true, "model_checksum": "264266c505f663e955bb47cad473dfd2e3e3be6edb0718bac0ad7cca767a6b0b", "preprocessing_checksum": "3d6b45d449cb5b367f8bf7f04d71abfb8ebec74630666bcc712231c88b5f70ee"},
+    {"rows": 1000,  "pipeline_wall_s_median": 0.0976, "pipeline_cpu_s_median": 0.0976, "cpu_utilisation_median": 1.0,  "peak_rss_mib_max": 26.4,  "deterministic_across_runs": true, "group_overlap": 0, "split": [712, 144, 144],       "sum_equals_rows": true, "min_rows_ok": true, "model_checksum": "bfab135006306fc8c7663dba742216dfe51828c1a66caaa20b78b78d23d63f7e", "preprocessing_checksum": "53736f0350bf4d3cf7f28017b56d1f45f7fb45ce359027d8acdc8ad2d9dd3f1d"},
+    {"rows": 10000, "pipeline_wall_s_median": 1.3473, "pipeline_cpu_s_median": 1.2512, "cpu_utilisation_median": 0.94, "peak_rss_mib_max": 48.6,  "deterministic_across_runs": true, "group_overlap": 0, "split": [7000, 1512, 1488],    "sum_equals_rows": true, "min_rows_ok": true, "model_checksum": "4da52d43b8bf90b2d683625df28b6b1fe78632d97dfb5060d2a14064223ba345", "preprocessing_checksum": "86d104774d37bf732c70360a6ea1b28b425a7dacfaa26c9cf99cc3e297a138e3"},
+    {"rows": 50000, "pipeline_wall_s_median": 7.0393, "pipeline_cpu_s_median": 7.0136, "cpu_utilisation_median": 0.92, "peak_rss_mib_max": 153.4, "deterministic_across_runs": true, "group_overlap": 0, "split": [35000, 7512, 7488],   "sum_equals_rows": true, "min_rows_ok": true, "model_checksum": "a6055bf41546ea5523a3f48bbca1f60d6c1561a36534847c51dc345ec2580244", "preprocessing_checksum": "932d4b4360431215df4cc2593789ad6cc5081b59a2b034a9c3be7476f93ac832"}
+  ],
+  "runtime_unchanged": {"opt_checkout_head": "80f23981ddd5fe2f5df15f8f43407a3a7d12e962", "changed_files": 0, "containers": "aegis-frontend, aegis-api, aegis-postgres: Up 55 minutes (healthy)"}
+}
