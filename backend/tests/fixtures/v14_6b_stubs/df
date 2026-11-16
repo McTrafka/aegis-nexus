@@ -1,0 +1,3 @@
+#!/bin/sh
+# Test double: report 50 GiB free for any path.
+printf 'Filesystem 1024-blocks Used Available Capacity Mounted\nstub 104857600 52428800 52428800 50%% /\n'

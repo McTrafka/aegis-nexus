@@ -1,0 +1,15 @@
+#!/usr/bin/env python3
+"""Test double for ``curl``: answers the API version endpoint from $STUB_STATE; logs every call."""
+import json
+import os
+import sys
+from pathlib import Path
+
+with open(os.environ["STUB_LOG"], "a", encoding="utf-8") as log:
+    log.write(json.dumps({"argv": ["curl", *sys.argv[1:]]}) + "\n")
+state = json.loads(Path(os.environ["STUB_STATE"]).read_text(encoding="utf-8"))
+url = sys.argv[-1]
+if url.endswith("/api/v1/version"):
+    print(json.dumps({"version": state.get("api_version", "0.15.1-working")}))
+    sys.exit(0)
+sys.exit(22)

@@ -1,0 +1,4 @@
+#!/bin/sh
+# Test double: the installer and activation script require root; tests run unprivileged.
+[ "$1" = "-u" ] && { echo 0; exit 0; }
+exec /usr/bin/id "$@"

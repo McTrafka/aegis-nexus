@@ -72,3 +72,24 @@ while the worker is off); no training, inference or publication buttons.
 
 Migrations 0001–0011, IMPACT-1.0, synthetic ML, Feature Mapping policy, installers, TLS, SELinux, firewall,
 port 8000 publication, server runtime.
+
+## Stage 2C, C0 — deployment tooling (no deploy)
+
+Implements `docs/v14_6b/STAGE2C_DEPLOYMENT_PLAN.md` §2. Nothing was installed, activated or changed on
+the server; Docker, SELinux, firewall and the worker flag are untouched.
+
+| # | Change |
+|---|---|
+| C0.1 | `install_v14_6b.sh` (`--preflight`, `--dry-run`, install) and `README_RELEASE_V14_6B.md`: 0.15.1 → 0.16.0 with 0012; the worker is never installed (no `compose.worker.yaml`, flag must be false/absent, no worker container, role NOLOGIN) |
+| C0.2 | `scripts/v14_6b_release_checks.sql`: read-only aggregate checks after 0012 |
+| C0.3 | CI job *Release · 0.15.1 on the 0012 schema*: the `v0.15.1-working` image and its smokes on 0001–0012; `pg_dump` proves 0012 is additive |
+| C0.4 | `scripts/v14_6b_worker_activate.sh --check/--prepare/--enable/--disable`; `--disable` cancels queued jobs by default (`--actor <admin>`) or keeps them with `--keep-queued`; graceful drain by SIGTERM (new worker handling: finish the running job, claim nothing more); explicit reaper; NOLOGIN only at `running = 0`. Helper `scripts/v14_6b_role_password.py` (SCRAM verifier) |
+| C0.5 | `scripts/v14_6b_prepare_smoke.py --phase enqueue / verify` through `:8080` (D3) |
+| C0.6 | quarantine mounted with the shared label `:z` (API `rw`, worker `ro`) |
+| C0.7 | `split_key_id` (SHA-256 of a domain and the key) pinned in the job `config` by the API (`AEGIS_ML_SPLIT_KEY_ID`, fail-closed), recomputed by the worker at start and per job (`checksum_drift.config`); helper `scripts/v14_6b_split_key_id.py` |
+| C0.8 | one `.env` parameter `AEGIS_ML_WORKER_ENABLED` (and `AEGIS_ML_SPLIT_KEY_ID`) for the API and the worker |
+
+API behaviour change: with the flag on but without a valid `AEGIS_ML_SPLIT_KEY_ID`, enqueue answers
+403 `ml.worker.disabled` and `approved_external.worker` is `false`. The OpenAPI contract is unchanged
+(job `config` is not exposed). The image tag stays `0.16.0-working` (never deployed); the release is pinned
+by commit SHA.
