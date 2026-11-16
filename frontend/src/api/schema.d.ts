@@ -1,5 +1,5 @@
 // АВТОГЕНЕРИРУЕМЫЙ ФАЙЛ — не редактировать вручную.
-// Источник: AEGIS NEXUS API 0.15.1-working (OpenAPI 3.1.0)
+// Источник: AEGIS NEXUS API 0.16.0-working (OpenAPI 3.1.0)
 // Обновление: npm run gen:api
 
 export interface components {
@@ -634,6 +634,66 @@ export interface components {
       risk_band: string;
       run_id: string;
       validation_status: string;
+    };
+    PrepJobCreate: {
+      mapping_id: string;
+    };
+    PrepJobPage: {
+      items: (components["schemas"]["PrepJobRead"])[];
+      limit: number;
+      offset: number;
+      total: number;
+    };
+    PrepJobRead: {
+      asset_sha256: string;
+      attempt: number;
+      config_checksum: string;
+      created_at: string;
+      dataset_version_id: string;
+      failure_code: "checksum_drift.mapping" | "checksum_drift.profile" | "checksum_drift.policy_snapshot" | "checksum_drift.asset" | "checksum_drift.config" | "policy.blocked" | "mapping.not_approved" | "mapping.unsupported" | "accounting.row_count_mismatch" | "accounting.sum_mismatch" | "schema.header_mismatch" | "schema.type_mismatch" | "split.group_overlap" | "split.min_rows" | "limits.rows_exceeded" | "limits.timeout" | "limits.memory" | "lease_expired" | "internal_error" | null;
+      finished_at: string | null;
+      id: string;
+      kind: "prepare";
+      mapping_checksum: string;
+      mapping_id: string;
+      max_attempts: number;
+      policy_snapshot_checksum: string;
+      profile_checksum: string;
+      requested_by: string;
+      result: components["schemas"]["PrepResult"] | null;
+      result_checksum: string | null;
+      started_at: string | null;
+      status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
+      updated_at: string;
+    };
+    /** Aggregates and checksums only: no dataset values, identifiers or group values. */
+    PrepResult: {
+      config_checksum: string;
+      design_width: number;
+      excluded: {
+        [key: string]: number;
+      };
+      group_overlap: 0;
+      groups: components["schemas"]["PrepSplitGroups"];
+      levels_per_categorical: {
+        [key: string]: number;
+      };
+      preprocessing_checksum: string;
+      result_checksum: string;
+      rows: components["schemas"]["PrepSplitRows"];
+      rows_read: number;
+      split_checksum: string;
+    };
+    PrepSplitGroups: {
+      test: number;
+      total: number;
+      train: number;
+      validation: number;
+    };
+    PrepSplitRows: {
+      test: number;
+      train: number;
+      validation: number;
     };
     ProtectiveControlCreate: {
       control_type: string;

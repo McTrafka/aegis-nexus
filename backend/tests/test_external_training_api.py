@@ -360,7 +360,8 @@ def test_valid_approved_version_is_eligible_and_capabilities(clients) -> None:
     capabilities = clients["viewer"].get("/api/v1/ml-capabilities").json()
     assert capabilities["synthetic_only"] is True
     assert capabilities["approved_external"] == {
-        "eligibility": True, "mapping": True, "training": False, "inference": False, "publication": False,
+        "eligibility": True, "mapping": True, "worker": False,
+        "training": False, "inference": False, "publication": False,
     }
 
 
@@ -691,6 +692,10 @@ def test_external_training_stays_disabled(env, clients) -> None:
         "/api/v1/ml/external-training/mappings/{mapping_id}",
         "/api/v1/ml/external-training/mappings/{mapping_id}/submission",
         "/api/v1/ml/external-training/mappings/{mapping_id}/decisions",
+        # V14.6b: data preparation only (no training, inference or publication route).
+        "/api/v1/ml/external-training/dataset-versions/{version_id}/preparations",
+        "/api/v1/ml/external-training/preparations/{job_id}",
+        "/api/v1/ml/external-training/preparations/{job_id}/cancel",
     ])
     assert eligibility(clients["viewer"], report["id"])["training_enabled"] is False
 

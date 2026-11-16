@@ -30,9 +30,10 @@ def text() -> str:
 # ----------------------------------------------------------------- migration 0011
 
 
-def test_0011_is_latest_transactional_forward_only_and_registered() -> None:
+def test_0011_is_transactional_forward_only_and_registered() -> None:
     numbered = sorted(p.name for p in MIGRATIONS.iterdir() if re.match(r"^\d{4}_", p.name))
-    assert numbered[-1] == "0011_external_dataset_reprofiling.sql"
+    # 0012 (V14.6b prepare worker) follows; 0011 itself stays unchanged.
+    assert numbered[numbered.index("0011_external_dataset_reprofiling.sql") + 1] == "0012_external_training_prep_worker.sql"
     sql = text()
     assert "\nBEGIN;" in sql and sql.rstrip().endswith("COMMIT;")
     assert "VALUES ('0011', 'V14.6a.1 external dataset re-profiling into a new version')" in sql

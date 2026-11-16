@@ -87,7 +87,7 @@ test('чек-лист приёмки: от входа до выхода', async 
 
   // Настройки
   await pg.getByRole('link', { name: 'Настройки' }).click();
-  await expect(pg.getByText('0.15.1-working').first()).toBeVisible();
+  await expect(pg.getByText('0.16.0-working').first()).toBeVisible();
   await expect(pg.getByText('alive')).toBeVisible();
   await expect(pg.getByText('max_iterations')).toBeVisible();
 
@@ -335,6 +335,21 @@ test('V14.6a: feature mapping — допуск, предложенный чер�
   });
   // обучения, моделей, inference и публикации для внешних данных нет
   await expect(pg.getByRole('button', { name: /обуч/i })).toHaveCount(0);
+  expect(violations).toEqual([]);
+});
+
+test('V14.6b: подготовка данных — явно не обучение, worker выключен, постановка недоступна', async ({ page: pg }) => {
+  const posted: string[] = [];
+  pg.on('request', (r) => { if (r.method() === 'POST' && r.url().includes('/preparations')) posted.push(r.url()); });
+  const { violations } = await mockApi(pg, { loggedIn: true, as: 'b.lee' });
+  await pg.goto(`/risks/datasets?asset=${XS}&version=${XSV}`);
+  await expect(pg.getByText('Подготовка данных (не обучение)')).toBeVisible();
+  await expect(pg.getByText(/Модель не обучается, inference и публикация недоступны/)).toBeVisible();
+  await expect(pg.getByText(/Worker подготовки отключён на сервере/)).toBeVisible();
+  await expect(pg.getByText('Задач подготовки ещё не было')).toBeVisible();
+  await expect(pg.getByRole('button', { name: 'Поставить задачу подготовки' })).toBeDisabled();
+  await expect(pg.getByRole('button', { name: /обуч|inference|публик/i })).toHaveCount(0);
+  expect(posted).toEqual([]);
   expect(violations).toEqual([]);
 });
 

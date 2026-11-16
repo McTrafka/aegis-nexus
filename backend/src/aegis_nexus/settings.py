@@ -14,7 +14,7 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "AEGIS NEXUS API"
-    app_version: str = "0.15.1-working"
+    app_version: str = "0.16.0-working"
     document_status: str = "IN REVIEW"
     environment: str = "demo"
 
@@ -53,6 +53,29 @@ class Settings(BaseSettings):
     ml_profile_job_stale_minutes: int = Field(default=30, ge=5, le=1440)
     # Optional HMAC key for finding fingerprints. Without it fingerprints are not stored.
     ml_fingerprint_key_file: Path | None = None
+
+    # V14.6b prepare worker. Disabled by default: with the flag off, prepare jobs
+    # cannot be enqueued and the worker process exits without touching the database.
+    # Limits come from the Stage 2A server benchmark (docs/v14_6b/BENCHMARK.md section 5).
+    ml_worker_enabled: bool = False
+    ml_worker_max_rows: int = Field(default=50_000, ge=1, le=50_000)
+    ml_worker_timeout_seconds: int = Field(default=600, ge=10, le=600)
+    ml_worker_lease_seconds: int = Field(default=120, ge=30, le=900)
+    ml_worker_heartbeat_seconds: int = Field(default=30, ge=5, le=300)
+    ml_worker_poll_seconds: int = Field(default=10, ge=1, le=300)
+    # HMAC key ordering groups for the split (>= 32 bytes); only the worker reads it.
+    ml_split_key_file: Path | None = None
+
+    def ml_split_key(self) -> bytes:
+        if self.ml_split_key_file is None:
+            raise RuntimeError("ML split key file is not configured")
+        try:
+            key = self.ml_split_key_file.read_bytes().strip()
+        except OSError as exc:
+            raise RuntimeError("ML split key file is unavailable") from exc
+        if len(key) < 32:
+            raise RuntimeError("ML split key must contain at least 32 bytes")
+        return key
 
     def ml_fingerprint_key(self) -> bytes | None:
         if self.ml_fingerprint_key_file is None:

@@ -1,6 +1,6 @@
 // Сравнение Baseline / Treated.
 //
-// Источник итоговых показателей — POST /api/v1/simulation-comparisons (ответ в OpenAPI 0.15.1-working
+// Источник итоговых показателей — POST /api/v1/simulation-comparisons (ответ в OpenAPI 0.16.0-working
 // описан как object без схемы, поэтому читается нормализатором). Проверка paired выполняется
 // по типизированным RunRead обоих запусков; разбивка по компонентам и сервисам — по результатам.
 

@@ -1,7 +1,8 @@
-"""V14.6a external training eligibility and feature mapping API.
+"""V14.6a external training eligibility and feature mapping API, V14.6b data preparation.
 
-Only eligibility and mapping governance. There are deliberately no training-job,
-model, inference or publication endpoints: external training stays disabled.
+Eligibility, mapping governance and (V14.6b) data-preparation jobs. There are
+deliberately no training-job, model, inference or publication endpoints:
+external training stays disabled.
 """
 
 from __future__ import annotations
@@ -25,7 +26,9 @@ from aegis_nexus.external_training import (
     submit_mapping,
     update_mapping,
 )
+from aegis_nexus.ml_prep_jobs import cancel_prep_job, enqueue_prep_job, list_prep_jobs, read_prep_job
 from aegis_nexus.permissions import Permission
+from aegis_nexus.settings import get_settings
 
 
 router = APIRouter(prefix="/ml/external-training", tags=["External ML training governance"])
@@ -41,6 +44,10 @@ ExternalMappingEditor = Annotated[
 ExternalMappingApprover = Annotated[
     AuthenticatedUser,
     Depends(require_permission(Permission.ML_EXTERNAL_MAPPING_APPROVE)),
+]
+ExternalPrepRunner = Annotated[
+    AuthenticatedUser,
+    Depends(require_permission(Permission.ML_EXTERNAL_PREP_RUN)),
 ]
 
 Checksum = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
@@ -387,3 +394,142 @@ def decide_feature_mapping(
         )
     return _with_etag(response, result)
 
+
+
+# ------------------------------------------------------- V14.6b data preparation
+
+PrepJobStatus = Literal["queued", "running", "succeeded", "failed", "cancelled"]
+PrepFailureCode = Literal[
+    "checksum_drift.mapping", "checksum_drift.profile", "checksum_drift.policy_snapshot",
+    "checksum_drift.asset", "checksum_drift.config", "policy.blocked", "mapping.not_approved",
+    "mapping.unsupported", "accounting.row_count_mismatch", "accounting.sum_mismatch",
+    "schema.header_mismatch", "schema.type_mismatch", "split.group_overlap", "split.min_rows",
+    "limits.rows_exceeded", "limits.timeout", "limits.memory", "lease_expired", "internal_error",
+]
+
+
+class PrepJobCreate(StrictModel):
+    mapping_id: UUID = Field(description="Approved feature mapping of the dataset version")
+
+
+class PrepSplitRows(StrictModel):
+    train: int = Field(ge=0)
+    validation: int = Field(ge=0)
+    test: int = Field(ge=0)
+
+
+class PrepSplitGroups(StrictModel):
+    total: int = Field(ge=0)
+    train: int = Field(ge=0)
+    validation: int = Field(ge=0)
+    test: int = Field(ge=0)
+
+
+class PrepResult(StrictModel):
+    """Aggregates and checksums only: no dataset values, identifiers or group values."""
+
+    rows_read: int = Field(ge=0)
+    rows: PrepSplitRows
+    excluded: dict[str, int]
+    groups: PrepSplitGroups
+    group_overlap: Literal[0]
+    design_width: int = Field(ge=0)
+    levels_per_categorical: dict[str, int]
+    split_checksum: Checksum
+    preprocessing_checksum: Checksum
+    config_checksum: Checksum
+    result_checksum: Checksum
+
+
+class PrepJobRead(StrictModel):
+    id: UUID
+    kind: Literal["prepare"] = Field(description="Data preparation only; no model is trained")
+    dataset_version_id: UUID
+    mapping_id: UUID
+    status: PrepJobStatus
+    attempt: int
+    max_attempts: int
+    mapping_checksum: str
+    profile_checksum: str
+    policy_snapshot_checksum: str
+    asset_sha256: str
+    config_checksum: str
+    result: PrepResult | None
+    result_checksum: str | None
+    failure_code: PrepFailureCode | None
+    requested_by: UUID
+    created_at: datetime
+    updated_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+
+
+class PrepJobPage(StrictModel):
+    items: list[PrepJobRead]
+    total: int
+    limit: int
+    offset: int
+
+
+_PREP_RESPONSES: dict[int | str, dict[str, Any]] = {
+    404: {"description": "Prepare job, mapping or dataset version not found in the organization"},
+}
+
+
+@router.post(
+    "/dataset-versions/{version_id}/preparations",
+    response_model=PrepJobRead,
+    status_code=201,
+    responses={**_PREP_RESPONSES,
+               403: {"description": "Not an administrator, or the preparation worker is disabled"},
+               409: {"description": "Not approved, unsupported, not eligible, stale policy snapshot "
+                                    "or an active prepare job exists"}},
+)
+def create_preparation(
+    version_id: UUID,
+    payload: PrepJobCreate,
+    request: Request,
+    response: Response,
+    user: ExternalPrepRunner,
+) -> PrepJobRead:
+    validate_csrf(request, user)
+    with get_engine().begin() as connection:
+        body = enqueue_prep_job(
+            connection, user, get_settings(), version_id=version_id, mapping_id=payload.mapping_id,
+            correlation_id=request.state.correlation_id,
+        )
+    response.headers["Location"] = f"/api/v1/ml/external-training/preparations/{body['id']}"
+    return PrepJobRead(**body)
+
+
+@router.get(
+    "/dataset-versions/{version_id}/preparations",
+    response_model=PrepJobPage,
+    responses=_PREP_RESPONSES,
+)
+def list_preparations(
+    version_id: UUID,
+    user: ExternalTrainingReader,
+    status: Annotated[PrepJobStatus | None, Query()] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> PrepJobPage:
+    with get_engine().connect() as connection:
+        return PrepJobPage(**list_prep_jobs(connection, user, version_id, status=status, limit=limit, offset=offset))
+
+
+@router.get("/preparations/{job_id}", response_model=PrepJobRead, responses=_PREP_RESPONSES)
+def get_preparation(job_id: UUID, user: ExternalTrainingReader) -> PrepJobRead:
+    with get_engine().connect() as connection:
+        return PrepJobRead(**read_prep_job(connection, user, job_id))
+
+
+@router.post(
+    "/preparations/{job_id}/cancel",
+    response_model=PrepJobRead,
+    responses={**_PREP_RESPONSES, 409: {"description": "Only a queued prepare job can be cancelled"}},
+)
+def cancel_preparation(job_id: UUID, request: Request, user: ExternalPrepRunner) -> PrepJobRead:
+    validate_csrf(request, user)
+    with get_engine().begin() as connection:
+        return PrepJobRead(**cancel_prep_job(connection, user, job_id, correlation_id=request.state.correlation_id))

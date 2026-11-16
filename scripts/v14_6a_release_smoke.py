@@ -1,6 +1,6 @@
 """V14.6a release smoke test (read-mostly).
 
-Checks a deployed 0.15.1-working release without changing governed data:
+Checks a deployed 0.16.0-working release without changing governed data:
 
 - API version, health and security-relevant capabilities;
 - frontend reachable, the SPA serves the dataset page and the bundle contains the
@@ -53,7 +53,7 @@ import urllib.request
 BASE = os.environ.get("AEGIS_SMOKE_BASE_URL", "http://192.168.1.192:8080").rstrip("/")
 FRONTEND_CHECK = os.environ.get("AEGIS_SMOKE_FRONTEND_CHECK", "1") != "0"
 API = BASE + "/api/v1"
-EXPECTED_VERSION = "0.15.1-working"
+EXPECTED_VERSION = "0.16.0-working"
 DATASETS = API + "/ml/external-datasets"
 TRAINING = API + "/ml/external-training"
 TIMEOUT = 60
@@ -211,10 +211,12 @@ def check_capabilities(user: Session) -> None:
     if caps.get("cloud_services") is not False:
         fail("cloud services must stay disabled")
     external = caps.get("approved_external") or {}
-    expected = {"eligibility": True, "mapping": True, "training": False, "inference": False, "publication": False}
+    # V14.6b: the prepare worker is off by default (AEGIS_ML_WORKER_ENABLED=false).
+    expected = {"eligibility": True, "mapping": True, "worker": False,
+                "training": False, "inference": False, "publication": False}
     if external != expected:
-        fail(f"approved_external capabilities differ: {sorted(k for k in expected if external.get(k) != expected[k])}")
-    ok("ML capabilities", "synthetic_only, external training/inference/publication disabled")
+        fail(f"approved_external capabilities differ: {sorted(k for k in expected.keys() | external.keys() if external.get(k) != expected.get(k))}")
+    ok("ML capabilities", "synthetic_only, prepare worker off, external training/inference/publication disabled")
 
 
 def check_v14_reads(user: Session) -> None:

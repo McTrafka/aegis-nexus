@@ -16,11 +16,11 @@ def test_frozen_v1_paths_remain_available_in_extended_runtime() -> None:
                 assert method in current["paths"][path]
 
 
-def test_v14_6a1_runtime_snapshot_matches_application() -> None:
-    snapshot = Path(aegis_nexus.__file__).with_name("openapi-v1.6.json")
+def test_v14_6b_runtime_snapshot_matches_application() -> None:
+    snapshot = Path(aegis_nexus.__file__).with_name("openapi-v1.7.json")
     expected = json.loads(snapshot.read_text(encoding="utf-8"))
     assert expected == app.openapi()
-    assert expected["info"]["version"] == "0.15.1-working"
+    assert expected["info"]["version"] == "0.16.0-working"
     assert "/api/v1/risks" in expected["paths"]
     assert "/api/v1/risk-dashboard" in expected["paths"]
 
@@ -134,6 +134,17 @@ V14_6A_OPERATIONS = {
         "decide_feature_mapping_api_v1_ml_external_training_mappings__mapping_id__decisions_post",
 }
 
+V14_6B_OPERATIONS = {
+    ("post", "/api/v1/ml/external-training/dataset-versions/{version_id}/preparations"):
+        "create_preparation_api_v1_ml_external_training_dataset_versions__version_id__preparations_post",
+    ("get", "/api/v1/ml/external-training/dataset-versions/{version_id}/preparations"):
+        "list_preparations_api_v1_ml_external_training_dataset_versions__version_id__preparations_get",
+    ("get", "/api/v1/ml/external-training/preparations/{job_id}"):
+        "get_preparation_api_v1_ml_external_training_preparations__job_id__get",
+    ("post", "/api/v1/ml/external-training/preparations/{job_id}/cancel"):
+        "cancel_preparation_api_v1_ml_external_training_preparations__job_id__cancel_post",
+}
+
 
 def test_v14_6a_external_training_contract_is_exact_and_additive() -> None:
     current = app.openapi()
@@ -145,7 +156,7 @@ def test_v14_6a_external_training_contract_is_exact_and_additive() -> None:
         for method, operation in operations.items()
         if method in {"get", "post", "put", "patch", "delete"}
     }
-    assert found == V14_6A_OPERATIONS
+    assert found == V14_6A_OPERATIONS | V14_6B_OPERATIONS
     # No training-job, model, inference or publication route on external data.
     for path in paths:
         if path.startswith("/api/v1/ml/external"):
@@ -185,4 +196,35 @@ def test_v14_6a1_reprofiling_contract_is_additive_and_strict() -> None:
     assert "based_on_version_id" in job["properties"] and job["properties"]["training_eligible"]["const"] is False
     # No training, inference or publication operation for external datasets was added.
     external = [path for path in current["paths"] if path.startswith("/api/v1/ml/external-training/")]
-    assert len(external) == 5
+    assert len(external) == 8
+
+
+def test_v14_6b_contract_is_additive_over_v1_6() -> None:
+    """0.16.0 only adds: every v1.6 operation and schema is present and unchanged."""
+    previous = json.loads(Path(aegis_nexus.__file__).with_name("openapi-v1.6.json").read_text(encoding="utf-8"))
+    current = app.openapi()
+    for path, operations in previous["paths"].items():
+        for method, operation in operations.items():
+            assert current["paths"][path][method] == operation, (method, path)
+    for name, schema in previous["components"]["schemas"].items():
+        assert current["components"]["schemas"][name] == schema, name
+    assert set(current["paths"]) - set(previous["paths"]) == {path for _, path in V14_6B_OPERATIONS}
+    assert set(current["components"]["schemas"]) - set(previous["components"]["schemas"]) == {
+        "PrepJobCreate", "PrepJobPage", "PrepJobRead", "PrepResult", "PrepSplitGroups", "PrepSplitRows",
+    }
+
+
+def test_v14_6b_preparation_contract_is_prepare_only() -> None:
+    current = app.openapi()
+    schemas = current["components"]["schemas"]
+    create = schemas["PrepJobCreate"]
+    assert create["additionalProperties"] is False
+    assert set(create["properties"]) == {"mapping_id"}
+    job = schemas["PrepJobRead"]["properties"]
+    assert job["kind"]["const"] == "prepare"
+    for word in ("model", "artifact", "prediction", "metrics", "rows_sample", "group_values"):
+        assert word not in job
+    result = schemas["PrepResult"]["properties"]
+    assert result["group_overlap"]["const"] == 0
+    post = current["paths"]["/api/v1/ml/external-training/dataset-versions/{version_id}/preparations"]["post"]
+    assert {"201", "403", "409"} <= set(post["responses"])

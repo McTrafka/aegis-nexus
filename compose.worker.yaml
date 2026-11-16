@@ -1,0 +1,74 @@
+# V14.6b — external dataset preparation worker (prepare only; no model training).
+#
+# Not part of the default stack: the service sits behind the "worker" profile and the
+# feature flag stays off (AEGIS_ML_WORKER_ENABLED=false), so even an explicit
+#   docker compose -f compose.yaml -f compose.backend.yaml -f compose.worker.yaml --profile worker up
+# starts a process that exits 0 without touching the database.
+# Activation (role LOGIN + password, split key, flag) is a separate, Project-Lead-approved step.
+#
+# Isolation: internal network only (no egress, no published ports), quarantine mounted read-only,
+# read-only root FS, tmpfs /tmp 64 MiB, no capabilities, no privilege escalation, uid/gid 10001,
+# 1 CPU, 512 MiB RAM without swap, at most 64 processes/threads.
+# The quarantine mount carries no SELinux relabel option on purpose: the api mounts it with :Z, and
+# granting the worker a shared label is a SELinux change that needs Project Lead approval.
+services:
+  ml-worker:
+    profiles: ["worker"]
+    image: aegis-nexus-api:0.16.0-working
+    container_name: aegis-ml-worker
+    init: true
+    restart: on-failure:5
+    command: ["python", "-m", "aegis_nexus.ml_worker"]
+    user: "10001:10001"
+    environment:
+      AEGIS_APP_VERSION: 0.16.0-working
+      AEGIS_ENVIRONMENT: demo
+      AEGIS_ML_WORKER_ENABLED: "false"
+      AEGIS_DB_HOST: postgres
+      AEGIS_DB_PORT: "5432"
+      AEGIS_DB_NAME: ${POSTGRES_DB}
+      AEGIS_DB_USER: aegis_worker
+      AEGIS_DB_PASSWORD_FILE: /run/secrets/worker_db_password
+      AEGIS_DB_POOL_SIZE: "2"
+      AEGIS_DB_POOL_MAX_OVERFLOW: "0"
+      AEGIS_DB_CONNECT_TIMEOUT_SECONDS: "5"
+      AEGIS_ML_DATASET_QUARANTINE_ROOT: /var/lib/aegis-nexus/ml-quarantine
+      AEGIS_ML_SPLIT_KEY_FILE: /run/secrets/ml_split_key
+      AEGIS_ML_WORKER_MAX_ROWS: "50000"
+      AEGIS_ML_WORKER_TIMEOUT_SECONDS: "600"
+      OMP_NUM_THREADS: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+    secrets:
+      - worker_db_password
+      - ml_split_key
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - aegis-internal
+    volumes:
+      - /var/lib/aegis-nexus/ml-quarantine:/var/lib/aegis-nexus/ml-quarantine:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cpus: 1.0
+    mem_limit: 512m
+    memswap_limit: 512m
+    pids_limit: 64
+    stop_grace_period: 30s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+secrets:
+  worker_db_password:
+    file: ./secrets/worker_db_password
+  ml_split_key:
+    # HMAC key for the group split (>= 32 bytes); distinct from ml_fingerprint_key.
+    file: ./secrets/ml_split_key
+
+networks:
+  aegis-internal:
+    name: aegis-internal
+    internal: true

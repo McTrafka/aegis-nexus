@@ -1,0 +1,123 @@
+"""V14.6b — static and process-level checks of the prepare worker configuration (no database)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from aegis_nexus import ml_worker
+from aegis_nexus.settings import Settings, get_settings
+
+ROOT = Path(__file__).resolve().parents[2]
+yaml = pytest.importorskip("yaml")
+
+
+def worker_compose() -> dict:
+    return yaml.safe_load((ROOT / "compose.worker.yaml").read_text(encoding="utf-8"))
+
+
+@pytest.fixture
+def fresh_settings(monkeypatch):
+    for name in ("AEGIS_ML_WORKER_ENABLED", "AEGIS_ML_SPLIT_KEY_FILE", "AEGIS_ML_WORKER_MAX_ROWS"):
+        monkeypatch.delenv(name, raising=False)
+    get_settings.cache_clear()
+    yield monkeypatch
+    get_settings.cache_clear()
+
+
+def test_worker_defaults_are_off_and_bounded(fresh_settings) -> None:
+    settings = Settings()
+    assert settings.ml_worker_enabled is False
+    assert settings.ml_worker_max_rows == 50_000
+    assert settings.ml_worker_timeout_seconds == 600
+    assert settings.ml_worker_lease_seconds == 120
+    assert settings.ml_worker_heartbeat_seconds == 30
+    assert settings.ml_split_key_file is None
+
+
+@pytest.mark.parametrize("name,value", [
+    ("ml_worker_max_rows", 50_001), ("ml_worker_max_rows", 0),
+    ("ml_worker_timeout_seconds", 601), ("ml_worker_timeout_seconds", 5),
+])
+def test_worker_limits_cannot_be_raised_past_the_benchmark(name, value) -> None:
+    with pytest.raises(ValidationError):
+        Settings(**{name: value})
+
+
+def test_split_key_must_exist_and_be_long_enough(tmp_path) -> None:
+    with pytest.raises(RuntimeError):
+        Settings().ml_split_key()
+    with pytest.raises(RuntimeError):
+        Settings(ml_split_key_file=tmp_path / "missing").ml_split_key()
+    short = tmp_path / "short"
+    short.write_bytes(b"x" * 31)
+    with pytest.raises(RuntimeError):
+        Settings(ml_split_key_file=short).ml_split_key()
+    good = tmp_path / "good"
+    good.write_bytes(b"k" * 32 + b"\n")
+    assert Settings(ml_split_key_file=good).ml_split_key() == b"k" * 32
+
+
+def test_disabled_worker_exits_zero_without_touching_the_database(fresh_settings) -> None:
+    def forbidden(*_args, **_kwargs):
+        raise AssertionError("database or network touched while disabled")
+
+    fresh_settings.setattr(ml_worker, "network_isolated", forbidden)
+    fresh_settings.setattr("aegis_nexus.database.get_engine", forbidden)
+    assert ml_worker.main(["--once"]) == ml_worker.EXIT_DISABLED == 0
+
+
+def test_worker_refuses_to_start_with_network_egress(fresh_settings) -> None:
+    fresh_settings.setenv("AEGIS_ML_WORKER_ENABLED", "true")
+    fresh_settings.setattr(ml_worker, "network_isolated", lambda: False)
+    fresh_settings.setattr("aegis_nexus.database.get_engine",
+                           lambda: (_ for _ in ()).throw(AssertionError("engine created")))
+    assert ml_worker.main(["--once"]) == ml_worker.EXIT_NETWORK == 3
+
+
+def test_worker_refuses_to_start_without_split_key(fresh_settings) -> None:
+    fresh_settings.setenv("AEGIS_ML_WORKER_ENABLED", "true")
+    fresh_settings.setattr(ml_worker, "network_isolated", lambda: True)
+    assert ml_worker.main(["--once"]) == ml_worker.EXIT_CONFIG == 4
+
+
+def test_network_probe_reports_isolation_when_connections_fail(monkeypatch) -> None:
+    def refuse(*_args, **_kwargs):
+        raise OSError("unreachable")
+
+    monkeypatch.setattr(ml_worker.socket, "create_connection", refuse)
+    assert ml_worker.network_isolated(timeout=0.01) is True
+
+
+def test_worker_compose_is_isolated_and_limited() -> None:
+    document = worker_compose()
+    service = document["services"]["ml-worker"]
+    assert service["profiles"] == ["worker"]
+    assert service["command"] == ["python", "-m", "aegis_nexus.ml_worker"]
+    assert service["environment"]["AEGIS_ML_WORKER_ENABLED"] == "false"
+    assert service["environment"]["AEGIS_DB_USER"] == "aegis_worker"
+    assert "ports" not in service and "expose" not in service
+    assert service["networks"] == ["aegis-internal"]
+    assert document["networks"]["aegis-internal"]["internal"] is True
+    assert service["read_only"] is True
+    assert service["tmpfs"] == ["/tmp:size=64m,mode=1777"]
+    assert service["cap_drop"] == ["ALL"]
+    assert service["security_opt"] == ["no-new-privileges:true"]
+    assert service["user"] == "10001:10001"
+    assert service["cpus"] == 1.0
+    assert service["mem_limit"] == service["memswap_limit"] == "512m"
+    assert service["pids_limit"] == 64
+    volumes = service["volumes"]
+    assert len(volumes) == 1 and volumes[0].endswith(":ro")
+    assert "ml-quarantine" in volumes[0]
+    assert set(service["secrets"]) == {"worker_db_password", "ml_split_key"}
+
+
+def test_worker_is_not_part_of_the_default_stack() -> None:
+    for name in ("compose.yaml", "compose.backend.yaml"):
+        text = (ROOT / name).read_text(encoding="utf-8")
+        assert "ml_worker" not in text and "ml-worker" not in text
+    for installer in ROOT.glob("scripts/install*.sh"):
+        assert "compose.worker.yaml" not in installer.read_text(encoding="utf-8")

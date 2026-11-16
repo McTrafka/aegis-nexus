@@ -1,8 +1,8 @@
 // Contract-тесты: каждый запрос клиента проверяется на точный метод, URL, payload и
-// заголовки, а также автоматически валидируется против contract/openapi-0.15.1-working.json.
+// заголовки, а также автоматически валидируется против contract/openapi-0.16.0-working.json.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import specJson from '../../contract/openapi-0.15.1-working.json';
+import specJson from '../../contract/openapi-0.16.0-working.json';
 import generatedTypes from './schema.d.ts?raw';
 import { contractVersionModule, openapiToTs } from '../../scripts/openapi-to-ts.mjs';
 import versionModule from './contractVersion.ts?raw';
@@ -65,7 +65,7 @@ describe('сгенерированные типы актуальны', () => {
     expect(versionModule).toBe(contractVersionModule(spec));
   });
   it('версия контракта', () => {
-    expect(spec.info.version).toBe('0.15.1-working');
+    expect(spec.info.version).toBe('0.16.0-working');
   });
 });
 
@@ -435,6 +435,27 @@ describe('external training eligibility and feature mapping (V14.6a)', () => {
     const r = await call(() => api.externalTraining.decide(FM, body));
     expect([r.method, r.url]).toEqual(['POST', `/api/v1/ml/external-training/mappings/${FM}/decisions`]);
     expect(r.body).toEqual({ decision: 'approve', rationale: 'Проверено двумя рецензентами', mapping_checksum: CK, policy_snapshot_checksum: CK });
+  });
+  it('preparations: список, статус, постановка только с mapping_id, отмена без тела', async () => {
+    const l = await call(() => api.externalTraining.preparations(XV, { limit: 20, offset: 0 }));
+    expect([l.method, l.url]).toEqual(['GET', `/api/v1/ml/external-training/dataset-versions/${XV}/preparations?limit=20&offset=0`]);
+    recorded = [];
+    const g = await call(() => api.externalTraining.preparation(FM));
+    expect([g.method, g.url]).toEqual(['GET', `/api/v1/ml/external-training/preparations/${FM}`]);
+    recorded = [];
+    const p = await call(() => api.externalTraining.prepare(XV, { mapping_id: FM, train: true } as never));
+    expect([p.method, p.url, p.body]).toEqual(['POST', `/api/v1/ml/external-training/dataset-versions/${XV}/preparations`, { mapping_id: FM }]);
+    recorded = [];
+    const c = await call(() => api.externalTraining.cancelPreparation(FM));
+    expect([c.method, c.url, c.body]).toEqual(['POST', `/api/v1/ml/external-training/preparations/${FM}/cancel`, undefined]);
+  });
+  it('preparation: лишние поля отклоняются, kind только prepare, overlap только 0', () => {
+    const url = `/api/v1/ml/external-training/dataset-versions/${XV}/preparations`;
+    expect(validateRequest(spec, { method: 'POST', url, headers: new Headers(), body: { mapping_id: FM } }).errors).toEqual([]);
+    expect(validateRequest(spec, { method: 'POST', url, headers: new Headers(), body: { mapping_id: FM, epochs: 3 } }).errors.length > 0).toBe(true);
+    const schemas = (spec as unknown as { components: { schemas: Record<string, { properties: Record<string, { const?: unknown }> }> } }).components.schemas;
+    expect(schemas.PrepJobRead.properties.kind.const).toBe('prepare');
+    expect(schemas.PrepResult.properties.group_overlap.const).toBe(0);
   });
   it('binary target с меткой и неизвестная роль отклоняются контрактом', () => {
     const url = `/api/v1/ml/external-training/dataset-versions/${XV}/mappings`;

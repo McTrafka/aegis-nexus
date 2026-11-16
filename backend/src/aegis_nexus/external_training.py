@@ -20,6 +20,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from decimal import Decimal
 import json
+from collections.abc import Mapping
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -214,19 +215,7 @@ def eligibility(connection: Connection, user: AuthenticatedUser, version_id: UUI
 # ------------------------------------------------------- provenance and policy
 
 
-def provenance_checksum(connection: Connection, version_id: UUID) -> str | None:
-    row = connection.execute(
-        text(
-            """
-            SELECT source_owner, source_uri, lawful_basis, permitted_purpose, license_or_terms,
-                   contains_personal_data, retention_until, recorded_by, recorded_at
-              FROM ml_dataset_provenance WHERE dataset_version_id = :id
-            """
-        ),
-        {"id": version_id},
-    ).mappings().one_or_none()
-    if row is None:
-        return None
+def _provenance_digest(version_id: UUID, row: Mapping[str, Any]) -> str:
     return canonical.digest(
         canonical.PROVENANCE_DOMAIN,
         {
@@ -244,8 +233,47 @@ def provenance_checksum(connection: Connection, version_id: UUID) -> str | None:
     )
 
 
+def provenance_checksum(connection: Connection, version_id: UUID) -> str | None:
+    row = connection.execute(
+        text(
+            """
+            SELECT source_owner, source_uri, lawful_basis, permitted_purpose, license_or_terms,
+                   contains_personal_data, retention_until, recorded_by, recorded_at
+              FROM ml_dataset_provenance WHERE dataset_version_id = :id
+            """
+        ),
+        {"id": version_id},
+    ).mappings().one_or_none()
+    return None if row is None else _provenance_digest(version_id, row)
+
+
+def _snapshot(
+    version_id: UUID, *, version_status: str, asset_sha256: str, profile_checksum: str,
+    detector_ruleset: Any, submission_id: Any, approvals: list[Mapping[str, Any]],
+    overrides: list[Mapping[str, Any]], blockers: list[str], provenance: str | None,
+) -> tuple[dict[str, Any], str]:
+    snapshot = {
+        "approval_ids": frozenset(str(row["id"]) for row in approvals),
+        "approvers": frozenset(str(row["decided_by"]) for row in approvals),
+        "asset_sha256": asset_sha256.strip(),
+        "blockers": frozenset(blockers),
+        "dataset_version_id": version_id,
+        "detector_ruleset": detector_ruleset,
+        "false_positive_overrides": [
+            {"code": row["code"], "column": row["column"], "finding_id": str(row["finding_id"])} for row in overrides
+        ],
+        "profile_checksum": profile_checksum.strip(),
+        "provenance_checksum": provenance,
+        "review_submission_id": None if submission_id is None else str(submission_id),
+        "rule_version": RULE_VERSION,
+        "version_status": version_status,
+    }
+    checksum = canonical.digest(canonical.POLICY_SNAPSHOT_DOMAIN, snapshot)
+    return json.loads(canonical.canonical_bytes(snapshot)), checksum
+
+
 def policy_snapshot(connection: Connection, version_id: UUID, organization_id: UUID) -> tuple[dict[str, Any], str]:
-    """Snapshot of the dataset governance state a mapping decision relies on."""
+    """Snapshot of the dataset governance state a mapping decision relies on (read by aegis_app)."""
     version = connection.execute(
         text(
             """
@@ -272,7 +300,7 @@ def policy_snapshot(connection: Connection, version_id: UUID, organization_id: U
     overrides = connection.execute(
         text(
             """
-            SELECT f.id, f.location_document->>'code' AS code, f.column_name
+            SELECT f.id AS finding_id, f.location_document->>'code' AS code, f.column_name AS column
               FROM ml_data_finding f
              WHERE f.dataset_version_id = :id
                AND f.finding_type IN ('secret', 'personal_data', 'target_leakage', 'schema')
@@ -282,24 +310,35 @@ def policy_snapshot(connection: Connection, version_id: UUID, organization_id: U
         ),
         {"id": version_id},
     ).mappings().all()
-    snapshot = {
-        "approval_ids": frozenset(row["id"] for row in approvals),
-        "approvers": frozenset(row["decided_by"] for row in approvals),
-        "asset_sha256": version["sha256"].strip(),
-        "blockers": frozenset(training_blockers(connection, version_id, organization_id)),
-        "dataset_version_id": version_id,
-        "detector_ruleset": json_document(version["summary"]).get("detector_ruleset"),
-        "false_positive_overrides": [
-            {"code": row["code"], "column": row["column_name"], "finding_id": row["id"]} for row in overrides
-        ],
-        "profile_checksum": version["profile_checksum"].strip(),
-        "provenance_checksum": provenance_checksum(connection, version_id),
-        "review_submission_id": version["submission_id"],
-        "rule_version": RULE_VERSION,
-        "version_status": version["status"],
-    }
-    checksum = canonical.digest(canonical.POLICY_SNAPSHOT_DOMAIN, snapshot)
-    return json.loads(canonical.canonical_bytes(snapshot)), checksum
+    return _snapshot(
+        version_id, version_status=version["status"], asset_sha256=version["sha256"],
+        profile_checksum=version["profile_checksum"],
+        detector_ruleset=json_document(version["summary"]).get("detector_ruleset"),
+        submission_id=version["submission_id"], approvals=list(approvals), overrides=list(overrides),
+        blockers=training_blockers(connection, version_id, organization_id),
+        provenance=provenance_checksum(connection, version_id),
+    )
+
+
+def policy_snapshot_from_input(version_id: UUID, policy: Mapping[str, Any]) -> tuple[dict[str, Any], str]:
+    """The same snapshot recomputed from the ``policy`` part of ml_prep_job_input (aegis_worker).
+
+    JSON carries UUIDs and dates as strings (canonically identical); the provenance
+    timestamp is parsed back so canonical encoding normalizes it to UTC as above.
+    """
+    provenance = policy.get("provenance")
+    provenance_digest = None
+    if provenance is not None:
+        provenance_digest = _provenance_digest(
+            version_id, {**provenance, "recorded_at": datetime.fromisoformat(provenance["recorded_at"])},
+        )
+    return _snapshot(
+        version_id, version_status=policy["version_status"], asset_sha256=policy["asset_sha256"],
+        profile_checksum=policy["profile_checksum"], detector_ruleset=policy.get("detector_ruleset"),
+        submission_id=policy.get("review_submission_id"), approvals=list(policy.get("approvals") or []),
+        overrides=list(policy.get("false_positive_overrides") or []), blockers=list(policy.get("blockers") or []),
+        provenance=provenance_digest,
+    )
 
 
 # ------------------------------------------------------------- profile context
