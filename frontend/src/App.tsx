@@ -37,7 +37,8 @@ function RequireAuth() {
     );
   }
   if (state === 'anonymous') {
-    const next = encodeURIComponent(loc.pathname + loc.search);
+    // полный адрес, включая hash: после входа пользователь возвращается ровно туда, куда шёл
+    const next = encodeURIComponent(loc.pathname + loc.search + loc.hash);
     return <Navigate to={`/login?next=${next}`} replace />;
   }
   return <Outlet />;

@@ -250,3 +250,58 @@ test('10. production bundle не содержит mock-данных', () => {
   const out = execFileSync(process.execPath, [fileURLToPath(new URL('../scripts/check-dist-no-mocks.mjs', import.meta.url))], { encoding: 'utf8' });
   expect(out).toMatch(/dist чист/);
 });
+
+const fullPath = (pg: Page) => {
+  const u = new URL(pg.url());
+  return u.pathname + u.search + u.hash;
+};
+
+test('11. hash сохраняется через вход: старый URL → canonical → /login?next → исходный адрес', async ({ page: pg }) => {
+  await mockApi(pg); // анонимный пользователь
+  const canonical = `/console/simulation/compare?baseline=${B}&treated=${T}#delta`;
+  await pg.goto(`/simulation/compare?baseline=${B}&treated=${T}#delta`);
+  await expect(pg).toHaveURL(/\/login\?next=/);
+  // next — канонический адрес консоли вместе с query и hash
+  expect(new URL(pg.url()).searchParams.get('next')).toBe(canonical);
+  await pg.getByLabel('Логин').fill('a.kim');
+  await pg.getByLabel('Пароль').fill('secret');
+  await pg.getByRole('button', { name: 'Войти' }).click();
+  await expect.poll(() => fullPath(pg)).toBe(canonical);
+  await expect(shell(pg, 'console')).toBeVisible();
+});
+
+test('12. пользователь без разрешений не заперт: перехода в консоль нет, из консоли есть выход', async ({ page: pg }) => {
+  await mockApi(pg, { loggedIn: true, as: 'roleless-user' });
+
+  // рабочая панель: только текущий пункт «Рабочая панель», ссылки в консоль нет
+  await pg.goto('/workspace');
+  await expect(shell(pg, 'workspace')).toBeVisible();
+  await expect(switcher(pg).getByRole('link', { name: 'Техническая консоль' })).toHaveCount(0);
+  await expect(switcher(pg).getByText('Техническая консоль')).toHaveCount(0);
+  await expect(switcher(pg).getByRole('link', { name: 'Рабочая панель' })).toHaveAttribute('aria-current', 'true');
+
+  // прямой /console: каталог пуст, но есть два видимых выхода в рабочую панель
+  await pg.goto('/console');
+  await expect(shell(pg, 'console')).toBeVisible();
+  await expect(pg.getByText('Вашей роли не доступен ни один модуль консоли.')).toBeVisible();
+  await expect(pg.getByRole('link', { name: 'Вернуться в рабочую панель' })).toHaveAttribute('href', '/workspace');
+  await expect(switcher(pg).getByRole('link', { name: 'Техническая консоль' })).toHaveCount(0);
+  const back = switcher(pg).getByRole('link', { name: 'Рабочая панель' });
+  await expect(back).toBeVisible();
+  await expect(back).toHaveAttribute('href', '/workspace');
+  await back.click();
+  await expect(pg).toHaveURL(/\/workspace$/);
+
+  // действие пустого состояния ведёт туда же
+  await pg.goto('/console');
+  await pg.getByRole('link', { name: 'Вернуться в рабочую панель' }).click();
+  await expect(pg).toHaveURL(/\/workspace$/);
+
+  // старый адрес → консоль → выход в рабочую панель остаётся
+  await pg.goto('/risks?view=all#top');
+  await expect.poll(() => fullPath(pg)).toBe('/console/risks?view=all#top');
+  const back2 = switcher(pg).getByRole('link', { name: 'Рабочая панель' });
+  await expect(back2).toBeVisible();
+  await back2.click();
+  await expect(pg).toHaveURL(/\/workspace$/);
+});

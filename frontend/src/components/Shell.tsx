@@ -75,24 +75,38 @@ function UserMenu() {
 
 /**
  * Явный переключатель контуров. Переход — клиентский (без перезагрузки), поэтому сессия и кэш
- * запросов сохраняются. Если роли недоступен ни один раздел консоли, переключатель не показывается.
+ * запросов сохраняются. Если роли недоступен ни один раздел консоли, ссылки «Техническая консоль»
+ * нет; при этом «Рабочая панель» остаётся всегда — в том числе когда пользователь попал в консоль
+ * по закладке, старому или прямому адресу, — чтобы у него был видимый выход.
  */
 export function ContourSwitch({ current }: { current: Contour }) {
   const { can } = useAuth();
-  if (!consoleAvailable(can)) return null;
+  const consoleOk = consoleAvailable(can);
+  const contours = (['workspace', 'console'] as const).filter((c) => c === 'workspace' || consoleOk || c === current);
   return (
     <nav className="contour-switch" aria-label="Переключение контура">
-      {(['workspace', 'console'] as const).map((c) => (
-        <Link
-          key={c}
-          to={CONTOUR[c].home}
-          className={`contour-switch__link ${c === current ? 'contour-switch__link--current' : ''}`}
-          aria-current={c === current ? 'true' : undefined}
-        >
-          <Icon name={c === 'workspace' ? 'home' : 'cpu'} size={18} />
-          <span>{CONTOUR[c].label}</span>
-        </Link>
-      ))}
+      {contours.map((c) => {
+        const cls = `contour-switch__link ${c === current ? 'contour-switch__link--current' : ''}`;
+        const body = (
+          <>
+            <Icon name={c === 'workspace' ? 'home' : 'cpu'} size={18} />
+            <span>{CONTOUR[c].label}</span>
+          </>
+        );
+        // консоль без доступных разделов — только отметка текущего контура, не ссылка
+        if (c === 'console' && !consoleOk) {
+          return (
+            <span key={c} className={cls} aria-current="true">
+              {body}
+            </span>
+          );
+        }
+        return (
+          <Link key={c} to={CONTOUR[c].home} className={cls} aria-current={c === current ? 'true' : undefined}>
+            {body}
+          </Link>
+        );
+      })}
     </nav>
   );
 }

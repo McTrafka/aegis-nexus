@@ -6,6 +6,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { Icon } from '../components/Icon';
 import { EmptyState, PageHeader } from '../components/ui';
 import { visibleModules } from '../navigation';
+import { ROUTES } from '../routes';
 
 export function ConsoleHomePage() {
   const { can } = useAuth();
@@ -38,7 +39,12 @@ export function ConsoleHomePage() {
           ))}
         </ul>
       ) : (
-        <EmptyState>Вашей роли не доступен ни один модуль консоли.</EmptyState>
+        <EmptyState>
+          Вашей роли не доступен ни один модуль консоли.{' '}
+          <Link to={ROUTES.workspace} className="btn btn--sm btn--ghost">
+            Вернуться в рабочую панель
+          </Link>
+        </EmptyState>
       )}
     </>
   );
