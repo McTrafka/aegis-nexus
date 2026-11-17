@@ -17,14 +17,14 @@
 services:
   ml-worker:
     profiles: ["worker"]
-    image: aegis-nexus-api:0.16.1-working
+    image: aegis-nexus-api:0.16.2-working
     container_name: aegis-ml-worker
     init: true
     restart: on-failure:5
     command: ["python", "-m", "aegis_nexus.ml_worker"]
     user: "10001:10001"
     environment:
-      AEGIS_APP_VERSION: 0.16.1-working
+      AEGIS_APP_VERSION: 0.16.2-working
       AEGIS_ENVIRONMENT: demo
       AEGIS_ML_WORKER_ENABLED: ${AEGIS_ML_WORKER_ENABLED:-false}
       AEGIS_DB_HOST: postgres

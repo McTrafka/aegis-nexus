@@ -54,12 +54,14 @@ def test_installer_parses_and_targets_0_16_1_from_0_16_0() -> None:
     assert 'git merge-base --is-ancestor "$RELEASE" origin/main' in text
 
 
-def test_compose_versions_match_the_hotfix_installer() -> None:
+def test_hotfix_installer_stays_pinned_to_the_0_16_1_release() -> None:
+    """install_v14_6b1.sh records the 0.16.1 hotfix (installed 17.11.2026, tag
+    v0.16.1-security-definer-hardening). compose.*.yaml have moved on to 0.16.2 (installed by
+    install_v14_6b2.sh); this installer refuses to deploy anything but 0.16.1 (runtime check)."""
+    text = installer()
+    assert 'assert version == "0.16.1-working", version' in text
     backend = (ROOT / "compose.backend.yaml").read_text(encoding="utf-8")
-    worker = (ROOT / "compose.worker.yaml").read_text(encoding="utf-8")
-    assert "image: aegis-nexus-api:0.16.1-working" in backend and "AEGIS_APP_VERSION: 0.16.1-working" in backend
     assert "image: aegis-nexus-frontend:0.5.0-working" in backend
-    assert "image: aegis-nexus-api:0.16.1-working" in worker
 
 
 def test_only_the_api_is_built_and_recreated_and_the_worker_stays_off() -> None:

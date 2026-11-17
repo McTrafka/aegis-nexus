@@ -230,12 +230,13 @@ def test_v14_6b_preparation_contract_is_prepare_only() -> None:
     assert {"201", "403", "409"} <= set(post["responses"])
 
 
-def test_0_16_1_hotfix_keeps_the_0_16_0_contract_byte_identical() -> None:
-    """0.16.1-working is a database security hotfix: /version reports 0.16.1, the published
-    OpenAPI (operations, schemas and info.version) is the unchanged 0.16.0-working contract."""
+def test_0_16_x_hardening_keeps_the_0_16_0_contract_byte_identical() -> None:
+    """0.16.1-working (0013) and 0.16.2-working (0014) are database security hardening releases:
+    /version reports 0.16.2, the published OpenAPI (operations, schemas and info.version) is the
+    unchanged 0.16.0-working contract."""
     from aegis_nexus.settings import Settings, get_settings
 
-    assert get_settings().app_version == "0.16.1-working"
+    assert get_settings().app_version == "0.16.2-working"
     assert Settings.api_contract_version == "0.16.0-working"
     current = app.openapi()
     assert current["info"]["version"] == "0.16.0-working"
