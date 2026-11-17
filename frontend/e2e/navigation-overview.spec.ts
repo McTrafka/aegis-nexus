@@ -172,7 +172,8 @@ for (const vp of [
     await mockApi(pg, { loggedIn: true });
     await pg.goto('/');
     await expect(pg.locator('.workflow__step')).toHaveCount(5);
-    const overflow = await pg.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    // e2e компилируется без DOM-типов — выражение передаётся строкой
+    const overflow = Number(await pg.evaluate('document.documentElement.scrollWidth - document.documentElement.clientWidth'));
     expect(overflow).toBeLessThanOrEqual(0);
     // все разделы досягаемы: в узкой ширине навигация прокручивается внутри себя
     await expect(sidebar(pg).getByRole('link')).toHaveCount(5);
