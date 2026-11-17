@@ -7,7 +7,7 @@ test('чек-лист приёмки: от входа до выхода', async 
   const { violations, seen } = await mockApi(pg);
 
   // вход
-  await pg.goto('/simulation/runs');
+  await pg.goto('/console/simulation/runs');
   await expect(pg).toHaveURL(/\/login\?next=/);
   await pg.getByLabel('Логин').fill('a.kim');
   await pg.getByLabel('Пароль').fill('wrong');
@@ -18,33 +18,34 @@ test('чек-лист приёмки: от входа до выхода', async 
   await expect(pg.getByRole('heading', { name: 'Запуски симуляции' })).toBeVisible();
 
   // Обзор + health
-  await pg.getByRole('link', { name: 'Обзор' }).first().click();
+  await pg.getByRole('navigation', { name: 'Переключение контура' }).getByRole('link', { name: 'Рабочая панель' }).click();
   await expect(pg.getByRole('heading', { name: 'Обзор', exact: true })).toBeVisible();
   await expect(pg.getByText('Сервер: доступен')).toBeVisible();
   await expect(pg.getByText(/Модель ждёт решения о публикации/)).toBeVisible();
 
   // Инфраструктура: карта, паспорт, зависимости
-  await pg.getByRole('link', { name: 'Активы и модели' }).click();
+  await pg.getByRole('navigation', { name: 'Переключение контура' }).getByRole('link', { name: 'Техническая консоль' }).click();
+  await pg.getByRole('navigation', { name: 'Разделы консоли' }).getByRole('link', { name: /^Инфраструктура и модели/ }).click();
   await expect(pg.getByRole('heading', { name: 'Инфраструктура компании' })).toBeVisible();
   await pg.getByRole('button', { name: /^ERP, application/ }).click();
   await expect(pg.getByRole('heading', { name: 'Зависимости: ERP' })).toBeVisible();
   await expect(pg.getByText('Зависит от').first()).toBeVisible();
 
   // Модель и её состав
-  await pg.goto(`/infrastructure/models/${M}`);
+  await pg.goto(`/console/infrastructure/models/${M}`);
   await expect(pg.getByRole('heading', { name: 'Core Banking' })).toBeVisible();
   await expect(pg.getByRole('cell', { name: 'fw', exact: true })).toBeVisible();
 
   // справочники
-  await pg.goto('/simulation/scenarios');
+  await pg.goto('/console/simulation/scenarios');
   await expect(pg.getByRole('cell', { name: 'Ransomware' })).toBeVisible();
-  await pg.goto('/simulation/parameters');
+  await pg.goto('/console/simulation/parameters');
   await expect(pg.getByRole('cell', { name: 'MC 200' })).toBeVisible();
-  await pg.goto('/simulation/controls');
+  await pg.goto('/console/simulation/controls');
   await expect(pg.getByRole('cell', { name: 'EDR + резервирование' })).toBeVisible();
 
   // запуск стимуляции (treated)
-  await pg.goto(`/simulation?scenario=${SV}`);
+  await pg.goto(`/console/simulation?scenario=${SV}`);
   await pg.getByLabel('Parameter set').selectOption(PV);
   await pg.getByLabel('Защитные контроли').selectOption(CS);
   await pg.getByLabel(/Итерации/).fill('200');
@@ -53,14 +54,14 @@ test('чек-лист приёмки: от входа до выхода', async 
   await expect(pg.getByText('phase: simulating')).toBeVisible();
 
   // результат + экспорт через backend
-  await pg.goto(`/simulation/runs/${B}`);
+  await pg.goto(`/console/simulation/runs/${B}`);
   await expect(pg.getByText('Impact score').first()).toBeVisible();
   const dl = pg.waitForEvent('download');
   await pg.getByRole('button', { name: 'Экспорт CSV' }).click();
   expect((await dl).suggestedFilename()).toBe(`run-${B}.csv`);
 
   // повторный запуск / baseline-treated
-  await pg.goto(`/simulation/compare?baseline=${B}&treated=${T}`);
+  await pg.goto(`/console/simulation/compare?baseline=${B}&treated=${T}`);
   await expect(pg.getByText('Относительное снижение')).toBeVisible();
   await expect(pg.getByText('25,0 %').first()).toBeVisible();
   const dl2 = pg.waitForEvent('download');
@@ -68,7 +69,7 @@ test('чек-лист приёмки: от входа до выхода', async 
   expect((await dl2).suggestedFilename()).toBe('comparison.json');
 
   // Риски и реагирование → Synthetic ML: dataset → training → publish → inference
-  await pg.getByRole('link', { name: 'Риски и реагирование' }).click();
+  await pg.getByRole('navigation', { name: 'Разделы консоли' }).getByRole('link', { name: /^Риски и реагирование/ }).click();
   await expect(pg.getByText('NOT FOR PRODUCTION DECISIONS').first()).toBeVisible();
   await pg.getByRole('button', { name: 'Создать датасет' }).click();
   await pg.getByLabel(/Максимум запусков/).fill('100');
@@ -86,7 +87,7 @@ test('чек-лист приёмки: от входа до выхода', async 
   await expect(pg.getByText(/high · Высокий/)).toBeVisible();
 
   // Настройки
-  await pg.getByRole('link', { name: 'Настройки' }).click();
+  await pg.getByRole('navigation', { name: 'Разделы консоли' }).getByRole('link', { name: /^Система/ }).click();
   await expect(pg.getByText('0.16.0-working').first()).toBeVisible();
   await expect(pg.getByText('alive')).toBeVisible();
   await expect(pg.getByText('max_iterations')).toBeVisible();
@@ -108,7 +109,7 @@ test('чек-лист приёмки: от входа до выхода', async 
 
 test('409 показывает detail и correlation id', async ({ page: pg }) => {
   await mockApi(pg, { loggedIn: true });
-  await pg.goto(`/infrastructure/models/${M}`);
+  await pg.goto(`/console/infrastructure/models/${M}`);
   await pg.getByRole('button', { name: 'Archive' }).click();
   await pg.getByRole('dialog').getByRole('button', { name: 'Archive' }).click();
   await expect(pg.getByText('Model was modified')).toBeVisible();
@@ -119,14 +120,14 @@ test('409 показывает detail и correlation id', async ({ page: pg }) =
 test('старые адреса 0.2.0 перенаправляются', async ({ page: pg }) => {
   await mockApi(pg, { loggedIn: true });
   await pg.goto(`/runs/${B}`);
-  await expect(pg).toHaveURL(new RegExp(`/simulation/runs/${B}`));
+  await expect(pg).toHaveURL(new RegExp(`/console/simulation/runs/${B}$`));
   await pg.goto('/ml');
-  await expect(pg).toHaveURL(/\/risks$/);
+  await expect(pg).toHaveURL(/\/console\/risks$/);
 });
 
 test('импорт: загрузка → проверка → предпросмотр → draft-модель', async ({ page: pg }) => {
   const { violations } = await mockApi(pg, { loggedIn: true });
-  await pg.goto('/infrastructure/import');
+  await pg.goto('/console/infrastructure/import');
   await pg.locator('input[type=file]').setInputFiles({ name: 'infra.json', mimeType: 'application/json', buffer: Buffer.from('{"schema_version":"1.0"}') });
   await expect(pg.getByText('Формат: JSON')).toBeVisible();
   await pg.getByRole('button', { name: 'Загрузить' }).click();
@@ -140,13 +141,13 @@ test('импорт: загрузка → проверка → предпросм
   await pg.getByRole('button', { name: 'Создать draft-модель' }).click();
   await pg.getByRole('dialog').getByRole('button', { name: 'Создать' }).click();
   await expect(pg.getByRole('link', { name: 'Открыть модель' })).toBeVisible();
-  expect(await pg.getByRole('link', { name: 'Открыть модель' }).getAttribute('href')).toBe(`/infrastructure/models/${IMPORTED_MODEL}`);
+  expect(await pg.getByRole('link', { name: 'Открыть модель' }).getAttribute('href')).toBe(`/console/infrastructure/models/${IMPORTED_MODEL}`);
   expect(violations).toEqual([]);
 });
 
 test('сценарий и parameter set: создание draft и публикация по ETag', async ({ page: pg }) => {
   const { violations } = await mockApi(pg, { loggedIn: true });
-  await pg.goto('/simulation/scenarios');
+  await pg.goto('/console/simulation/scenarios');
   await pg.getByRole('button', { name: /Новый сценарий/ }).click();
   const dlg = pg.getByRole('dialog');
   await dlg.getByLabel('Модель (published)').selectOption(M);
@@ -161,7 +162,7 @@ test('сценарий и parameter set: создание draft и публик�
   await pg.getByRole('button', { name: 'Опубликовать' }).click();
   await expect(pg.getByText('Опубликовано').first()).toBeVisible();
 
-  await pg.goto('/simulation/parameters');
+  await pg.goto('/console/simulation/parameters');
   await pg.getByRole('button', { name: /Новый parameter set/ }).click();
   const d2 = pg.getByRole('dialog');
   await d2.getByLabel('Модель (published)').selectOption(M);
@@ -176,7 +177,7 @@ test('сценарий и parameter set: создание draft и публик�
 
 test('защитный контроль и Control Set: создание и публикация', async ({ page: pg }) => {
   const { violations } = await mockApi(pg, { loggedIn: true });
-  await pg.goto('/simulation/controls');
+  await pg.goto('/console/simulation/controls');
   await pg.getByRole('button', { name: /Новый контроль/ }).click();
   const d1 = pg.getByRole('dialog');
   await d1.getByLabel('Название', { exact: true }).fill('EDR');
@@ -202,7 +203,7 @@ test('защитный контроль и Control Set: создание и пу
 
 test('внешний датасет: карантин → проверка → находки → provenance → политика', async ({ page: pg }) => {
   const { violations } = await mockApi(pg, { loggedIn: true });
-  await pg.goto('/risks/datasets');
+  await pg.goto('/console/risks/datasets');
   await expect(pg.getByText('API-ключи и токены')).toBeVisible();
   await expect(pg.getByText('Реестр загрузок')).toBeVisible();
   await pg.locator('input[type=file]').setInputFiles({ name: 'customers.csv', mimeType: 'text/csv', buffer: Buffer.from('customer_id,email\n1,a@example.test\n') });
@@ -241,7 +242,7 @@ test('внешний датасет: карантин → проверка → �
 
 test('V14.5: реестр датасетов, фильтр и пагинация', async ({ page: pg }) => {
   const { violations } = await mockApi(pg, { loggedIn: true, dataset: 'ready' });
-  await pg.goto('/risks/datasets');
+  await pg.goto('/console/risks/datasets');
   await expect(pg.getByText('всего: 25')).toBeVisible();
   await expect(pg.getByText('customers.csv')).toBeVisible();
   await expect(pg.getByText('1–20 из 25')).toBeVisible();
@@ -261,7 +262,7 @@ test('V14.5: реестр датасетов, фильтр и пагинация
 test('V14.5: отправка на рассмотрение и двухэтапное утверждение', async ({ page: pg }) => {
   const api = await mockApi(pg, { loggedIn: true, dataset: 'ready' });
   const openVersion = async () => {
-    await pg.goto('/risks/datasets');
+    await pg.goto('/console/risks/datasets');
     await pg.getByText('customers.csv').click();
     await pg.getByText('approvable').first().click();
     await expect(pg.getByText('Рассмотрение и утверждение')).toBeVisible();
@@ -307,7 +308,7 @@ test('V14.6a: feature mapping — допуск, предложенный чер�
   const posted: unknown[] = [];
   pg.on('request', (r) => { if (r.method() === 'POST' && r.url().includes('/ml/external-training/') && r.url().endsWith('/mappings')) posted.push(r.postDataJSON()); });
   const { violations } = await mockApi(pg, { loggedIn: true, as: 'b.lee' });
-  await pg.goto(`/risks/datasets?asset=${XS}&version=${XSV}`);
+  await pg.goto(`/console/risks/datasets?asset=${XS}&version=${XSV}`);
   await expect(pg.getByText('Feature mapping и допуск к обучению')).toBeVisible();
   await expect(pg.getByText('да — блокеров нет')).toBeVisible();
   await expect(pg.getByText(/Обучение на внешних данных в V14.6a отключено/)).toBeVisible();
@@ -342,7 +343,7 @@ test('V14.6b: подготовка данных — явно не обучени
   const posted: string[] = [];
   pg.on('request', (r) => { if (r.method() === 'POST' && r.url().includes('/preparations')) posted.push(r.url()); });
   const { violations } = await mockApi(pg, { loggedIn: true, as: 'b.lee' });
-  await pg.goto(`/risks/datasets?asset=${XS}&version=${XSV}`);
+  await pg.goto(`/console/risks/datasets?asset=${XS}&version=${XSV}`);
   await expect(pg.getByText('Подготовка данных (не обучение)')).toBeVisible();
   await expect(pg.getByText(/Модель не обучается, inference и публикация недоступны/)).toBeVisible();
   await expect(pg.getByText(/Worker подготовки отключён на сервере/)).toBeVisible();
@@ -357,7 +358,7 @@ test('V14.6a.1: версия без target → «Новая версия с др
   const posted: unknown[] = [];
   pg.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith('/reprofiling-jobs')) posted.push(r.postDataJSON()); });
   const { violations } = await mockApi(pg, { loggedIn: true, as: 'b.lee', scenarioTarget: null });
-  await pg.goto(`/risks/datasets?asset=${XS}&version=${XSV}`);
+  await pg.goto(`/console/risks/datasets?asset=${XS}&version=${XSV}`);
   await expect(pg.getByText(/Версия профилирована без target-колонки/)).toBeVisible();
   await expect(pg.getByText('Mapping можно создать только для версии, допущенной к внешнему обучению')).toBeVisible();
   await expect(pg.getByRole('button', { name: 'Создать mapping' })).toHaveCount(0);
