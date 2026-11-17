@@ -169,18 +169,20 @@ export function useDependencyMutations(modelId: string) {
 }
 
 // ---------- catalogs ----------
-export const useScenarios = () =>
-  useQuery({ queryKey: qk.scenarios, queryFn: ({ signal }) => api.scenarios.list({ limit: PAGE_MAX }, signal) });
+/** `enabled: false` — роль не может читать данные (обзор не делает заведомо запрещённых запросов). */
+export const useScenarios = (enabled = true) =>
+  useQuery({ queryKey: qk.scenarios, queryFn: ({ signal }) => api.scenarios.list({ limit: PAGE_MAX }, signal), enabled });
 export const useParameterSets = () =>
   useQuery({ queryKey: qk.parameterSets, queryFn: ({ signal }) => api.parameterSets.list({ limit: PAGE_MAX }, signal) });
-export const useControlSets = () =>
-  useQuery({ queryKey: qk.controlSets, queryFn: ({ signal }) => api.controlSets.list({ limit: PAGE_MAX }, signal) });
+export const useControlSets = (enabled = true) =>
+  useQuery({ queryKey: qk.controlSets, queryFn: ({ signal }) => api.controlSets.list({ limit: PAGE_MAX }, signal), enabled });
 
 // ---------- runs ----------
-export function useRuns(offset = 0) {
+export function useRuns(offset = 0, enabled = true) {
   return useQuery({
     queryKey: qk.runs(offset),
     queryFn: ({ signal }) => api.runs.list({ limit: PAGE_MAX, offset }, signal),
+    enabled,
     refetchInterval: (q) => (q.state.data?.items.some((r: RunRead) => isRunActive(r.status)) ? config.runPollIntervalMs * 2 : false),
   });
 }
@@ -268,14 +270,16 @@ export const useMlDatasets = () => useQuery({ queryKey: qk.mlDatasets, queryFn: 
 export const useMlModels = () => useQuery({ queryKey: qk.mlModels, queryFn: ({ signal }) => api.ml.models(PAGE_MAX, signal) });
 
 // ---------- risks and response ----------
-export const useRisks = () => useQuery({
+export const useRisks = (enabled = true) => useQuery({
   queryKey: qk.risks,
   queryFn: ({ signal }) => api.risks.list({ limit: PAGE_MAX }, signal),
+  enabled,
 });
 
-export const useRiskDashboard = () => useQuery({
+export const useRiskDashboard = (enabled = true) => useQuery({
   queryKey: qk.riskDashboard,
   queryFn: ({ signal }) => api.risks.dashboard(signal),
+  enabled,
 });
 
 export function useCreateDataset() {
