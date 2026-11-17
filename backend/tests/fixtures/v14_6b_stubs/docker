@@ -128,6 +128,17 @@ def sql_answer(state: dict, sql: str) -> str:
         return state.get("job_audit", "")
     if name == "job_key_id":
         return state.get("job_key_id", "")
+    # --- install_v14_6b2.sh (V14.6b.2) read-only prechecks and the rolled-back probe ---
+    if name == "migration_account":
+        return state.get("migration_account", "aegis_db_owner|true|true")
+    if name == "superusers":
+        return state.get("superusers", "aegis_db_owner")
+    if name == "definer_owners":
+        return state.get("definer_owners", "10|aegis_db_owner")
+    if name == "function_owner_role":
+        return state.get("function_owner_role", "absent")
+    if name == "definer_probe":
+        return ""
     raise SystemExit(f"stub docker: unexpected SQL: {sql[:120]}")
 
 
