@@ -20,6 +20,7 @@ export function Kpi({
   to,
   loading,
   unavailable,
+  linkNote,
 }: {
   icon: IconName;
   label: string;
@@ -30,6 +31,8 @@ export function Kpi({
   loading?: boolean;
   /** Показатель отсутствует в API: вместо значения выводится пояснение. */
   unavailable?: string;
+  /** Подпись перехода (например, «Открыть в консоли»), показывается только у карточки-ссылки. */
+  linkNote?: string;
 }) {
   const cls = `kpi ${unavailable ? 'kpi--na' : tone !== 'teal' ? `kpi--${tone}` : ''}`;
   const body = (
@@ -39,6 +42,7 @@ export function Kpi({
         <div className="kpi__label">{label}</div>
         <div className="kpi__value">{loading ? <Spinner inline label="" /> : unavailable ? 'нет в API' : value ?? '—'}</div>
         {(unavailable || hint) && <div className="kpi__hint">{unavailable ?? hint}</div>}
+        {to && !unavailable && linkNote && <div className="kpi__go">{linkNote}</div>}
       </div>
     </>
   );

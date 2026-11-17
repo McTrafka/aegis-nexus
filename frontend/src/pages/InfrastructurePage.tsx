@@ -228,19 +228,19 @@ export function InfrastructurePage() {
           {list.map((x) => <option key={x.id} value={x.id}>{x.name} · v{x.version_no} · {x.status}</option>)}
         </select>
         {m && <StatusBadge status={m.status} />}
-        {m && <Link to={`/infrastructure/models/${m.id}`} className="btn btn--sm btn--ghost">Управление моделью <Icon name="chevronRight" size={16} /></Link>}
+        {m && <Link to={`/console/infrastructure/models/${m.id}`} className="btn btn--sm btn--ghost">Управление моделью <Icon name="chevronRight" size={16} /></Link>}
         {m && m.status !== 'draft' && <span className="muted small">Добавлять активы можно только в draft-версии модели</span>}
       </div>
 
       {models.error && <ErrorPanel error={models.error} onRetry={() => models.refetch()} />}
       {!models.isLoading && !list.length && !models.error && (
-        <EmptyState>Моделей инфраструктуры нет. Создайте draft в <Link to="/infrastructure/models">реестре моделей</Link>.</EmptyState>
+        <EmptyState>Моделей инфраструктуры нет. Создайте draft в <Link to="/console/infrastructure/models">реестре моделей</Link>.</EmptyState>
       )}
 
       {modelId && (
         <>
           <div className="kpis">
-            <Kpi icon="layers" label="Всего активов" value={comps.data?.total} loading={comps.isLoading} to={`/infrastructure/models/${modelId}`} />
+            <Kpi icon="layers" label="Всего активов" value={comps.data?.total} loading={comps.isLoading} to={`/console/infrastructure/models/${modelId}`} />
             <Kpi icon="alert" label="Критические" tone="coral" value={comps.data ? critical.length : undefined} loading={comps.isLoading} hint={comps.data && comps.data.total > components.length ? `из первых ${components.length}` : undefined} />
             <Kpi icon="user" label="Без владельца" tone="steel" unavailable="владелец актива" />
             <Kpi icon="clock" label="Требуют проверки" tone="amber" unavailable="дата последней проверки" />

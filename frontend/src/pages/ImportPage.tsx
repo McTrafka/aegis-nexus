@@ -141,7 +141,7 @@ export function ImportPage() {
               </div>
               {committedId && (
                 <Notice tone="ok">
-                  Draft-модель создана. <Link to={`/infrastructure/models/${committedId}`}>Открыть модель</Link>
+                  Draft-модель создана. <Link to={`/console/infrastructure/models/${committedId}`}>Открыть модель</Link>
                 </Notice>
               )}
             </Card>

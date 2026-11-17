@@ -38,11 +38,11 @@ export function RunDetailPage() {
     <>
       <PageHeader
         title={`Запуск ${r.id.slice(0, 8)}`}
-        subtitle={<><Link to="/simulation/runs">Запуски</Link> / {r.mode} / {r.control_set_id ? 'Treated' : 'Baseline'}</>}
+        subtitle={<><Link to="/console/simulation/runs">Запуски</Link> / {r.mode} / {r.control_set_id ? 'Treated' : 'Baseline'}</>}
         actions={
           <>
             {completed && (
-              <Link className="btn" to={r.control_set_id ? `/simulation/compare?treated=${r.id}` : `/simulation/compare?baseline=${r.id}`}>Сравнить</Link>
+              <Link className="btn" to={r.control_set_id ? `/console/simulation/compare?treated=${r.id}` : `/console/simulation/compare?baseline=${r.id}`}>Сравнить</Link>
             )}
             {completed && can('POST /api/v1/simulation-runs/{run_id}/publication/approve') && (
               <button type="button" className="btn" onClick={() => setConfirm('approve')}>Утвердить публикацию</button>

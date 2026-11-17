@@ -1,9 +1,14 @@
 // Обзор: производные только из подтверждённых серверных данных (реестр рисков, сводка рисков,
 // модели инфраструктуры, сценарии, наборы мер защиты, запуски моделирования).
 // Никаких вычисленных «индексов» и оценок: только счётчики и фильтры по полям API.
+// Обзор живёт в Рабочей панели; все его переходы ведут на страницы технической консоли (/console/...).
 
 import type { ControlSetRead, ModelRead, RiskDashboard, RiskRead, RunRead, ScenarioVersionRead } from '../api/types';
+import { consoleUrl, ROUTES } from '../routes';
 import { BAND_LABEL, label, RISK_STATUS_LABEL } from './labels';
+
+/** Подпись переходов из рабочей панели на технические страницы консоли. */
+export const TO_CONSOLE = 'Открыть в консоли';
 
 export type SourceId = 'models' | 'scenarios' | 'controlSets' | 'runs' | 'risks' | 'dashboard';
 
@@ -65,7 +70,7 @@ export function attentionItems(d: OverviewData, scenarioName: (id: string) => st
       severity: 'high',
       title: `Просрочены меры реагирования: ${d.dashboard.overdue_actions}`,
       meta: 'Срок выполнения прошёл, мера не завершена',
-      to: '/risks',
+      to: ROUTES.risks,
       at: '9999',
     });
   }
@@ -84,7 +89,7 @@ export function attentionItems(d: OverviewData, scenarioName: (id: string) => st
         meta: planDone
           ? `Уровень ${label(BAND_LABEL, band)}: меры завершены или отменены, риск не снижен — нужна переоценка или новые меры`
           : `Уровень ${label(BAND_LABEL, band)}, открытых мер реагирования нет`,
-        to: '/risks',
+        to: ROUTES.risks,
         at: r.updated_at,
       });
     } else if (r.assessment_count === 0) {
@@ -93,7 +98,7 @@ export function attentionItems(d: OverviewData, scenarioName: (id: string) => st
         severity: 'medium',
         title: `${r.code} · ${r.title}`,
         meta: `Риск не оценён · статус: ${label(RISK_STATUS_LABEL, r.status)}`,
-        to: '/risks',
+        to: ROUTES.risks,
         at: r.updated_at,
       });
     }
@@ -106,7 +111,7 @@ export function attentionItems(d: OverviewData, scenarioName: (id: string) => st
       severity: 'high',
       title: `Моделирование завершилось ошибкой: ${scenarioName(r.scenario_version_id)}`,
       meta: r.control_set_id ? 'Запуск с мерами защиты' : 'Запуск без мер защиты',
-      to: `/simulation/runs/${r.id}`,
+      to: consoleUrl.run(r.id),
       at: r.updated_at,
     });
   }
@@ -118,7 +123,7 @@ export function attentionItems(d: OverviewData, scenarioName: (id: string) => st
       severity: 'medium',
       title: `Модель ждёт решения о публикации: ${m.name} · v${m.version_no}`,
       meta: 'Проверка завершена, требуется решение администратора',
-      to: `/infrastructure/models/${m.id}`,
+      to: consoleUrl.model(m.id),
       at: m.updated_at,
     });
   }
@@ -224,7 +229,7 @@ export function workflowSteps(d: OverviewData, access: StepAccess): WorkflowStep
       sources: ['models'],
       done: published === undefined ? undefined : published > 0,
       fact: models === undefined ? null : models.length === 0 ? 'Моделей пока нет' : `Опубликовано: ${published} из ${count(models.length, 'версии', 'версий', 'версий')}`,
-      to: '/infrastructure/models',
+      to: ROUTES.models,
       cta: 'Модели инфраструктуры',
     },
     {
@@ -235,7 +240,7 @@ export function workflowSteps(d: OverviewData, access: StepAccess): WorkflowStep
       sources: ['scenarios'],
       done: scenarios === undefined ? undefined : scenarios > 0,
       fact: scenarios === undefined ? null : scenarios ? `Готово к запуску: ${count(scenarios, 'сценарий', 'сценария', 'сценариев')}` : 'Опубликованных сценариев нет',
-      to: '/simulation/scenarios',
+      to: ROUTES.scenarios,
       cta: 'Сценарии',
     },
     {
@@ -246,7 +251,7 @@ export function workflowSteps(d: OverviewData, access: StepAccess): WorkflowStep
       sources: ['runs'],
       done: completed === undefined ? undefined : completed.length > 0,
       fact: completed === undefined ? null : completed.length ? `Завершено: ${count(completed.length, 'запуск', 'запуска', 'запусков')}` : 'Завершённых запусков нет',
-      to: '/simulation',
+      to: ROUTES.simulation,
       cta: 'Новый запуск',
     },
     {
@@ -257,7 +262,7 @@ export function workflowSteps(d: OverviewData, access: StepAccess): WorkflowStep
       sources: ['runs', 'controlSets'],
       done: pair === undefined ? undefined : pair !== null,
       fact: compareFact,
-      to: pair ? `/simulation/compare?baseline=${pair.baseline.id}&treated=${pair.treated.id}` : '/simulation/compare',
+      to: consoleUrl.compare(pair ? { baseline: pair.baseline.id, treated: pair.treated.id } : undefined),
       cta: pair ? 'Открыть сравнение' : 'Выбрать запуски для сравнения',
     },
     {
@@ -273,7 +278,7 @@ export function workflowSteps(d: OverviewData, access: StepAccess): WorkflowStep
           : risks
             ? `В реестре: ${count(risks, 'риск', 'риска', 'рисков')}${d.dashboard ? ` · открытых мер: ${d.dashboard.open_actions}` : ''}`
             : 'Реестр рисков пуст',
-      to: '/risks',
+      to: ROUTES.risks,
       cta: 'Реестр рисков',
     },
   ];
