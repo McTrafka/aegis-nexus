@@ -36,8 +36,10 @@ MIGRATIONS = [
     "0010_external_mapping_continuous_target.sql",
     "0011_external_dataset_reprofiling.sql",
     "0012_external_training_prep_worker.sql",
-    # 0.16.1 hotfix: the API, governance and mapping suites run on the hardened schema.
+    # 0.16.1/0.16.2 hardening: the API, governance and mapping suites run on the hardened schema,
+    # with the SECURITY DEFINER functions owned by the non-superuser aegis_function_owner (0014).
     "0013_security_definer_hardening.sql",
+    "0014_security_definer_owner_hardening.sql",
 ]
 PASSWORD = "it-" + secrets.token_hex(12)
 APP_PASSWORD = "app-" + secrets.token_hex(8)
