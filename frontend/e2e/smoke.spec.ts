@@ -19,12 +19,12 @@ test('чек-лист приёмки: от входа до выхода', async 
 
   // Обзор + health
   await pg.getByRole('link', { name: 'Обзор' }).first().click();
-  await expect(pg.getByRole('heading', { name: 'Обзор компании' })).toBeVisible();
-  await expect(pg.getByText('API: ready')).toBeVisible();
+  await expect(pg.getByRole('heading', { name: 'Обзор', exact: true })).toBeVisible();
+  await expect(pg.getByText('Сервер: доступен')).toBeVisible();
   await expect(pg.getByText(/Модель ждёт решения о публикации/)).toBeVisible();
 
   // Инфраструктура: карта, паспорт, зависимости
-  await pg.getByRole('link', { name: 'Инфраструктура' }).click();
+  await pg.getByRole('link', { name: 'Активы и модели' }).click();
   await expect(pg.getByRole('heading', { name: 'Инфраструктура компании' })).toBeVisible();
   await pg.getByRole('button', { name: /^ERP, application/ }).click();
   await expect(pg.getByRole('heading', { name: 'Зависимости: ERP' })).toBeVisible();

@@ -1,30 +1,31 @@
-import { NavLink, Outlet, useNavigate } from 'react-router';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { useAuth } from '../auth/AuthProvider';
 import { useReady, useVersion } from '../api/queries';
 import { readyState } from '../lib/health';
-import { Icon, type IconName } from './Icon';
+import { roleLabel } from '../lib/labels';
+import { sectionForPath, visibleSections } from '../navigation';
+import { Icon } from './Icon';
 
-// Основная навигация ТЗ v2.0, п. 3.1
-const NAV: Array<{ to: string; label: string; icon: IconName; end?: boolean }> = [
-  { to: '/', label: 'Обзор', icon: 'home', end: true },
-  { to: '/infrastructure', label: 'Инфраструктура', icon: 'layers' },
-  { to: '/simulation', label: 'Стимуляция атак', icon: 'target' },
-  { to: '/risks', label: 'Риски и реагирование', icon: 'shield' },
-  { to: '/settings', label: 'Настройки', icon: 'settings' },
-];
+/** Состояние сервера понятными словами; технические детали — в подсказке. */
+const SERVER_TEXT: Record<'ok' | 'warn' | 'error' | 'muted', string> = {
+  ok: 'доступен',
+  warn: 'требует внимания',
+  error: 'недоступен',
+  muted: 'проверка…',
+};
 
-function ApiHealth() {
+function ServerHealth() {
   const ready = useReady();
   const version = useVersion();
   const st = readyState(ready);
+  const tech = [`API: ${st.text}`, ready.data ? `database: ${ready.data.database}` : '', version.data ? `backend ${version.data.version}` : '']
+    .filter(Boolean)
+    .join(' · ');
   return (
-    <>
-      <div className="api-health" title={ready.data ? `database: ${ready.data.database}` : undefined}>
-        <span className={`dot dot--${st.tone}`} aria-hidden="true" />
-        <span>API: {st.text}</span>
-      </div>
-      {version.data && <div className="muted small">backend {version.data.version}</div>}
-    </>
+    <div className="api-health" title={tech}>
+      <span className={`dot dot--${st.tone}`} aria-hidden="true" />
+      <span>Сервер: {SERVER_TEXT[st.tone]}</span>
+    </div>
   );
 }
 
@@ -34,9 +35,13 @@ function initials(name: string) {
 }
 
 export function Layout() {
-  const { user, roles, logout } = useAuth();
+  const { user, roles, logout, can } = useAuth();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const name = user?.username || 'Пользователь';
+  const sections = visibleSections(can);
+  const current = sectionForPath(pathname);
+  const roleText = roles.length ? roles.map(roleLabel).join(', ') : 'роль не назначена';
 
   return (
     <div className="shell">
@@ -44,32 +49,49 @@ export function Layout() {
       <aside className="sidebar" aria-label="Основная навигация">
         <div className="brand">
           <img src="/favicon.svg" alt="" width={36} height={36} />
-          <span className="brand__name">Aegis Nexus</span>
+          <span>
+            <span className="brand__name">Aegis Nexus</span>
+            <span className="brand__sub">Моделирование киберрисков</span>
+          </span>
         </div>
-        <nav className="nav">
-          {NAV.map((n) => (
+        <nav className="nav" aria-label="Разделы">
+          {sections.map((n) => (
             <NavLink key={n.to} to={n.to} end={n.end} className={({ isActive }) => `nav-link ${isActive ? 'nav-link--active' : ''}`}>
               <Icon name={n.icon} size={22} />
-              {n.label}
+              <span className="nav-link__text">
+                <span className="nav-link__label">{n.label}</span>
+                <span className="nav-link__desc"><span className="sr-only"> — </span>{n.description}</span>
+              </span>
             </NavLink>
           ))}
         </nav>
         <div className="sidebar__foot">
-          <ApiHealth />
+          <ServerHealth />
         </div>
       </aside>
       <div className="main-col">
         <header className="topbar">
-          <div className="topbar__spacer" />
+          <div className="topbar__context">
+            {current && (
+              <>
+                <span className="topbar__section">{current.label}</span>
+                <span className="topbar__desc">{current.description}</span>
+              </>
+            )}
+          </div>
           <details className="user-menu">
             <summary aria-label={`Пользователь ${name}`}>
+              <span className="user-menu__who" aria-hidden="true">
+                <span className="user-menu__login">{name}</span>
+                <span className="user-menu__role">{roleText}</span>
+              </span>
               <span className="avatar" aria-hidden="true">{initials(name)}</span>
               <Icon name="chevronDown" size={18} />
             </summary>
             <div className="user-menu__panel">
               <div>
                 <div className="user-menu__name">{name}</div>
-                <div className="muted small">{roles.length ? roles.join(', ') : 'нет ролей'}</div>
+                <div className="muted small">{roleText}</div>
               </div>
               <button
                 type="button"

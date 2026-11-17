@@ -3,6 +3,7 @@ import { createBrowserRouter, Navigate, Outlet, RouterProvider, useLocation, use
 import { AuthProvider, useAuth } from './auth/AuthProvider';
 import { SubNav } from './components/blocks';
 import { Layout } from './components/Layout';
+import type { NavItem } from './navigation';
 import { Spinner } from './components/ui';
 import { ToastProvider } from './components/Toast';
 import { LoginPage } from './pages/LoginPage';
@@ -50,7 +51,7 @@ function Root() {
 }
 
 /** Подстраница раздела: подразделы сверху, затем содержимое. */
-function Section({ nav, label, children }: { nav: Array<{ to: string; label: string; end?: boolean }>; label: string; children: ReactNode }) {
+function Section({ nav, label, children }: { nav: NavItem[]; label: string; children: ReactNode }) {
   return (
     <>
       <SubNav items={nav} label={label} />
@@ -58,9 +59,9 @@ function Section({ nav, label, children }: { nav: Array<{ to: string; label: str
     </>
   );
 }
-const infra = (el: ReactNode) => <Section nav={INFRA_NAV} label="Разделы инфраструктуры">{el}</Section>;
-const risk = (el: ReactNode) => <Section nav={RISK_NAV} label="Разделы рисков">{el}</Section>;
-const sim = (el: ReactNode) => <Section nav={SIM_NAV} label="Разделы стимуляции">{el}</Section>;
+const infra = (el: ReactNode) => <Section nav={INFRA_NAV} label="Подразделы: активы и модели">{el}</Section>;
+const risk = (el: ReactNode) => <Section nav={RISK_NAV} label="Подразделы: риски и реагирование">{el}</Section>;
+const sim = (el: ReactNode) => <Section nav={SIM_NAV} label="Подразделы: моделирование атак">{el}</Section>;
 
 /** Старые адреса 0.2.0 → новая структура. */
 function Redirect({ to }: { to: (p: Record<string, string | undefined>) => string }) {

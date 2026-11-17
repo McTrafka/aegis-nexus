@@ -1,88 +1,312 @@
-// Обзор компании (ТЗ v2.0, раздел 4). Показатели ТЗ, которых нет в API 0.13.0,
-// выводятся как честные пустые состояния — без mock-данных.
+// Обзор: что такое AEGIS, что требует внимания и какой следующий шаг.
+// Только подтверждённые серверные данные; запросы, запрещённые роли, не выполняются.
 
-import { useModels, useRuns } from '../api/queries';
-import { useLabels } from '../api/useLabels';
-import { Kpi, ListRow, NotInApi } from '../components/blocks';
+import { Link } from 'react-router';
+import { useControlSets, useModels, useRiskDashboard, useRisks, useRuns, useScenarios } from '../api/queries';
+import { useAuth } from '../auth/AuthProvider';
+import { rolesAllowed, type Operation } from '../auth/rbac';
+import { Kpi } from '../components/blocks';
 import { ErrorPanel } from '../components/ErrorPanel';
-import { Card, EmptyState, PageHeader, Spinner } from '../components/ui';
-import { formatDateTime } from '../lib/format';
+import { Icon, type IconName } from '../components/Icon';
+import { Card, DateTime, EmptyState, PageHeader, Spinner, StatusBadge } from '../components/ui';
+import { label, roleLabel, RUN_STATUS_LABEL } from '../lib/labels';
+import { attentionItems, bandBreakdown, count, SOURCE_LABEL, workflowSteps, type Severity, type SourceId, type StepState, type WorkflowStep } from '../lib/overview';
+
+const ATTENTION_LIMIT = 6;
+
+const SEVERITY: Record<Severity, { icon: IconName; tone: string; text: string }> = {
+  critical: { icon: 'alert', tone: 'coral', text: 'Критично' },
+  high: { icon: 'alert', tone: 'amber', text: 'Важно' },
+  medium: { icon: 'clock', tone: 'steel', text: 'К сведению' },
+};
+
+const STEP_STATE: Record<StepState, string> = {
+  done: 'Выполнено',
+  next: 'Следующий шаг',
+  open: 'Не начато',
+  locked: 'Недоступно вашей роли',
+  unknown: 'Загрузка…',
+  error: 'Нет данных',
+};
+
+/** Операции, по которым определяется, может ли роль выполнять шаг рабочего пути. */
+const STEP_OPERATION: Record<WorkflowStep['id'], Operation> = {
+  contour: 'GET /api/v1/models',
+  scenario: 'GET /api/v1/scenarios',
+  run: 'GET /api/v1/simulation-runs',
+  compare: 'POST /api/v1/simulation-comparisons',
+  risk: 'GET /api/v1/risks',
+};
+
+function Workflow({ steps, onRetry }: { steps: WorkflowStep[]; onRetry: (sources: SourceId[]) => void }) {
+  return (
+    <ol className="workflow">
+      {steps.map((s, i) => (
+        <li key={s.id} className={`workflow__step workflow__step--${s.state}`} aria-current={s.state === 'next' ? 'step' : undefined}>
+          <span className="workflow__num" aria-hidden="true">{s.state === 'done' ? <Icon name="check" size={18} /> : i + 1}</span>
+          <div className="workflow__body">
+            <div className="workflow__head">
+              <h3 className="workflow__title">{s.title}</h3>
+              <span className="workflow__state">{STEP_STATE[s.state]}</span>
+            </div>
+            <p className="workflow__purpose">{s.purpose}</p>
+            {s.state === 'locked' ? (
+              <p className="workflow__fact">Выполняют: {rolesAllowed(STEP_OPERATION[s.id]).map(roleLabel).join(', ') || '—'}</p>
+            ) : (
+              <div className="workflow__foot">
+                {s.fact ? <span className="workflow__fact">{s.fact}</span> : s.state === 'unknown' ? <Spinner inline label="" /> : null}
+                {s.failed.length > 0 && (
+                  <span className="workflow__error" role="status">
+                    Не удалось загрузить: {s.failed.map((src) => SOURCE_LABEL[src]).join(', ')}
+                    <button type="button" className="btn btn--sm btn--ghost" onClick={() => onRetry(s.failed)}>
+                      Повторить
+                    </button>
+                  </span>
+                )}
+                <Link to={s.to} className={`btn btn--sm ${s.state === 'next' ? 'btn--accent' : 'btn--ghost'}`}>
+                  {s.cta} <Icon name="chevronRight" size={16} />
+                </Link>
+              </div>
+            )}
+          </div>
+        </li>
+      ))}
+    </ol>
+  );
+}
 
 export function OverviewPage() {
-  const models = useModels();
-  const runs = useRuns();
-  const labels = useLabels();
+  const { can } = useAuth();
+  const canRuns = can('GET /api/v1/simulation-runs');
+  const canScenarios = can('GET /api/v1/scenarios');
+  const canControls = can('GET /api/v1/control-sets');
+  const canRisks = can('GET /api/v1/risks');
+  const canDashboard = can('GET /api/v1/risk-dashboard');
 
-  // «Требуют решения» по данным API: модели на проверке (ждут publish) и запуски с ошибкой.
-  // Не более трёх объектов (ТЗ 4); первыми — ошибки запусков как более срочные.
-  const failed = (runs.data?.items ?? [])
-    .filter((r) => r.status === 'failed')
-    .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
-    .map((r) => ({
-      key: `run-${r.id}`,
-      icon: 'alert' as const,
-      tone: 'coral' as const,
-      title: `Запуск завершился ошибкой: ${labels.scenario(r.scenario_version_id)}`,
-      meta: `${formatDateTime(r.updated_at)} · ${r.control_set_id ? 'Treated' : 'Baseline'}`,
-      to: `/simulation/runs/${r.id}`,
-    }));
-  const validating = (models.data?.items ?? [])
-    .filter((m) => m.status === 'validating')
-    .sort((a, b) => a.updated_at.localeCompare(b.updated_at))
-    .map((m) => ({
-      key: `model-${m.id}`,
-      icon: 'layers' as const,
-      tone: 'amber' as const,
-      title: `Модель ждёт решения о публикации: ${m.name} · v${m.version_no}`,
-      meta: `на проверке с ${formatDateTime(m.updated_at)}`,
-      to: `/infrastructure/models/${m.id}`,
-    }));
-  const decisions = [...failed, ...validating].slice(0, 3);
-  const loading = models.isLoading || runs.isLoading;
+  const models = useModels();
+  const runs = useRuns(0, canRuns);
+  const scenarios = useScenarios(canScenarios);
+  const controls = useControlSets(canControls);
+  const risks = useRisks(canRisks);
+  const dashboard = useRiskDashboard(canDashboard);
+
+  const scenarioById = new Map((scenarios.data?.items ?? []).map((s) => [s.version_id, s] as const));
+  const scenarioName = (id: string) => {
+    const s = scenarioById.get(id);
+    return s ? `${s.name} · v${s.version_no}` : 'сценарий';
+  };
+
+  const data = {
+    models: models.data?.items,
+    scenarios: scenarios.data?.items,
+    controlSets: controls.data?.items,
+    runs: runs.data?.items,
+    runsTotal: runs.data?.total,
+    risks: risks.data?.items,
+    dashboard: dashboard.data,
+  };
+  const attention = attentionItems(data, scenarioName);
+
+  const modelItems = models.data?.items ?? [];
+  const publishedModels = modelItems.filter((m) => m.status === 'published').length;
+  const validatingModels = modelItems.filter((m) => m.status === 'validating').length;
+  const runItems = runs.data?.items ?? [];
+  const activeRuns = runItems.filter((r) => r.status === 'queued' || r.status === 'running' || r.status === 'cancel_requested').length;
+  const failedRuns = runItems.filter((r) => r.status === 'failed').length;
+  const recentRuns = [...runItems].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 5);
+
+  // Все источники обзора, которые роль действительно запрашивает
+  const allSources = [
+    { id: 'risks', enabled: canRisks, q: risks },
+    { id: 'dashboard', enabled: canDashboard, q: dashboard },
+    { id: 'runs', enabled: canRuns, q: runs },
+    { id: 'models', enabled: true, q: models },
+    { id: 'scenarios', enabled: canScenarios, q: scenarios },
+    { id: 'controlSets', enabled: canControls, q: controls },
+  ].filter((s) => s.enabled) as Array<{ id: SourceId; enabled: boolean; q: { error: unknown; data: unknown; isLoading: boolean; refetch: () => unknown } }>;
+  const retry = (ids: SourceId[]) => allSources.filter((s) => ids.includes(s.id)).forEach((s) => s.q.refetch());
+  // Источники списка «Требует внимания» — для честного пустого состояния
+  const sources = allSources
+    .filter((s) => s.id === 'risks' || s.id === 'dashboard' || s.id === 'runs' || s.id === 'models')
+    .map((s) => ({ ...s, name: SOURCE_LABEL[s.id] }));
+  const sourceErrors: Partial<Record<SourceId, boolean>> = Object.fromEntries(allSources.filter((x) => x.q.error && !x.q.data).map((x) => [x.id, true]));
+  const steps = workflowSteps({ ...data, errors: sourceErrors }, {
+    contour: can('GET /api/v1/models'),
+    scenario: canScenarios,
+    run: canRuns,
+    compare: can('POST /api/v1/simulation-comparisons'),
+    risk: canRisks,
+  });
+  const failed = sources.filter((s) => s.q.error);
+  const checked = sources.filter((s) => s.q.data);
+  const attentionLoading = sources.some((s) => s.q.isLoading);
+  const retryAll = () => failed.forEach((s) => s.q.refetch());
 
   return (
     <>
-      <PageHeader title="Обзор компании" subtitle="Единая картина киберустойчивости" />
+      <PageHeader
+        title="Обзор"
+        subtitle="AEGIS NEXUS моделирует кибератаки на цифровой модели вашей инфраструктуры и показывает, какие меры защиты снижают риск. Рабочие системы при этом не затрагиваются."
+      />
 
-      <div className="kpis">
-        <Kpi icon="shieldCheck" label="Уровень защищённости" unavailable="индекс 0–100 с компонентами и весами" />
-        <Kpi icon="alert" label="Критические риски" tone="coral" unavailable="реестр информационных рисков" />
-        <Kpi icon="bolt" label="Активные инциденты" tone="amber" unavailable="инциденты и сигналы" />
-        <Kpi icon="checkCircle" label="Готовность к реагированию" unavailable="методика оценки готовности" />
+      <div className="kpis kpis--fit">
+        {canDashboard && (
+          <Kpi
+            icon="alert"
+            label="Критические риски"
+            tone="coral"
+            value={dashboard.data?.by_band.critical ?? (dashboard.data ? 0 : undefined)}
+            hint={dashboard.data ? `высоких: ${dashboard.data.by_band.high ?? 0} · всего в реестре: ${dashboard.data.total}` : undefined}
+            loading={dashboard.isLoading}
+            to="/risks"
+          />
+        )}
+        {canDashboard && (
+          <Kpi
+            icon="shield"
+            label="Открытые меры реагирования"
+            tone={dashboard.data && dashboard.data.overdue_actions > 0 ? 'amber' : 'teal'}
+            value={dashboard.data?.open_actions}
+            hint={dashboard.data ? `просрочено: ${dashboard.data.overdue_actions}` : undefined}
+            loading={dashboard.isLoading}
+            to="/risks"
+          />
+        )}
+        {canRuns && (
+          <Kpi
+            icon="play"
+            label="Запуски моделирования"
+            tone="steel"
+            value={runs.data?.total}
+            hint={runs.data ? `выполняется: ${activeRuns} · с ошибкой: ${failedRuns}${runs.data.total > runItems.length ? ` (из последних ${runItems.length})` : ''}` : undefined}
+            loading={runs.isLoading}
+            to="/simulation/runs"
+          />
+        )}
+        <Kpi
+          icon="layers"
+          label="Опубликованные модели"
+          tone="steel"
+          value={models.data ? publishedModels : undefined}
+          hint={models.data ? `всего версий: ${models.data.total} · на проверке: ${validatingModels}` : undefined}
+          loading={models.isLoading}
+          to="/infrastructure/models"
+        />
       </div>
 
       <div className="grid-main">
-        <Card title="Индекс киберустойчивости">
-          <NotInApi needs={['индекс 0–100: компоненты, веса, дата расчёта, версия методики (OVR 02)', 'ряд значений за 30 дней', 'пересчёт по организации и периоду (OVR 01)']} />
+        <Card title="Требует внимания">
+          {failed.length > 0 && (
+            <ErrorPanel error={failed[0].q.error} compact onRetry={retryAll} />
+          )}
+          {attentionLoading && !attention.length ? (
+            <Spinner />
+          ) : attention.length ? (
+            <ul className="attention">
+              {attention.slice(0, ATTENTION_LIMIT).map((a) => {
+                const sev = SEVERITY[a.severity];
+                return (
+                  <li key={a.key}>
+                    <Link className="attention__row" to={a.to}>
+                      <span className={`attention__icon attention__icon--${sev.tone}`} aria-hidden="true"><Icon name={sev.icon} /></span>
+                      <span className="attention__text">
+                        <span className="attention__title">{a.title}</span>
+                        <span className="attention__meta">
+                          <span className={`attention__sev attention__sev--${sev.tone}`}>{sev.text}</span> · {a.meta}
+                        </span>
+                      </span>
+                      <Icon name="chevronRight" />
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : failed.length ? (
+            <EmptyState>Не удалось проверить: {failed.map((s) => s.name).join(', ')}.</EmptyState>
+          ) : (
+            <EmptyState>Срочных вопросов нет.</EmptyState>
+          )}
+          {attention.length > ATTENTION_LIMIT && (
+            <p className="small muted">Ещё {count(attention.length - ATTENTION_LIMIT, 'объект', 'объекта', 'объектов')} — в соответствующих разделах.</p>
+          )}
+          {checked.length > 0 && <p className="small muted">Проверено: {checked.map((s) => s.name).join(', ')}.</p>}
         </Card>
-        <Card title="Контур компании">
-          <NotInApi needs={['состояние внешнего периметра, электронной почты, управления доступом, резервных копий и сети филиалов']} />
+
+        <Card title="Рабочий путь">
+          <Workflow steps={steps} onRetry={retry} />
         </Card>
       </div>
 
-      <div className="grid-3">
-        <Card title="Требуют решения">
-          {(models.error || runs.error) && <ErrorPanel error={models.error ?? runs.error} compact />}
-          {loading ? (
-            <Spinner />
-          ) : decisions.length ? (
-            <div className="list-rows">
-              {decisions.map((d) => <ListRow key={d.key} icon={d.icon} tone={d.tone} title={d.title} meta={d.meta} to={d.to} />)}
-            </div>
-          ) : (
-            <EmptyState>Нет объектов, требующих решения</EmptyState>
-          )}
-          <p className="small muted">
-            По данным API 0.13.0: запуски с ошибкой и модели на проверке. Владелец и срок появятся после добавления очереди решений в контракт (OVR 03).
-          </p>
-        </Card>
-        <Card title="Последние сигналы">
-          <NotInApi needs={['сигналы: источник, время, тип, тяжесть, затронутый актив, результат обработки', 'ссылка на связанный актив, риск или инцидент (OVR 04)']} />
-        </Card>
-        <Card title="Состояние защиты">
-          <NotInApi needs={['оценка защиты по направлениям: периметр, почта, identity, резервные копии, филиалы']} />
-        </Card>
+      <div className="grid-2">
+        {canDashboard && (
+          <Card title="Риски по уровню" actions={<Link to="/risks" className="btn btn--sm btn--ghost">Реестр рисков</Link>}>
+            {dashboard.error ? (
+              <ErrorPanel error={dashboard.error} compact onRetry={() => dashboard.refetch()} />
+            ) : dashboard.isLoading ? (
+              <Spinner />
+            ) : dashboard.data && dashboard.data.total > 0 ? (
+              <ul className="bands" aria-label="Распределение рисков по текущему уровню">
+                {bandBreakdown(dashboard.data).map((b) => (
+                  <li key={b.band} className={`bands__row bands__row--${b.band}`}>
+                    <span className="bands__label">{b.label}</span>
+                    <span className="bands__bar" aria-hidden="true">
+                      <span style={{ width: `${(b.count / dashboard.data!.total) * 100}%` }} />
+                    </span>
+                    <strong className="bands__count">{b.count}</strong>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <EmptyState>
+                Риски ещё не зарегистрированы. Результат моделирования можно перенести в <Link to="/risks">реестр рисков</Link>.
+              </EmptyState>
+            )}
+            <p className="small muted">Уровень — после мер защиты, если остаточный риск оценён, иначе до мер.</p>
+          </Card>
+        )}
+
+        {canRuns && (
+          <Card title="Последние запуски" actions={<Link to="/simulation/runs" className="btn btn--sm btn--ghost">Все запуски</Link>}>
+            {runs.error ? (
+              <ErrorPanel error={runs.error} compact onRetry={() => runs.refetch()} />
+            ) : runs.isLoading ? (
+              <Spinner />
+            ) : recentRuns.length ? (
+              <ul className="runs-mini">
+                {recentRuns.map((r) => (
+                  <li key={r.id}>
+                    <Link to={`/simulation/runs/${r.id}`} className="runs-mini__row">
+                      <span className="runs-mini__main">
+                        <span>{scenarioName(r.scenario_version_id)}</span>
+                        <span className="muted small">
+                          <DateTime value={r.created_at} /> · {r.control_set_id ? 'с мерами защиты' : 'без мер защиты'}
+                        </span>
+                      </span>
+                      <StatusBadge status={r.status} label={label(RUN_STATUS_LABEL, r.status)} />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <EmptyState>
+                Запусков пока нет. {can('POST /api/v1/simulation-runs') && <Link to="/simulation">Запустить первое моделирование</Link>}
+              </EmptyState>
+            )}
+          </Card>
+        )}
       </div>
+
+      <details className="sources-note">
+        <summary>Какие данные показаны на этой странице</summary>
+        <p>
+          Показатели взяты с сервера AEGIS: {allSources.map((s) => SOURCE_LABEL[s.id]).join(', ')}. Расчётных «индексов» на этой
+          странице нет.
+        </p>
+        <p>
+          Пока не показываются: общий индекс защищённости, инциденты и сигналы мониторинга, состояние отдельных направлений защиты.
+          Сервер эти данные не передаёт; блоки появятся, когда источник будет подключён.
+        </p>
+      </details>
     </>
   );
 }
