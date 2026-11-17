@@ -503,7 +503,10 @@ a.list-row:hover { text-decoration: none; background: rgba(83, 230, 194, 0.04); 
   .shell { grid-template-columns: 264px 1fr; }
 }
 @media (max-width: 1024px) {
-  .shell { grid-template-columns: 1fr; }
+  .shell { grid-template-columns: minmax(0, 1fr); }
+  /* навигация прокручивается внутри своей строки и не расширяет страницу */
+  .sidebar { min-width: 0; }
+  .nav { max-width: 100%; }
 }
 @media (max-width: 640px) {
   .page-header h1 { font-size: 28px; }
