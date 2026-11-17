@@ -270,34 +270,27 @@ test('11. hash сохраняется через вход: старый URL → 
   await expect(shell(pg, 'console')).toBeVisible();
 });
 
-test('12. пользователь без разрешений не заперт: перехода в консоль нет, из консоли есть выход', async ({ page: pg }) => {
+test('12. пользователь без ролей: выход в рабочую панель есть всегда (прямой /console и старый URL)', async ({ page: pg }) => {
+  // По матрице backend GET /models и GET /simulation-capabilities разрешены любому вошедшему
+  // пользователю (permissions = []), поэтому даже без ролей у него есть разделы консоли
+  // «Инфраструктура» и «Система». Случай «ни одного раздела консоли» проверяется unit-тестом
+  // компонентов (src/components/contourSwitch.test.ts) — permissions backend не меняются.
   await mockApi(pg, { loggedIn: true, as: 'roleless-user' });
 
-  // рабочая панель: только текущий пункт «Рабочая панель», ссылки в консоль нет
   await pg.goto('/workspace');
   await expect(shell(pg, 'workspace')).toBeVisible();
-  await expect(switcher(pg).getByRole('link', { name: 'Техническая консоль' })).toHaveCount(0);
-  await expect(switcher(pg).getByText('Техническая консоль')).toHaveCount(0);
   await expect(switcher(pg).getByRole('link', { name: 'Рабочая панель' })).toHaveAttribute('aria-current', 'true');
 
-  // прямой /console: каталог пуст, но есть два видимых выхода в рабочую панель
+  // прямой /console: видимая ссылка «Рабочая панель» ведёт на /workspace
   await pg.goto('/console');
   await expect(shell(pg, 'console')).toBeVisible();
-  await expect(pg.getByText('Вашей роли не доступен ни один модуль консоли.')).toBeVisible();
-  await expect(pg.getByRole('link', { name: 'Вернуться в рабочую панель' })).toHaveAttribute('href', '/workspace');
-  await expect(switcher(pg).getByRole('link', { name: 'Техническая консоль' })).toHaveCount(0);
   const back = switcher(pg).getByRole('link', { name: 'Рабочая панель' });
   await expect(back).toBeVisible();
   await expect(back).toHaveAttribute('href', '/workspace');
   await back.click();
   await expect(pg).toHaveURL(/\/workspace$/);
 
-  // действие пустого состояния ведёт туда же
-  await pg.goto('/console');
-  await pg.getByRole('link', { name: 'Вернуться в рабочую панель' }).click();
-  await expect(pg).toHaveURL(/\/workspace$/);
-
-  // старый адрес → консоль → выход в рабочую панель остаётся
+  // старый адрес → консоль (query и hash сохранены) → выход в рабочую панель остаётся
   await pg.goto('/risks?view=all#top');
   await expect.poll(() => fullPath(pg)).toBe('/console/risks?view=all#top');
   const back2 = switcher(pg).getByRole('link', { name: 'Рабочая панель' });
