@@ -426,7 +426,7 @@ export function ExternalDatasetsPage() {
       <PageHeader
         title="Внешние датасеты"
         subtitle="Реестр, карантин, проверка, приватность, происхождение и утверждение внешних данных"
-        actions={assetId ? <Link className="btn" to="/risks/datasets">Все датасеты</Link> : undefined}
+        actions={assetId ? <Link className="btn" to="/console/risks/datasets">Все датасеты</Link> : undefined}
       />
       <Notice tone="info">
         Здесь — только <strong>внешние</strong> датасеты (dataset_mode: external). Встроенные ML-модели платформы остаются synthetic-only

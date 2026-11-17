@@ -2,6 +2,7 @@
 // Только подтверждённые серверные данные; запросы, запрещённые роли, не выполняются.
 
 import { Link } from 'react-router';
+import { consoleUrl, ROUTES } from '../routes';
 import { useControlSets, useModels, useRiskDashboard, useRisks, useRuns, useScenarios } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { rolesAllowed, type Operation } from '../auth/rbac';
@@ -10,9 +11,11 @@ import { ErrorPanel } from '../components/ErrorPanel';
 import { Icon, type IconName } from '../components/Icon';
 import { Card, DateTime, EmptyState, PageHeader, Spinner, StatusBadge } from '../components/ui';
 import { label, roleLabel, RUN_STATUS_LABEL } from '../lib/labels';
-import { attentionItems, bandBreakdown, count, SOURCE_LABEL, workflowSteps, type Severity, type SourceId, type StepState, type WorkflowStep } from '../lib/overview';
+import { attentionItems, bandBreakdown, count, SOURCE_LABEL, TO_CONSOLE, workflowSteps, type Severity, type SourceId, type StepState, type WorkflowStep } from '../lib/overview';
 
 const ATTENTION_LIMIT = 6;
+
+const ToConsole = () => <span className="to-console">{TO_CONSOLE}</span>;
 
 const SEVERITY: Record<Severity, { icon: IconName; tone: string; text: string }> = {
   critical: { icon: 'alert', tone: 'coral', text: 'Критично' },
@@ -64,7 +67,7 @@ function Workflow({ steps, onRetry }: { steps: WorkflowStep[]; onRetry: (sources
                   </span>
                 )}
                 <Link to={s.to} className={`btn btn--sm ${s.state === 'next' ? 'btn--accent' : 'btn--ghost'}`}>
-                  {s.cta} <Icon name="chevronRight" size={16} />
+                  {s.cta} <ToConsole /> <Icon name="chevronRight" size={16} />
                 </Link>
               </div>
             )}
@@ -158,7 +161,8 @@ export function OverviewPage() {
             value={dashboard.data?.by_band.critical ?? (dashboard.data ? 0 : undefined)}
             hint={dashboard.data ? `высоких: ${dashboard.data.by_band.high ?? 0} · всего в реестре: ${dashboard.data.total}` : undefined}
             loading={dashboard.isLoading}
-            to="/risks"
+            to={ROUTES.risks}
+            linkNote={TO_CONSOLE}
           />
         )}
         {canDashboard && (
@@ -169,7 +173,8 @@ export function OverviewPage() {
             value={dashboard.data?.open_actions}
             hint={dashboard.data ? `просрочено: ${dashboard.data.overdue_actions}` : undefined}
             loading={dashboard.isLoading}
-            to="/risks"
+            to={ROUTES.risks}
+            linkNote={TO_CONSOLE}
           />
         )}
         {canRuns && (
@@ -180,7 +185,8 @@ export function OverviewPage() {
             value={runs.data?.total}
             hint={runs.data ? `выполняется: ${activeRuns} · с ошибкой: ${failedRuns}${runs.data.total > runItems.length ? ` (из последних ${runItems.length})` : ''}` : undefined}
             loading={runs.isLoading}
-            to="/simulation/runs"
+            to={ROUTES.runs}
+            linkNote={TO_CONSOLE}
           />
         )}
         <Kpi
@@ -190,7 +196,8 @@ export function OverviewPage() {
           value={models.data ? publishedModels : undefined}
           hint={models.data ? `всего версий: ${models.data.total} · на проверке: ${validatingModels}` : undefined}
           loading={models.isLoading}
-          to="/infrastructure/models"
+          to={ROUTES.models}
+          linkNote={TO_CONSOLE}
         />
       </div>
 
@@ -215,6 +222,7 @@ export function OverviewPage() {
                           <span className={`attention__sev attention__sev--${sev.tone}`}>{sev.text}</span> · {a.meta}
                         </span>
                       </span>
+                      <ToConsole />
                       <Icon name="chevronRight" />
                     </Link>
                   </li>
@@ -239,7 +247,7 @@ export function OverviewPage() {
 
       <div className="grid-2">
         {canDashboard && (
-          <Card title="Риски по уровню" actions={<Link to="/risks" className="btn btn--sm btn--ghost">Реестр рисков</Link>}>
+          <Card title="Риски по уровню" actions={<Link to={ROUTES.risks} className="btn btn--sm btn--ghost">Реестр рисков <ToConsole /></Link>}>
             {dashboard.error ? (
               <ErrorPanel error={dashboard.error} compact onRetry={() => dashboard.refetch()} />
             ) : dashboard.isLoading ? (
@@ -258,7 +266,7 @@ export function OverviewPage() {
               </ul>
             ) : (
               <EmptyState>
-                Риски ещё не зарегистрированы. Результат моделирования можно перенести в <Link to="/risks">реестр рисков</Link>.
+                Риски ещё не зарегистрированы. Результат моделирования можно перенести в <Link to={ROUTES.risks}>реестр рисков <ToConsole /></Link>.
               </EmptyState>
             )}
             <p className="small muted">Уровень — после мер защиты, если остаточный риск оценён, иначе до мер.</p>
@@ -266,7 +274,7 @@ export function OverviewPage() {
         )}
 
         {canRuns && (
-          <Card title="Последние запуски" actions={<Link to="/simulation/runs" className="btn btn--sm btn--ghost">Все запуски</Link>}>
+          <Card title="Последние запуски" actions={<Link to={ROUTES.runs} className="btn btn--sm btn--ghost">Все запуски <ToConsole /></Link>}>
             {runs.error ? (
               <ErrorPanel error={runs.error} compact onRetry={() => runs.refetch()} />
             ) : runs.isLoading ? (
@@ -275,12 +283,13 @@ export function OverviewPage() {
               <ul className="runs-mini">
                 {recentRuns.map((r) => (
                   <li key={r.id}>
-                    <Link to={`/simulation/runs/${r.id}`} className="runs-mini__row">
+                    <Link to={consoleUrl.run(r.id)} className="runs-mini__row">
                       <span className="runs-mini__main">
                         <span>{scenarioName(r.scenario_version_id)}</span>
                         <span className="muted small">
                           <DateTime value={r.created_at} /> · {r.control_set_id ? 'с мерами защиты' : 'без мер защиты'}
                         </span>
+                        <ToConsole />
                       </span>
                       <StatusBadge status={r.status} label={label(RUN_STATUS_LABEL, r.status)} />
                     </Link>
@@ -289,7 +298,7 @@ export function OverviewPage() {
               </ul>
             ) : (
               <EmptyState>
-                Запусков пока нет. {can('POST /api/v1/simulation-runs') && <Link to="/simulation">Запустить первое моделирование</Link>}
+                Запусков пока нет. {can('POST /api/v1/simulation-runs') && <Link to={ROUTES.simulation}>Запустить первое моделирование <ToConsole /></Link>}
               </EmptyState>
             )}
           </Card>

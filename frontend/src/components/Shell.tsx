@@ -1,0 +1,186 @@
+// Общий каркас обоих контуров: статус сервера, пользователь и роль, переключатель контуров,
+// хлебные крошки. Навигация и бренд задаются отдельными layout (WorkspaceLayout, ConsoleLayout).
+
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
+import { useAuth } from '../auth/AuthProvider';
+import { useReady, useVersion } from '../api/queries';
+import { readyState } from '../lib/health';
+import { roleLabel } from '../lib/labels';
+import { breadcrumbs, consoleAvailable, CONTOUR, visibleSections, type NavSection } from '../navigation';
+import type { Contour } from '../routes';
+import { Icon } from './Icon';
+
+/** Состояние сервера понятными словами; технические детали — в подсказке. */
+const SERVER_TEXT: Record<'ok' | 'warn' | 'error' | 'muted', string> = {
+  ok: 'доступен',
+  warn: 'требует внимания',
+  error: 'недоступен',
+  muted: 'проверка…',
+};
+
+function ServerHealth() {
+  const ready = useReady();
+  const version = useVersion();
+  const st = readyState(ready);
+  const tech = [`API: ${st.text}`, ready.data ? `database: ${ready.data.database}` : '', version.data ? `backend ${version.data.version}` : '']
+    .filter(Boolean)
+    .join(' · ');
+  return (
+    <div className="api-health" title={tech}>
+      <span className={`dot dot--${st.tone}`} aria-hidden="true" />
+      <span>Сервер: {SERVER_TEXT[st.tone]}</span>
+    </div>
+  );
+}
+
+function initials(name: string) {
+  const parts = name.split(/[\s._-]+/).filter(Boolean);
+  return ((parts[0]?.[0] ?? '') + (parts[1]?.[0] ?? '')).toUpperCase() || '?';
+}
+
+function UserMenu() {
+  const { user, roles, logout } = useAuth();
+  const navigate = useNavigate();
+  const name = user?.username || 'Пользователь';
+  const roleText = roles.length ? roles.map(roleLabel).join(', ') : 'роль не назначена';
+  return (
+    <details className="user-menu">
+      <summary aria-label={`Пользователь ${name}`}>
+        <span className="user-menu__who" aria-hidden="true">
+          <span className="user-menu__login">{name}</span>
+          <span className="user-menu__role">{roleText}</span>
+        </span>
+        <span className="avatar" aria-hidden="true">{initials(name)}</span>
+        <Icon name="chevronDown" size={18} />
+      </summary>
+      <div className="user-menu__panel">
+        <div>
+          <div className="user-menu__name">{name}</div>
+          <div className="muted small">{roleText}</div>
+        </div>
+        <button
+          type="button"
+          className="btn btn--block"
+          onClick={async () => {
+            await logout().catch(() => undefined);
+            navigate('/login', { replace: true });
+          }}
+        >
+          Выйти
+        </button>
+      </div>
+    </details>
+  );
+}
+
+/**
+ * Явный переключатель контуров. Переход — клиентский (без перезагрузки), поэтому сессия и кэш
+ * запросов сохраняются. Если роли недоступен ни один раздел консоли, ссылки «Техническая консоль»
+ * нет; при этом «Рабочая панель» остаётся всегда — в том числе когда пользователь попал в консоль
+ * по закладке, старому или прямому адресу, — чтобы у него был видимый выход.
+ */
+export function ContourSwitch({ current }: { current: Contour }) {
+  const { can } = useAuth();
+  const consoleOk = consoleAvailable(can);
+  const contours = (['workspace', 'console'] as const).filter((c) => c === 'workspace' || consoleOk || c === current);
+  return (
+    <nav className="contour-switch" aria-label="Переключение контура">
+      {contours.map((c) => {
+        const cls = `contour-switch__link ${c === current ? 'contour-switch__link--current' : ''}`;
+        const body = (
+          <>
+            <Icon name={c === 'workspace' ? 'home' : 'cpu'} size={18} />
+            <span>{CONTOUR[c].label}</span>
+          </>
+        );
+        // консоль без доступных разделов — только отметка текущего контура, не ссылка
+        if (c === 'console' && !consoleOk) {
+          return (
+            <span key={c} className={cls} aria-current="true">
+              {body}
+            </span>
+          );
+        }
+        return (
+          <Link key={c} to={CONTOUR[c].home} className={cls} aria-current={c === current ? 'true' : undefined}>
+            {body}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
+function Breadcrumbs() {
+  const { pathname } = useLocation();
+  const crumbs = breadcrumbs(pathname);
+  if (!crumbs.length) return null;
+  return (
+    <nav className="crumbs" aria-label="Расположение">
+      <ol>
+        {crumbs.map((c, i) => (
+          <li key={`${i}-${c.label}`}>
+            {c.to ? <Link to={c.to}>{c.label}</Link> : <span aria-current="page">{c.label}</span>}
+          </li>
+        ))}
+      </ol>
+    </nav>
+  );
+}
+
+/** Каркас контура: бренд, переключатель, навигация, статус сервера, верхняя строка, содержимое. */
+export function Shell({ contour, nav, navLabel }: { contour: Contour; nav: NavSection[]; navLabel: string }) {
+  const { can } = useAuth();
+  const sections = visibleSections(nav, can);
+  const c = CONTOUR[contour];
+  return (
+    <div className={`shell shell--${contour}`} data-contour={contour}>
+      <a
+        href="#main"
+        className="skip-link"
+        onClick={(e) => {
+          // фокус переносится явно: hash-переход в SPA не гарантирует фокус на <main>
+          e.preventDefault();
+          document.getElementById('main')?.focus();
+        }}
+      >
+        К содержимому
+      </a>
+      <aside className="sidebar" aria-label={`Навигация: ${c.label.toLowerCase()}`}>
+        <Link to={c.home} className="brand" aria-label={`${c.title} — ${c.label}`}>
+          <img src="/favicon.svg" alt="" width={36} height={36} />
+          <span aria-hidden="true">
+            <span className="brand__name">{c.title}</span>
+            <span className="brand__sub">{c.label}</span>
+          </span>
+        </Link>
+        <ContourSwitch current={contour} />
+        <nav className="nav" aria-label={navLabel}>
+          {sections.map((n) => (
+            <NavLink key={n.to} to={n.to} end={n.end} className={({ isActive }) => `nav-link ${isActive ? 'nav-link--active' : ''}`}>
+              <Icon name={n.icon} size={22} />
+              <span className="nav-link__text">
+                <span className="nav-link__label">{n.label}</span>
+                <span className="nav-link__desc"><span className="sr-only"> — </span>{n.description}</span>
+              </span>
+            </NavLink>
+          ))}
+        </nav>
+        <div className="sidebar__foot">
+          <ServerHealth />
+        </div>
+      </aside>
+      <div className="main-col">
+        <header className="topbar">
+          <div className="topbar__context">
+            <Breadcrumbs />
+          </div>
+          <UserMenu />
+        </header>
+        <main id="main" className="content" tabIndex={-1}>
+          <Outlet />
+        </main>
+      </div>
+    </div>
+  );
+}

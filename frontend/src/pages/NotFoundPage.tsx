@@ -6,7 +6,7 @@ export function NotFoundPage() {
     <>
       <PageHeader title="Страница не найдена" />
       <EmptyState>
-        Такого раздела нет. <Link to="/">На обзор</Link>
+        Такого раздела нет. <Link to="/workspace">На обзор</Link>
       </EmptyState>
     </>
   );

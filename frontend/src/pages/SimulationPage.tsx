@@ -49,7 +49,7 @@ function Chain({ run }: { run: RunRead | undefined }) {
         ))}
       </div>
       <p className="small muted">
-        Запуск <Link to={`/simulation/runs/${run.id}`}>{run.id.slice(0, 8)}</Link> · <DateTime value={run.finished_at ?? run.updated_at} />
+        Запуск <Link to={`/console/simulation/runs/${run.id}`}>{run.id.slice(0, 8)}</Link> · <DateTime value={run.finished_at ?? run.updated_at} />
         {steps.length > shown.length && ` · показаны первые ${shown.length} шагов из ${steps.length}`}. Этапы kill chain (разведка → доступ → закрепление → распространение → воздействие) в API 0.13.0 не передаются.
       </p>
     </>
@@ -115,7 +115,7 @@ export function SimulationPage() {
     if (accepted) {
       idem.current = newIdempotencyKey();
       toast(`Стимуляция поставлена в очередь: ${accepted.status}`);
-      navigate(`/simulation/runs/${accepted.run_id}`);
+      navigate(`/console/simulation/runs/${accepted.run_id}`);
     }
   };
 
@@ -125,7 +125,7 @@ export function SimulationPage() {
     { key: 't', header: 'Тип', render: (r) => (r.control_set_id ? <span className="tag tag--treated">Treated</span> : <span className="tag">Baseline</span>) },
     { key: 'st', header: 'Статус', render: (r) => <StatusBadge status={r.status} /> },
     { key: 'p', header: 'Прогресс', align: 'right', render: (r) => `${r.progress_percent} %` },
-    { key: 'o', header: '', render: (r) => <Link to={`/simulation/runs/${r.id}`} className="icon-btn" aria-label={`Открыть запуск ${r.id.slice(0, 8)}`}><Icon name="chevronRight" /></Link> },
+    { key: 'o', header: '', render: (r) => <Link to={`/console/simulation/runs/${r.id}`} className="icon-btn" aria-label={`Открыть запуск ${r.id.slice(0, 8)}`}><Icon name="chevronRight" /></Link> },
   ];
 
   const loadErr = scenarios.error || paramSets.error || controls.error;
@@ -136,8 +136,8 @@ export function SimulationPage() {
       <SubNav items={SIM_NAV} label="Подразделы: моделирование атак" />
 
       <div className="kpis">
-        <Kpi icon="target" label="Готовые сценарии" value={scenarios.data ? published.length : undefined} loading={scenarios.isLoading} to="/simulation/scenarios" />
-        <Kpi icon="play" label="Запущено" tone="steel" value={runs.data?.total} loading={runs.isLoading} to="/simulation/runs" />
+        <Kpi icon="target" label="Готовые сценарии" value={scenarios.data ? published.length : undefined} loading={scenarios.isLoading} to="/console/simulation/scenarios" />
+        <Kpi icon="play" label="Запущено" tone="steel" value={runs.data?.total} loading={runs.isLoading} to="/console/simulation/runs" />
         <Kpi icon="chart" label="Средний результат" unavailable="процент результата запуска" />
         <Kpi icon="alert" label="Требуют улучшения" tone="amber" unavailable="выявленные пробелы защиты" />
       </div>
@@ -145,7 +145,7 @@ export function SimulationPage() {
       {loadErr && <ErrorPanel error={loadErr} />}
 
       <div className="grid-main">
-        <Card title="Сценарии атак" actions={<Link to="/simulation/scenarios" className="btn btn--sm btn--ghost">Все сценарии</Link>}>
+        <Card title="Сценарии атак" actions={<Link to="/console/simulation/scenarios" className="btn btn--sm btn--ghost">Все сценарии</Link>}>
           {scenarios.isLoading ? (
             <Spinner />
           ) : published.length ? (
@@ -222,8 +222,8 @@ export function SimulationPage() {
         <Chain run={lastCompleted} />
       </Card>
 
-      <Card title="Последние запуски" actions={<Link to="/simulation/runs" className="btn btn--sm btn--ghost">Все запуски</Link>}>
-        <DataTable columns={runCols} rows={runs.data ? recent : undefined} rowKey={(r) => r.id} loading={runs.isLoading} error={runs.error} onRetry={() => runs.refetch()} empty="Запусков пока нет" onRowClick={(r) => navigate(`/simulation/runs/${r.id}`)} />
+      <Card title="Последние запуски" actions={<Link to="/console/simulation/runs" className="btn btn--sm btn--ghost">Все запуски</Link>}>
+        <DataTable columns={runCols} rows={runs.data ? recent : undefined} rowKey={(r) => r.id} loading={runs.isLoading} error={runs.error} onRetry={() => runs.refetch()} empty="Запусков пока нет" onRowClick={(r) => navigate(`/console/simulation/runs/${r.id}`)} />
         <p className="small muted">Результат в процентах и выявленные пробелы защиты в API 0.13.0 не передаются; impact score и каскад — на странице запуска.</p>
       </Card>
     </>

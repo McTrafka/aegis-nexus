@@ -59,6 +59,8 @@ export const USERS = {
   // роли без административных прав — для проверок навигации и обзора по ролям
   'viewer-only': fx('UserSummary', { id: '00000000-0000-4000-8000-0000000000dd', username: 'viewer-only', roles: ['Viewer'] }),
   'modeler-only': fx('UserSummary', { id: '00000000-0000-4000-8000-0000000000ee', username: 'modeler-only', roles: ['Modeler'] }),
+  // пользователь без ролей (нет ни одного разрешения) — проверка, что его не запирает в консоли
+  'roleless-user': fx('UserSummary', { id: '00000000-0000-4000-8000-0000000000ff', username: 'roleless-user', roles: [] }),
 } as const;
 export type MockUser = keyof typeof USERS;
 const mk = (id: string, name: string, status: 'published' | 'validating', v: number) =>

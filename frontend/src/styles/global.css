@@ -520,3 +520,56 @@ a.list-row:hover { text-decoration: none; background: rgba(83, 230, 194, 0.04); 
 }
 .workflow__error { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; color: var(--warn); }
 .workflow__step--error .workflow__state { color: var(--warn); font-weight: 600; }
+
+/* ---------- контуры: Рабочая панель и Техническая консоль ---------- */
+a.brand:hover { text-decoration: none; }
+.shell--console .sidebar { background: linear-gradient(180deg, #0a2030, var(--bg-deep)); }
+.shell--console .brand__sub { color: var(--steel); }
+.contour-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: var(--r); background: var(--bg-deep); border: 1px solid var(--border); }
+.contour-switch__link { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--hit); padding: 4px 8px; border-radius: var(--r-sm); color: var(--text-2); font-size: 13px; line-height: 1.2; text-align: center; }
+.contour-switch__link:hover { background: var(--surface); color: var(--text); text-decoration: none; }
+.contour-switch__link--current { background: var(--accent-soft); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent-line); }
+.shell--console .contour-switch__link--current { background: var(--steel-soft); color: var(--steel); box-shadow: inset 0 0 0 1px rgba(143, 201, 232, 0.45); }
+.contour-switch__link .icon { flex: none; }
+
+.crumbs ol { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; list-style: none; margin: 0; padding: 0; font-size: 14px; min-width: 0; }
+.crumbs li { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--muted); }
+.crumbs li + li::before { content: '›'; color: var(--muted); }
+.crumbs a { color: var(--text-2); }
+.crumbs a:hover { color: var(--text); }
+.crumbs [aria-current='page'] { color: var(--text); font-weight: 600; }
+
+.to-console { display: inline-flex; align-items: center; padding: 1px 8px; border-radius: 999px; border: 1px solid rgba(143, 201, 232, 0.35); color: var(--steel); font-size: 11.5px; font-weight: 500; white-space: nowrap; line-height: 1.5; }
+.attention__row { grid-template-columns: 40px minmax(0, 1fr) auto auto; }
+.runs-mini__row .to-console { align-self: flex-start; margin-top: 2px; }
+.kpi__go { margin-top: 4px; color: var(--steel); font-size: 12px; }
+
+.modules { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: var(--s2); }
+.module { display: flex; flex-direction: column; gap: var(--s1); padding: var(--s2) var(--s3); border-radius: var(--r-lg); border: 1px solid var(--border); background: var(--surface); min-width: 0; }
+.module__title { display: flex; align-items: center; gap: 12px; margin: 0; font-size: 18px; }
+.module__icon { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: var(--steel-soft); color: var(--steel); flex: none; }
+.module__desc { margin: 0; color: var(--muted); font-size: 14px; }
+.module__links { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.module__links a { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: var(--hit); padding: 0 8px; margin: 0 -8px; border-radius: var(--r-sm); color: var(--text-2); }
+.module__links a:hover { background: var(--surface-2); color: var(--text); text-decoration: none; }
+
+@media (max-width: 1024px) {
+  .sidebar .brand { order: 1; }
+  .sidebar__foot { order: 2; }
+  .contour-switch { order: 3; width: 100%; }
+  .nav { order: 4; }
+}
+/* длинные названия разделов консоли переносятся в боковой панели; в строке навигации (≤1024) — нет */
+@media (min-width: 1025px) {
+  .nav-link__label { white-space: normal; }
+}
+@media (max-width: 640px) {
+  .module { padding: var(--s2); }
+  /* кнопки обзора с подписью «Открыть в консоли» не выходят за карточку */
+  .card__head { flex-wrap: wrap; }
+  .btn:has(.to-console) { white-space: normal; flex-wrap: wrap; justify-content: flex-start; max-width: 100%; row-gap: 4px; padding-top: 6px; padding-bottom: 6px; text-align: left; }
+  .attention__row { grid-template-columns: 40px minmax(0, 1fr) auto; }
+  .attention__row .to-console { grid-column: 2; grid-row: 2; justify-self: start; }
+  .attention__row > .icon { grid-column: 3; grid-row: 1 / span 2; }
+  .attention__icon { grid-row: 1 / span 2; }
+}

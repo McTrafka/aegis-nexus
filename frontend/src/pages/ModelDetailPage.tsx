@@ -307,7 +307,7 @@ export function ModelDetailPage() {
         onSuccess: (res) => {
           close();
           toast(`${def.label}: выполнено`);
-          if (def.action === 'version' && res.data.id !== id) navigate(`/infrastructure/models/${res.data.id}`);
+          if (def.action === 'version' && res.data.id !== id) navigate(`/console/infrastructure/models/${res.data.id}`);
         },
         onError: close,
       },
@@ -359,7 +359,7 @@ export function ModelDetailPage() {
     <>
       <PageHeader
         title={model.name}
-        subtitle={<><Link to="/infrastructure/models">Модели</Link> / v{model.version_no}</>}
+        subtitle={<><Link to="/console/infrastructure/models">Модели</Link> / v{model.version_no}</>}
         actions={
           <>
             {can('POST /api/v1/models/{model_id}/validate') && (

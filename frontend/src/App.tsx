@@ -1,13 +1,16 @@
 import type { ReactNode } from 'react';
-import { createBrowserRouter, Navigate, Outlet, RouterProvider, useLocation, useParams } from 'react-router';
+import { createBrowserRouter, Navigate, Outlet, RouterProvider, useLocation } from 'react-router';
 import { AuthProvider, useAuth } from './auth/AuthProvider';
 import { SubNav } from './components/blocks';
-import { Layout } from './components/Layout';
+import { ConsoleLayout } from './layouts/ConsoleLayout';
+import { WorkspaceLayout } from './layouts/WorkspaceLayout';
+import { LEGACY_ROUTE_PATTERNS, legacyRedirect, ROUTES } from './routes';
 import type { NavItem } from './navigation';
 import { Spinner } from './components/ui';
 import { ToastProvider } from './components/Toast';
 import { LoginPage } from './pages/LoginPage';
 import { OverviewPage } from './pages/OverviewPage';
+import { ConsoleHomePage } from './pages/ConsoleHomePage';
 import { INFRA_NAV, InfrastructurePage } from './pages/InfrastructurePage';
 import { ModelsPage } from './pages/ModelsPage';
 import { ModelDetailPage } from './pages/ModelDetailPage';
@@ -34,7 +37,8 @@ function RequireAuth() {
     );
   }
   if (state === 'anonymous') {
-    const next = encodeURIComponent(loc.pathname + loc.search);
+    // полный адрес, включая hash: после входа пользователь возвращается ровно туда, куда шёл
+    const next = encodeURIComponent(loc.pathname + loc.search + loc.hash);
     return <Navigate to={`/login?next=${next}`} replace />;
   }
   return <Outlet />;
@@ -63,11 +67,10 @@ const infra = (el: ReactNode) => <Section nav={INFRA_NAV} label="Подразд�
 const risk = (el: ReactNode) => <Section nav={RISK_NAV} label="Подразделы: риски и реагирование">{el}</Section>;
 const sim = (el: ReactNode) => <Section nav={SIM_NAV} label="Подразделы: моделирование атак">{el}</Section>;
 
-/** Старые адреса 0.2.0 → новая структура. */
-function Redirect({ to }: { to: (p: Record<string, string | undefined>) => string }) {
-  const p = useParams();
+/** Старые адреса (до разделения на контуры) → консоль; ID, вложенный путь, query и hash сохраняются. */
+function LegacyRedirect() {
   const loc = useLocation();
-  return <Navigate to={to(p) + loc.search} replace />;
+  return <Navigate to={legacyRedirect(loc.pathname, loc.search, loc.hash) ?? ROUTES.workspace} replace />;
 }
 
 const router = createBrowserRouter([
@@ -75,39 +78,40 @@ const router = createBrowserRouter([
     element: <Root />,
     children: [
       { path: '/login', element: <LoginPage /> },
+      // старые адреса перенаправляются до проверки сессии: next= после входа — уже канонический
+      ...LEGACY_ROUTE_PATTERNS.map((path) => ({ path, element: <LegacyRedirect /> })),
       {
         element: <RequireAuth />,
         children: [
+          { index: true, element: <Navigate to={ROUTES.workspace} replace /> },
           {
-            element: <Layout />,
+            element: <WorkspaceLayout />,
             children: [
-              { index: true, element: <OverviewPage /> },
-              { path: 'infrastructure', element: <InfrastructurePage /> },
-              { path: 'infrastructure/models', element: infra(<ModelsPage />) },
-              { path: 'infrastructure/models/:id', element: infra(<ModelDetailPage />) },
-              { path: 'infrastructure/import', element: infra(<ImportPage />) },
-              { path: 'simulation', element: <SimulationPage /> },
-              { path: 'simulation/runs', element: sim(<RunsPage />) },
-              { path: 'simulation/runs/:id', element: sim(<RunDetailPage />) },
-              { path: 'simulation/compare', element: sim(<ComparePage />) },
-              { path: 'simulation/scenarios', element: sim(<ScenariosPage />) },
-              { path: 'simulation/parameters', element: sim(<ParameterSetsPage />) },
-              { path: 'simulation/controls', element: sim(<ControlsPage />) },
-              { path: 'risks', element: risk(<RisksPage />) },
-              { path: 'risks/datasets', element: risk(<ExternalDatasetsPage />) },
-              { path: 'settings', element: <SettingsPage /> },
-              // совместимость со ссылками 0.2.0
-              { path: 'models', element: <Redirect to={() => '/infrastructure/models'} /> },
-              { path: 'models/:id', element: <Redirect to={(p) => `/infrastructure/models/${p.id}`} /> },
-              { path: 'runs', element: <Redirect to={() => '/simulation/runs'} /> },
-              { path: 'runs/new', element: <Redirect to={() => '/simulation'} /> },
-              { path: 'runs/:id', element: <Redirect to={(p) => `/simulation/runs/${p.id}`} /> },
-              { path: 'compare', element: <Redirect to={() => '/simulation/compare'} /> },
-              { path: 'scenarios', element: <Redirect to={() => '/simulation/scenarios'} /> },
-              { path: 'parameters', element: <Redirect to={() => '/simulation/parameters'} /> },
-              { path: 'controls', element: <Redirect to={() => '/simulation/controls'} /> },
-              { path: 'ml', element: <Redirect to={() => '/risks'} /> },
+              { path: ROUTES.workspace, element: <OverviewPage /> },
+              // будущие сценарии рабочей панели; пока — честное «нет такой страницы»
+              { path: `${ROUTES.workspace}/*`, element: <NotFoundPage /> },
               { path: '*', element: <NotFoundPage /> },
+            ],
+          },
+          {
+            element: <ConsoleLayout />,
+            children: [
+              { path: ROUTES.console, element: <ConsoleHomePage /> },
+              { path: ROUTES.infrastructure, element: <InfrastructurePage /> },
+              { path: ROUTES.models, element: infra(<ModelsPage />) },
+              { path: ROUTES.model, element: infra(<ModelDetailPage />) },
+              { path: ROUTES.import, element: infra(<ImportPage />) },
+              { path: ROUTES.simulation, element: <SimulationPage /> },
+              { path: ROUTES.runs, element: sim(<RunsPage />) },
+              { path: ROUTES.run, element: sim(<RunDetailPage />) },
+              { path: ROUTES.compare, element: sim(<ComparePage />) },
+              { path: ROUTES.scenarios, element: sim(<ScenariosPage />) },
+              { path: ROUTES.parameters, element: sim(<ParameterSetsPage />) },
+              { path: ROUTES.controls, element: sim(<ControlsPage />) },
+              { path: ROUTES.risks, element: risk(<RisksPage />) },
+              { path: ROUTES.datasets, element: risk(<ExternalDatasetsPage />) },
+              { path: ROUTES.settings, element: <SettingsPage /> },
+              { path: `${ROUTES.console}/*`, element: <NotFoundPage /> },
             ],
           },
         ],

@@ -40,7 +40,7 @@ export function RunsPage() {
     { key: 'seed', header: 'Seed', render: (r) => <span className="mono">{r.master_seed}</span> },
     { key: 'iter', header: 'Итерации', align: 'right', render: (r) => (r.iteration_count === null ? '—' : `${formatNumber(r.iterations_completed ?? 0, 0)} / ${formatNumber(r.iteration_count, 0)}`) },
     { key: 'created', header: 'Создан', render: (r) => <DateTime value={r.created_at} /> },
-    { key: 'open', header: '', render: (r) => <Link to={`/simulation/runs/${r.id}`} className="btn btn--sm btn--ghost">Открыть</Link> },
+    { key: 'open', header: '', render: (r) => <Link to={`/console/simulation/runs/${r.id}`} className="btn btn--sm btn--ghost">Открыть</Link> },
   ];
 
   return (
@@ -50,8 +50,8 @@ export function RunsPage() {
         subtitle="deterministic и Monte Carlo, Baseline и Treated"
         actions={
           <>
-            <Link to="/simulation/compare" className="btn">Сравнить Baseline/Treated</Link>
-            {can('POST /api/v1/simulation-runs') && <Link to="/simulation" className="btn btn--primary">Новый запуск</Link>}
+            <Link to="/console/simulation/compare" className="btn">Сравнить Baseline/Treated</Link>
+            {can('POST /api/v1/simulation-runs') && <Link to="/console/simulation" className="btn btn--primary">Новый запуск</Link>}
           </>
         }
       />
@@ -73,7 +73,7 @@ export function RunsPage() {
           error={q.error}
           onRetry={() => q.refetch()}
           empty={status ? `Нет запусков со статусом ${status} на этой странице` : 'Запусков нет'}
-          onRowClick={(r) => navigate(`/simulation/runs/${r.id}`)}
+          onRowClick={(r) => navigate(`/console/simulation/runs/${r.id}`)}
         />
         {q.data && <Pager offset={offset} limit={PAGE_MAX} total={q.data.total} onChange={(o) => setParam('offset', o ? String(o) : '')} />}
       </Card>

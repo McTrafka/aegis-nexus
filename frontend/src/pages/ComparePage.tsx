@@ -182,7 +182,7 @@ export function ComparePage() {
             </Card>
           )}
           <p className="small muted">
-            Открыть запуски: <Link to={`/simulation/runs/${baselineId}`}>baseline</Link> · <Link to={`/simulation/runs/${treatedId}`}>treated</Link>
+            Открыть запуски: <Link to={`/console/simulation/runs/${baselineId}`}>baseline</Link> · <Link to={`/console/simulation/runs/${treatedId}`}>treated</Link>
           </p>
         </>
       )}

@@ -1,6 +1,9 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { ModelRead, RiskDashboard, RiskRead, RunRead, ScenarioVersionRead } from '../api/types';
-import { attentionItems, bandBreakdown, count, currentBand, findComparablePair, isComparablePair, workflowSteps } from './overview';
+import { attentionItems, bandBreakdown, count, currentBand, findComparablePair, isComparablePair, TO_CONSOLE, workflowSteps } from './overview';
+import { CONSOLE_ROUTES, matchesRoute } from '../routes';
 
 const T0 = '2026-11-01T00:00:00Z';
 const ID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -61,7 +64,7 @@ describe('overview: требует внимания', () => {
       `model-${ID(201)}`,
     ]);
     expect(items[2].title).toContain('Ransomware · v1');
-    expect(items[2].to).toBe(`/simulation/runs/${ID(101)}`);
+    expect(items[2].to).toBe(`/console/simulation/runs/${ID(101)}`);
   });
 
   it('без данных и без проблем — пусто, ничего не придумывает', () => {
@@ -123,7 +126,7 @@ describe('overview: рабочий путь', () => {
     expect(isComparablePair(base, treated)).toBe(true);
     const step = workflowSteps({ runs: [base, treated] }, all).find((s) => s.id === 'compare')!;
     expect(step.state).toBe('done');
-    expect(step.to).toBe(`/simulation/compare?baseline=${base.id}&treated=${treated.id}`);
+    expect(step.to).toBe(`/console/simulation/compare?baseline=${base.id}&treated=${treated.id}`);
     expect(step.cta).toBe('Открыть сравнение');
   });
 
@@ -212,5 +215,38 @@ describe('overview: уровни рисков и склонения', () => {
     expect(count(3, 'риск', 'риска', 'рисков')).toBe('3 риска');
     expect(count(11, 'риск', 'риска', 'рисков')).toBe('11 рисков');
     expect(count(22, 'риск', 'риска', 'рисков')).toBe('22 риска');
+  });
+});
+
+describe('ссылки обзора ведут в техническую консоль', () => {
+  it('все переходы «Требует внимания» и рабочего пути — существующие адреса консоли', () => {
+    const base = run(201, { status: 'completed' });
+    const treated = run(202, { status: 'completed', control_set_id: ID(900) });
+    const data = {
+      models: [model(1, 'published'), model(2, 'validating')],
+      scenarios: [scenario('published')],
+      controlSets: [],
+      runs: [run(101, { status: 'failed' }), base, treated],
+      runsTotal: 3,
+      risks: [risk(1, { latest_inherent_band: 'critical', open_action_count: 0 }), risk(2, { assessment_count: 0 })],
+      dashboard: dashboard({ total: 2, overdue_actions: 1 }),
+    };
+    const targets = [
+      ...attentionItems(data, () => 's').map((a) => a.to),
+      ...workflowSteps(data, all).map((s) => s.to),
+      ...workflowSteps({ ...data, runs: [] }, all).map((s) => s.to),
+    ];
+    expect(targets.length).toBeGreaterThan(8);
+    for (const to of targets) {
+      expect(to.startsWith('/console/'), to).toBe(true);
+      expect(matchesRoute(to, CONSOLE_ROUTES), to).toBe(true);
+    }
+  });
+
+  it('страница обзора не содержит жёстко заданных адресов — только константы маршрутов', () => {
+    const src = readFileSync(fileURLToPath(new URL('../pages/OverviewPage.tsx', import.meta.url)), 'utf8');
+    expect(src).not.toMatch(/to=["'`{]+\/(?!\/)/);
+    expect(src).toContain('<ToConsole />');
+    expect(TO_CONSOLE).toBe('Открыть в консоли');
   });
 });

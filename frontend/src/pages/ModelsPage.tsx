@@ -71,7 +71,7 @@ export function ModelsPage() {
   };
 
   const cols: Column<ModelRead>[] = [
-    { key: 'name', header: 'Название', render: (m) => <Link to={`/infrastructure/models/${m.id}`}>{m.name}</Link> },
+    { key: 'name', header: 'Название', render: (m) => <Link to={`/console/infrastructure/models/${m.id}`}>{m.name}</Link> },
     { key: 'status', header: 'Статус', render: (m) => <StatusBadge status={m.status} /> },
     { key: 'v', header: 'Версия', align: 'right', render: (m) => `v${m.version_no}` },
     { key: 'checksum', header: 'Checksum', render: (m) => <Checksum value={m.checksum} /> },
@@ -104,7 +104,7 @@ export function ModelsPage() {
           error={q.error}
           onRetry={() => q.refetch()}
           empty={status ? `Нет моделей со статусом ${status}` : 'Моделей пока нет'}
-          onRowClick={(m) => navigate(`/infrastructure/models/${m.id}`)}
+          onRowClick={(m) => navigate(`/console/infrastructure/models/${m.id}`)}
         />
         {q.data && <Pager offset={offset} limit={PAGE_MAX} total={q.data.total} onChange={(o) => setParam('offset', o ? String(o) : '')} />}
       </Card>
@@ -113,7 +113,7 @@ export function ModelsPage() {
           onDone={(m) => {
             setOpen(false);
             toast('Draft создан');
-            navigate(`/infrastructure/models/${m.id}`);
+            navigate(`/console/infrastructure/models/${m.id}`);
           }}
         />
       </Modal>
