@@ -114,7 +114,7 @@ def test_release_checks_are_read_only() -> None:
 
 def test_release_smoke_never_creates_mappings_or_publishes() -> None:
     text = SMOKE.read_text(encoding="utf-8")
-    assert 'EXPECTED_VERSION = "0.16.1-working"' in text
+    assert 'EXPECTED_VERSION = "0.16.2-working"' in text
     posts = re.findall(r'"POST", ([^,)]+)[,)]', text)
     assert sorted(posts) == sorted(['API + "/auth/login"', 'API + "/ml/datasets"', 'API + "/ml/models/train"',
                                     'API + "/auth/logout"'])

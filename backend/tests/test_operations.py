@@ -20,7 +20,7 @@ def test_version() -> None:
     assert response.status_code == 200
     body = response.json()
     assert body["name"] == "AEGIS NEXUS API"
-    assert body["version"] == "0.16.1-working"
+    assert body["version"] == "0.16.2-working"
     assert body["document_status"] == "IN REVIEW"
 
 

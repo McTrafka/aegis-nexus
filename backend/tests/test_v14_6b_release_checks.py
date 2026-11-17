@@ -34,6 +34,7 @@ MIGRATIONS = [
     "0011_external_dataset_reprofiling.sql",
     "0012_external_training_prep_worker.sql",
     "0013_security_definer_hardening.sql",
+    "0014_security_definer_owner_hardening.sql",
 ]
 
 

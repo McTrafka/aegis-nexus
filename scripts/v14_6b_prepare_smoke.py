@@ -30,7 +30,7 @@ Environment:
   AEGIS_SMOKE_USER_PASSWORD_FILE  optional 0600 password file; otherwise getpass
   AEGIS_SMOKE_VERSION_ID          control dataset version (dataset No. 2, v2)
   AEGIS_SMOKE_MAPPING_ID          its approved feature mapping
-  AEGIS_SMOKE_EXPECT_VERSION      default 0.16.1-working
+  AEGIS_SMOKE_EXPECT_VERSION      default 0.16.2-working
   AEGIS_SMOKE_EXPECT_ROWS         default 384
   AEGIS_SMOKE_EXPECT_GROUPS       default 16
   AEGIS_SMOKE_EXPECT_SPLIT        default 288/48/48
@@ -191,7 +191,7 @@ def ids() -> tuple[str, str]:
 
 
 def check_platform(session: Session) -> None:
-    expected = os.environ.get("AEGIS_SMOKE_EXPECT_VERSION", "0.16.1-working")
+    expected = os.environ.get("AEGIS_SMOKE_EXPECT_VERSION", "0.16.2-working")
     _, version = session.json("read API version", "GET", API + "/version")
     if version.get("version") != expected:
         fail(f"API version is {version.get('version')}, expected {expected}")

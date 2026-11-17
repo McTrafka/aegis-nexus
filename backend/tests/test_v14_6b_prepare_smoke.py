@@ -80,7 +80,7 @@ def handler_for(api: FakeApi):
             path = self.path.split("?")[0]
             state = api.state
             if path == "/api/v1/version":
-                return self.send(200, {"version": "0.16.1-working"})
+                return self.send(200, {"version": "0.16.2-working"})
             if path == "/api/v1/auth/me":
                 return self.send(200, {"roles": state["roles"]})
             if path == "/api/v1/ml-capabilities":

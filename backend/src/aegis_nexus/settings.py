@@ -15,11 +15,12 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "AEGIS NEXUS API"
-    # Version of the API contract (OpenAPI info.version). 0.16.1-working is a database
-    # security hotfix (migration 0013) with byte-identical operations and schemas, so the
-    # published contract stays 0.16.0-working; /api/v1/version reports app_version.
+    # Version of the API contract (OpenAPI info.version). 0.16.1-working and 0.16.2-working
+    # are database security hardening releases (migrations 0013 and 0014) with byte-identical
+    # operations and schemas, so the published contract stays 0.16.0-working;
+    # /api/v1/version reports app_version.
     api_contract_version: ClassVar[str] = "0.16.0-working"
-    app_version: str = "0.16.1-working"
+    app_version: str = "0.16.2-working"
     document_status: str = "IN REVIEW"
     environment: str = "demo"
 
