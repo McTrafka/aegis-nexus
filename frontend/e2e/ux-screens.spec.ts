@@ -26,7 +26,7 @@ for (const vp of VIEWPORTS) {
   });
 }
 
-for (const who of ['d.view', 'e.model'] as MockUser[]) {
+for (const who of ['viewer-only', 'modeler-only'] as MockUser[]) {
   test(`скриншоты: обзор для роли ${who}`, async ({ page: pg }) => {
     await pg.setViewportSize({ width: 1366, height: 768 });
     await mockApi(pg, { loggedIn: true, as: who });

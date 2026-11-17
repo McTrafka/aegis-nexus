@@ -57,8 +57,8 @@ export const USERS = {
   'b.lee': fx('UserSummary', { id: U2, username: 'b.lee', roles: ['Admin'] }),
   'c.ng': fx('UserSummary', { id: U3, username: 'c.ng', roles: ['Admin'] }),
   // роли без административных прав — для проверок навигации и обзора по ролям
-  'd.view': fx('UserSummary', { id: '00000000-0000-4000-8000-0000000000dd', username: 'd.view', roles: ['Viewer'] }),
-  'e.model': fx('UserSummary', { id: '00000000-0000-4000-8000-0000000000ee', username: 'e.model', roles: ['Modeler'] }),
+  'viewer-only': fx('UserSummary', { id: '00000000-0000-4000-8000-0000000000dd', username: 'viewer-only', roles: ['Viewer'] }),
+  'modeler-only': fx('UserSummary', { id: '00000000-0000-4000-8000-0000000000ee', username: 'modeler-only', roles: ['Modeler'] }),
 } as const;
 export type MockUser = keyof typeof USERS;
 const mk = (id: string, name: string, status: 'published' | 'validating', v: number) =>
