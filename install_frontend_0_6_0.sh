@@ -1,0 +1,417 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+# AEGIS NEXUS frontend 0.6.0-working installer: frontend 0.5.0-working -> 0.6.0-working
+# (UX Readiness stage 1 and the Workspace/Console split, PR #48 and #49). Frontend only:
+# the API (0.16.2-working), the database, the migrations and the worker are not changed.
+# The OpenAPI contract is unchanged. See README_RELEASE_FRONTEND_0_6_0.md.
+#
+#   cd /opt/aegis-nexus && git fetch --prune origin
+#   git show <RELEASE_SHA>:install_frontend_0_6_0.sh > /root/install_frontend_0_6_0.sh
+#   AEGIS_RELEASE_COMMIT=<RELEASE_SHA> AEGIS_BASELINE_COMMIT=<CURRENT_SHA> \
+#       bash /root/install_frontend_0_6_0.sh --preflight     # read-only checks
+#   AEGIS_RELEASE_COMMIT=<RELEASE_SHA> AEGIS_BASELINE_COMMIT=<CURRENT_SHA> \
+#       bash /root/install_frontend_0_6_0.sh --dry-run       # read-only checks + the exact plan
+#   AEGIS_RELEASE_COMMIT=<RELEASE_SHA> AEGIS_BASELINE_COMMIT=<CURRENT_SHA> \
+#       nohup setsid bash /root/install_frontend_0_6_0.sh > /root/install_frontend_0_6_0.log 2>&1 &
+#
+# Order: prechecks (read-only) -> backups (frontend rollback image tag, source archive of the
+# baseline) -> checkout -> build the frontend image (the Dockerfile runs the frontend unit
+# tests and the production build) -> deploy the frontend container only -> runtime checks
+# (API container, version and OpenAPI unchanged; SPA routes, security headers, bundle,
+# container hardening; worker still absent). Any failure restores the baseline checkout,
+# the frontend image tag and the frontend container. Nothing in the database is read
+# beyond the migration registry and the worker role, and nothing is written.
+#
+# The script never prints passwords, keys, cookies or dataset content.
+
+PROJECT_DIR="${AEGIS_PROJECT_DIR:-/opt/aegis-nexus}"
+BACKUP_ROOT="${AEGIS_BACKUP_ROOT:-/var/backups/aegis-nexus}"
+LOCK_FILE="${AEGIS_INSTALL_LOCK:-/run/aegis-nexus-install.lock}"
+API_BIND="${AEGIS_API_BIND:-192.168.1.192:8000}"
+FRONTEND_BIND="${AEGIS_FRONTEND_BIND:-192.168.1.192:8080}"
+RELEASE="${AEGIS_RELEASE_COMMIT:-}"
+BASELINE="${AEGIS_BASELINE_COMMIT:-}"
+EXPECTED_API_VERSION="0.16.2-working"
+EXPECTED_API_IMAGE="aegis-nexus-api:0.16.2-working"
+BASELINE_FRONTEND_IMAGE="aegis-nexus-frontend:0.5.0-working"
+EXPECTED_FRONTEND_IMAGE="aegis-nexus-frontend:0.6.0-working"
+WORKER_CONTAINER="aegis-ml-worker"
+REQUIRED_MIGRATIONS=(0001 0002 0002-ml-foundation 0003-risk-response 0004 0005 0006 0007 0008 0009 0010 0011 0012 0013 0014)
+BASELINE_BRANCHES=(origin/main)
+# Client routes served by the SPA (nginx try_files -> index.html); legacy addresses are
+# redirected by the application itself, so the server must answer them with index.html too.
+SPA_ROUTES=(/ /workspace /console /console/infrastructure/models /console/simulation/runs /console/risks
+    /console/settings /infrastructure /simulation/compare /risks /settings)
+# ASCII markers of the 0.6.0 bundle (string literals survive minification).
+BUNDLE_MARKERS=("/workspace" "/console/simulation" "/console/risks/datasets" "/training-eligibility" "/preparations")
+# API and frontend definitions only. No compose.worker.yaml.
+COMPOSE_FILES=(-f compose.yaml -f compose.backend.yaml)
+MIN_FREE_KB=$((5 * 1024 * 1024))
+STAMP="$(date +%Y%m%d_%H%M%S)"
+PREFLIGHT=0
+DRY_RUN=0
+
+CHECKED_OUT=0
+BUILD_STARTED=0
+DEPLOY_STARTED=0
+SOURCE_BACKUP=""
+FRONTEND_ROLLBACK_REF=""
+FRONTEND_BASELINE_IMAGE_REF=""
+
+log() { printf '%s\n' "$*"; }
+section() { printf '\n=== %s ===\n' "$*"; }
+plan() { printf 'DRY RUN: %s\n' "$*"; }
+
+# The classic BuildKit path is used for the build: the bake session failed once on
+# this server ("only one connection allowed"). BuildKit cache mounts still apply.
+export COMPOSE_BAKE="${COMPOSE_BAKE:-false}"
+export DOCKER_BUILDKIT=1
+
+# The worker flag and split key ID come from .env only: a value exported in the
+# operator's shell would override .env in compose interpolation, so it is removed.
+compose() {
+    (cd "$PROJECT_DIR" && env -u AEGIS_ML_WORKER_ENABLED -u AEGIS_ML_SPLIT_KEY_ID \
+        docker compose "${COMPOSE_FILES[@]}" "$@")
+}
+
+health_of() { docker inspect "$1" --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' 2>/dev/null || echo missing; }
+
+wait_healthy() {
+    local container="$1" attempts="$2" status="starting"
+    for ((i = 1; i <= attempts; i++)); do
+        status="$(health_of "$container")"
+        log "$container health $i/$attempts: $status"
+        [[ "$status" == "healthy" ]] && return 0
+        [[ "$status" == "unhealthy" || "$status" == "missing" ]] && return 1
+        sleep 3
+    done
+    return 1
+}
+
+api_version() {
+    curl -fsS --max-time 5 "http://$1/api/v1/version" | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])'
+}
+
+openapi_digest() {
+    curl -fsS --max-time 10 "http://${API_BIND}/api/openapi.json" \
+        | python3 -c 'import json,sys,hashlib; print(hashlib.sha256(json.dumps(json.load(sys.stdin), sort_keys=True).encode()).hexdigest())'
+}
+
+rollback_runtime() {
+    local exit_code="${1:-1}"
+    # set -E propagates the ERR trap into command substitutions: roll back only
+    # once, in the main shell (the failing subshell just reports its status).
+    if (( BASH_SUBSHELL > 0 )); then exit "$exit_code"; fi
+    trap - ERR INT TERM
+    set +e
+    echo "ERROR: frontend 0.6.0 installation failed (exit code ${exit_code})." >&2
+    if [[ "$CHECKED_OUT" == "1" ]]; then
+        echo "Rolling back source checkout to baseline ${BASELINE}" >&2
+        (cd "$PROJECT_DIR" && git checkout --quiet --force --detach "$BASELINE")
+    fi
+    if [[ "$BUILD_STARTED" == "1" ]]; then
+        # Restore the baseline tag even when no container was replaced yet (a rebuilt
+        # tag must never point at the release image after a failure, e.g. on a rerun).
+        echo "Restoring the baseline frontend image tag" >&2
+        [[ -n "$FRONTEND_ROLLBACK_REF" ]] && docker tag "$FRONTEND_ROLLBACK_REF" "$FRONTEND_BASELINE_IMAGE_REF"
+    fi
+    if [[ "$DEPLOY_STARTED" == "1" ]]; then
+        echo "Restoring the baseline frontend container" >&2
+        compose up -d --no-build --force-recreate --no-deps frontend
+        wait_healthy aegis-frontend 20 || echo "WARNING: baseline frontend is not healthy after rollback" >&2
+    else
+        echo "Running containers were not replaced." >&2
+    fi
+    echo "The API, the database and the worker were not changed by this installer." >&2
+    [[ -n "$SOURCE_BACKUP" ]] && echo "Source backup: $SOURCE_BACKUP" >&2
+    exit "$exit_code"
+}
+
+fail() {
+    echo "ERROR: $*" >&2
+    rollback_runtime 1
+}
+
+trap 'rollback_runtime $?' ERR
+trap 'rollback_runtime 130' INT TERM
+
+for argument in "$@"; do
+    case "$argument" in
+        --preflight) PREFLIGHT=1 ;;
+        --dry-run) DRY_RUN=1 ;;
+        *) fail "unknown argument: $argument" ;;
+    esac
+done
+
+# ----------------------------------------------------------------- prechecks
+section "PRECHECKS"
+[[ "$(id -u)" == "0" ]] || fail "run the installer as root"
+for tool in git docker curl sha256sum awk flock python3 cmp df; do
+    command -v "$tool" >/dev/null || fail "required tool is missing: $tool"
+done
+docker compose version >/dev/null || fail "docker compose plugin is required"
+[[ -d "$PROJECT_DIR/.git" ]] || fail "Git repository not found at $PROJECT_DIR"
+exec 9>"$LOCK_FILE"
+flock -n 9 || fail "another AEGIS installation is running"
+
+[[ "$RELEASE" =~ ^[0-9a-f]{40}$ ]] || fail "AEGIS_RELEASE_COMMIT must be a full 40-character commit SHA"
+[[ "$BASELINE" =~ ^[0-9a-f]{40}$ ]] || fail "AEGIS_BASELINE_COMMIT must be a full 40-character commit SHA"
+
+cd "$PROJECT_DIR"
+git cat-file -e "${RELEASE}^{commit}" 2>/dev/null || fail "release commit is not present; run git fetch origin"
+git rev-parse --verify --quiet origin/main >/dev/null || fail "origin/main is unknown; run git fetch origin"
+git merge-base --is-ancestor "$RELEASE" origin/main \
+    || fail "release commit is not merged into origin/main (unreviewed code is not deployed)"
+
+echo "--- release integrity ---"
+SELF_PATH="$(readlink -f "${BASH_SOURCE[0]}")"
+git show "${RELEASE}:install_frontend_0_6_0.sh" | cmp -s - "$SELF_PATH" \
+    || fail "this installer differs from install_frontend_0_6_0.sh in the release commit"
+for file in frontend/Dockerfile frontend/nginx.conf frontend/package.json frontend/package-lock.json \
+        compose.yaml compose.backend.yaml README_RELEASE_FRONTEND_0_6_0.md; do
+    git cat-file -e "${RELEASE}:${file}" 2>/dev/null || fail "release commit lacks $file"
+done
+git show "${RELEASE}:frontend/package.json" | grep -q '"version": "0.6.0-working"' \
+    || fail "frontend/package.json in the release commit is not 0.6.0-working"
+log "installer sha256: $(sha256sum "$SELF_PATH" | awk '{print $1}') (matches release commit)"
+log "release commit:   $RELEASE"
+log "release tree:     $(git rev-parse "${RELEASE}^{tree}")"
+if [[ "${AEGIS_REQUIRE_SIGNED_COMMIT:-0}" == "1" ]]; then
+    git verify-commit "$RELEASE" >/dev/null 2>&1 || fail "release commit signature is not valid"
+    log "release signature: valid"
+fi
+
+echo "--- baseline ---"
+HEAD_COMMIT="$(git rev-parse HEAD)"
+[[ "$HEAD_COMMIT" == "$BASELINE" ]] \
+    || fail "server HEAD ${HEAD_COMMIT} differs from AEGIS_BASELINE_COMMIT ${BASELINE}"
+# An upgrade only moves forward: a release older than (or beside) the running
+# baseline would be a silent downgrade, even when both are on origin/main.
+git merge-base --is-ancestor "$BASELINE" "$RELEASE" \
+    || fail "release commit must be a descendant of the baseline"
+log "release descends from the baseline"
+BASELINE_BRANCH=""
+for candidate in "${BASELINE_BRANCHES[@]}"; do
+    if git rev-parse --verify --quiet "$candidate" >/dev/null \
+        && git merge-base --is-ancestor "$BASELINE" "$candidate"; then
+        BASELINE_BRANCH="$candidate"
+        break
+    fi
+done
+[[ -n "$BASELINE_BRANCH" ]] || fail "baseline is not on a reviewed line (${BASELINE_BRANCHES[*]})"
+log "baseline reviewed on: $BASELINE_BRANCH"
+# Clean means: nothing staged, no untracked files and no content changes. Some
+# baseline blobs were committed with CRLF although .gitattributes requires LF;
+# differences that consist only of line endings are tolerated (and listed).
+UNTRACKED="$(git ls-files --others --exclude-standard)"
+if [[ -n "$UNTRACKED" ]] || ! git diff --cached --quiet \
+        || ! git diff --quiet --ignore-cr-at-eol HEAD --; then
+    echo "Uncommitted or untracked files (paths only):" >&2
+    git status --porcelain --untracked-files=all | awk '{print "  " $2}' | head -50 >&2
+    fail "Git worktree must be clean (see README_RELEASE_V14.md, Preconditions)"
+fi
+EOL_ONLY="$(git status --porcelain --untracked-files=no | awk '{print $2}')"
+if [[ -n "$EOL_ONLY" ]]; then
+    log "line-ending-only differences tolerated (CRLF blobs):"
+    printf '  %s\n' $EOL_ONLY
+fi
+log "baseline: $BASELINE (clean worktree)"
+
+echo "--- configuration ---"
+[[ -f "$PROJECT_DIR/.env" ]] || fail ".env with POSTGRES_DB/POSTGRES_USER is required"
+# The worker stays off: the flag must be false or absent in .env. The value is read, never sourced.
+ENV_FLAG="$(awk -F= '/^[[:space:]]*AEGIS_ML_WORKER_ENABLED[[:space:]]*=/{v=$2} END{gsub(/[[:space:]"'\'']/, "", v); print tolower(v)}' "$PROJECT_DIR/.env")"
+[[ -z "$ENV_FLAG" || "$ENV_FLAG" == "false" ]] \
+    || fail "AEGIS_ML_WORKER_ENABLED in .env must be false or absent (found '$ENV_FLAG'); the frontend release does not change the worker"
+log "worker flag in .env: ${ENV_FLAG:-absent} (worker stays disabled)"
+compose config --quiet || fail "baseline compose configuration is invalid"
+
+echo "--- runtime ---"
+for container in aegis-postgres aegis-api aegis-frontend; do
+    [[ "$(health_of "$container")" == "healthy" ]] || fail "$container is not healthy"
+done
+if [[ -n "$(docker ps -a --filter "name=^${WORKER_CONTAINER}\$" --format '{{.Names}}')" ]]; then
+    fail "container $WORKER_CONTAINER exists; the frontend release is installed without a worker"
+fi
+log "no $WORKER_CONTAINER container"
+CURRENT_VERSION="$(api_version "$API_BIND")"
+[[ "$CURRENT_VERSION" == "$EXPECTED_API_VERSION" ]] \
+    || fail "running API is $CURRENT_VERSION; frontend 0.6.0 is installed on API $EXPECTED_API_VERSION"
+log "running API version: $CURRENT_VERSION"
+OPENAPI_BEFORE="$(openapi_digest)"
+log "published OpenAPI (canonical sha256): $OPENAPI_BEFORE"
+API_IMAGE_REF="$(docker inspect aegis-api --format '{{.Config.Image}}')"
+[[ "$API_IMAGE_REF" == "$EXPECTED_API_IMAGE" ]] || fail "running API image is $API_IMAGE_REF, expected $EXPECTED_API_IMAGE"
+API_CONTAINER_ID="$(docker inspect aegis-api --format '{{.Id}}')"
+FRONTEND_BASELINE_IMAGE_REF="$(docker inspect aegis-frontend --format '{{.Config.Image}}')"
+[[ "$FRONTEND_BASELINE_IMAGE_REF" == "$BASELINE_FRONTEND_IMAGE" || "$FRONTEND_BASELINE_IMAGE_REF" == "$EXPECTED_FRONTEND_IMAGE" ]] \
+    || fail "running frontend is $FRONTEND_BASELINE_IMAGE_REF; this upgrade starts from $BASELINE_FRONTEND_IMAGE"
+FRONTEND_BASELINE_IMAGE_ID="$(docker inspect aegis-frontend --format '{{.Image}}')"
+log "running images: $API_IMAGE_REF (kept) / $FRONTEND_BASELINE_IMAGE_REF (replaced)"
+
+echo "--- migration registry and worker role (read-only) ---"
+psql_scalar() {
+    docker exec aegis-postgres sh -c \
+        'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "$1"' sh "$1"
+}
+REGISTERED="$(psql_scalar "SELECT string_agg(version, ',' ORDER BY version) FROM schema_migrations")"
+for version in "${REQUIRED_MIGRATIONS[@]}"; do
+    [[ ",$REGISTERED," == *",$version,"* ]] || fail "required migration $version is not registered"
+done
+log "migrations 0001-0014 registered (no migration in this release)"
+WORKER_ROLE="$(psql_scalar "SELECT rolcanlogin::text || '|' || (SELECT count(*) FROM pg_stat_activity WHERE usename = 'aegis_worker') FROM pg_roles WHERE rolname = 'aegis_worker'")"
+[[ "$WORKER_ROLE" == "false|0" ]] || fail "aegis_worker must exist, be NOLOGIN and have no session (found '$WORKER_ROLE')"
+log "aegis_worker: NOLOGIN, no sessions"
+
+echo "--- disk ---"
+DOCKER_ROOT="$(docker info --format '{{.DockerRootDir}}')"
+BACKUP_PARENT="$BACKUP_ROOT"
+while [[ ! -d "$BACKUP_PARENT" ]]; do BACKUP_PARENT="$(dirname "$BACKUP_PARENT")"; done
+for path in "$BACKUP_PARENT" "$DOCKER_ROOT"; do
+    free_kb="$(df -Pk "$path" | awk 'NR==2 {print $4}')"
+    (( free_kb > MIN_FREE_KB )) || fail "less than 5 GiB free on $path (docker builder prune only with permission)"
+done
+log "disk space: OK, >= 5 GiB ($BACKUP_PARENT, $DOCKER_ROOT)"
+
+if [[ "$PREFLIGHT" == "1" ]]; then
+    trap - ERR INT TERM
+    section "PREFLIGHT PASSED (no changes made)"
+    exit 0
+fi
+
+if [[ "$DRY_RUN" == "1" ]]; then
+    trap - ERR INT TERM
+    section "DRY RUN (preflight passed; nothing below is executed)"
+    plan "backup: docker tag $FRONTEND_BASELINE_IMAGE_ID aegis-nexus-frontend:rollback-pre-0-6-0-${STAMP}"
+    plan "backup: git archive $BASELINE -> $BACKUP_ROOT/releases/pre_frontend_0_6_0_${STAMP}_${BASELINE:0:12}.tar.gz"
+    plan "backup: no database backup (the database is not written by this release)"
+    plan "checkout: git checkout --force --detach $RELEASE"
+    plan "build: docker compose ${COMPOSE_FILES[*]} build --pull frontend -> $EXPECTED_FRONTEND_IMAGE (unit tests + production build inside the image; API $EXPECTED_API_IMAGE kept)"
+    plan "deploy: docker compose ${COMPOSE_FILES[*]} up -d --no-build --force-recreate --no-deps frontend (API container not recreated)"
+    plan "runtime checks: API container, version $EXPECTED_API_VERSION and OpenAPI $OPENAPI_BEFORE unchanged; SPA routes ${SPA_ROUTES[*]} -> index.html with security headers; bundle markers ${BUNDLE_MARKERS[*]}; API via proxy; container hardening; no $WORKER_CONTAINER, aegis_worker NOLOGIN"
+    plan "rollback on failure: baseline checkout, frontend image tag $FRONTEND_BASELINE_IMAGE_REF, frontend container; API, database and worker untouched"
+    section "DRY RUN COMPLETE (no changes made)"
+    exit 0
+fi
+
+# ------------------------------------------------------------------- backups
+section "BACKUPS"
+install -d -m 0700 "$BACKUP_ROOT/releases"
+SOURCE_BACKUP="$BACKUP_ROOT/releases/pre_frontend_0_6_0_${STAMP}_${BASELINE:0:12}.tar.gz"
+git archive --format=tar.gz --output="$SOURCE_BACKUP" "$BASELINE"
+chmod 0600 "$SOURCE_BACKUP"
+log "source backup: $SOURCE_BACKUP sha256=$(sha256sum "$SOURCE_BACKUP" | awk '{print $1}')"
+FRONTEND_ROLLBACK_REF="aegis-nexus-frontend:rollback-pre-0-6-0-${STAMP}"
+docker tag "$FRONTEND_BASELINE_IMAGE_ID" "$FRONTEND_ROLLBACK_REF"
+log "frontend rollback image: $FRONTEND_ROLLBACK_REF (also kept as $FRONTEND_BASELINE_IMAGE_REF)"
+
+# ------------------------------------------------------------------ checkout
+section "CHECKOUT RELEASE"
+# -f is safe here: the precheck proved that only line endings differ.
+git checkout --quiet --force --detach "$RELEASE"
+CHECKED_OUT=1
+log "HEAD: $(git rev-parse HEAD)"
+compose config --quiet || fail "release compose configuration is invalid"
+[[ "$(compose config --images | grep -c -e "^${EXPECTED_API_IMAGE}$" -e "^${EXPECTED_FRONTEND_IMAGE}$")" == "2" ]] \
+    || fail "compose image tags do not match the release ($EXPECTED_API_IMAGE, $EXPECTED_FRONTEND_IMAGE)"
+
+# --------------------------------------------------------------------- build
+section "BUILD FRONTEND"
+# The Dockerfile runs `npm run test && npm run build`: a failing unit test fails the build.
+BUILD_STARTED=1
+compose build --pull frontend
+FRONTEND_USER="$(docker image inspect "$EXPECTED_FRONTEND_IMAGE" --format '{{.Config.User}}')"
+log "frontend image user: $FRONTEND_USER"
+[[ -n "$FRONTEND_USER" && "$FRONTEND_USER" != "0" && "${FRONTEND_USER%%:*}" != "root" ]] || fail "frontend image runs as root"
+
+# -------------------------------------------------------------------- deploy
+section "DEPLOY FRONTEND"
+DEPLOY_STARTED=1
+compose up -d --no-build --force-recreate --no-deps frontend
+wait_healthy aegis-frontend 20 || fail "frontend 0.6.0 did not become healthy"
+[[ "$(docker inspect aegis-frontend --format '{{.Config.Image}}')" == "$EXPECTED_FRONTEND_IMAGE" ]] \
+    || fail "aegis-frontend does not run $EXPECTED_FRONTEND_IMAGE"
+log "frontend: $EXPECTED_FRONTEND_IMAGE healthy"
+
+# ------------------------------------------------------------ runtime checks
+section "RUNTIME CHECKS"
+echo "--- API unchanged ---"
+[[ "$(docker inspect aegis-api --format '{{.Id}}')" == "$API_CONTAINER_ID" ]] || fail "the API container was recreated"
+[[ "$(health_of aegis-api)" == "healthy" ]] || fail "the API is not healthy"
+[[ "$(api_version "$API_BIND")" == "$EXPECTED_API_VERSION" ]] || fail "API version changed"
+OPENAPI_AFTER="$(openapi_digest)"
+[[ "$OPENAPI_AFTER" == "$OPENAPI_BEFORE" ]] || fail "published OpenAPI changed ($OPENAPI_BEFORE -> $OPENAPI_AFTER)"
+log "PASS: API container, version $EXPECTED_API_VERSION and OpenAPI unchanged"
+
+echo "--- SPA routes and security headers ---"
+INDEX_HTML="$(curl -fsS --max-time 10 "http://${FRONTEND_BIND}/")"
+[[ "$INDEX_HTML" == *'<div id="root"></div>'* ]] || fail "index.html is not the application page"
+for route in "${SPA_ROUTES[@]}"; do
+    HEADERS="$(curl -fsS -o /dev/null -D - --max-time 5 "http://${FRONTEND_BIND}${route}")" \
+        || fail "frontend route $route does not answer 200"
+    BODY="$(curl -fsS --max-time 5 "http://${FRONTEND_BIND}${route}")"
+    [[ "$BODY" == "$INDEX_HTML" ]] || fail "frontend route $route does not serve index.html"
+    for name in Content-Security-Policy X-Content-Type-Options X-Frame-Options Referrer-Policy Permissions-Policy; do
+        [[ "$(grep -ci "^${name}:" <<<"$HEADERS")" == "1" ]] || fail "frontend route $route: $name missing or duplicated"
+    done
+    if grep -qiE '^Server: .*[0-9]' <<<"$HEADERS"; then fail "frontend discloses the server version"; fi
+done
+log "PASS: ${#SPA_ROUTES[@]} routes serve index.html with one set of security headers"
+
+echo "--- API via the frontend proxy ---"
+PROXY_HEADERS="$(curl -fsS -o /dev/null -D - --max-time 5 "http://${FRONTEND_BIND}/api/v1/version")"
+for name in Content-Security-Policy X-Content-Type-Options X-Frame-Options Referrer-Policy Permissions-Policy; do
+    [[ "$(grep -ci "^${name}:" <<<"$PROXY_HEADERS")" == "1" ]] || fail "API via proxy: $name missing or duplicated"
+done
+grep -qi '^Cache-Control: no-store' <<<"$PROXY_HEADERS" || fail "API via proxy lost Cache-Control: no-store"
+[[ "$(api_version "$FRONTEND_BIND")" == "$EXPECTED_API_VERSION" ]] || fail "frontend does not proxy API $EXPECTED_API_VERSION"
+log "PASS: API $EXPECTED_API_VERSION via the frontend proxy with security headers"
+
+echo "--- frontend bundle ---"
+BUNDLE=""
+for asset in $(grep -oE 'src="/assets/[^"]+\.js"' <<<"$INDEX_HTML" | cut -d'"' -f2 || true); do
+    BUNDLE+="$(curl -fsS --max-time 60 "http://${FRONTEND_BIND}${asset}")"
+done
+[[ -n "$BUNDLE" ]] || fail "index.html references no /assets/*.js bundle"
+for marker in "${BUNDLE_MARKERS[@]}"; do
+    [[ "$BUNDLE" == *"$marker"* ]] || fail "frontend bundle lacks $marker (not the 0.6.0 client)"
+done
+log "PASS: bundle contains the Workspace/Console routes and the V14.6b client"
+
+echo "--- container hardening ---"
+container=aegis-frontend
+[[ "$(docker inspect "$container" --format '{{.HostConfig.ReadonlyRootfs}}')" == "true" ]] \
+    || fail "$container root filesystem is writable"
+docker inspect "$container" --format '{{json .HostConfig.SecurityOpt}}' | grep -q 'no-new-privileges' \
+    || fail "$container lacks no-new-privileges"
+docker inspect "$container" --format '{{json .HostConfig.CapDrop}}' | grep -q 'ALL' \
+    || fail "$container does not drop all capabilities"
+[[ "$(docker inspect "$container" --format '{{.HostConfig.Privileged}}')" == "false" ]] \
+    || fail "$container is privileged"
+(( $(docker inspect "$container" --format '{{.HostConfig.Memory}}') > 0 )) \
+    || fail "$container has no memory limit"
+user_value="$(docker inspect "$container" --format '{{.Config.User}}')"
+[[ -n "$user_value" && "$user_value" != "0" && "${user_value%%:*}" != "root" ]] \
+    || fail "$container runs as root"
+log "PASS: container hardening"
+
+echo "--- worker stays absent ---"
+[[ -z "$(docker ps -a --filter "name=^${WORKER_CONTAINER}\$" --format '{{.Names}}')" ]] \
+    || fail "a $WORKER_CONTAINER container exists"
+[[ "$(psql_scalar "SELECT rolcanlogin FROM pg_roles WHERE rolname = 'aegis_worker'")" == "f" ]] \
+    || fail "aegis_worker must stay NOLOGIN"
+log "PASS: no $WORKER_CONTAINER container, aegis_worker NOLOGIN"
+
+trap - ERR INT TERM
+section "INSTALLATION COMPLETE"
+compose ps api frontend postgres
+log "Release commit:   $(git rev-parse HEAD) (detached, clean)"
+log "Baseline commit:  $BASELINE"
+log "Frontend:         $EXPECTED_FRONTEND_IMAGE (was $FRONTEND_BASELINE_IMAGE_REF)"
+log "API:              $EXPECTED_API_IMAGE, container not recreated; OpenAPI unchanged ($OPENAPI_AFTER)"
+log "Database:         not written; migrations unchanged (0001-0014)"
+log "Prepare worker:   disabled (flag false, aegis_worker NOLOGIN, no $WORKER_CONTAINER)"
+log "Source backup:    $SOURCE_BACKUP"
+log "Rollback image:   $FRONTEND_ROLLBACK_REF (README_RELEASE_FRONTEND_0_6_0.md, Rollback)"
+log "Next: open http://${FRONTEND_BIND}/ and run the manual checks in README_RELEASE_FRONTEND_0_6_0.md"
