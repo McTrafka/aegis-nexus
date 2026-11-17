@@ -56,6 +56,9 @@ export const USERS = {
   'a.kim': fx('UserSummary', { id: U, username: 'a.kim', roles: ['Admin'] }),
   'b.lee': fx('UserSummary', { id: U2, username: 'b.lee', roles: ['Admin'] }),
   'c.ng': fx('UserSummary', { id: U3, username: 'c.ng', roles: ['Admin'] }),
+  // роли без административных прав — для проверок навигации и обзора по ролям
+  'd.view': fx('UserSummary', { id: '00000000-0000-4000-8000-0000000000dd', username: 'd.view', roles: ['Viewer'] }),
+  'e.model': fx('UserSummary', { id: '00000000-0000-4000-8000-0000000000ee', username: 'e.model', roles: ['Modeler'] }),
 } as const;
 export type MockUser = keyof typeof USERS;
 const mk = (id: string, name: string, status: 'published' | 'validating', v: number) =>
@@ -126,6 +129,24 @@ const result = (impact: number) => ({
 const trace = {
   events: [0, 1, 1, 2, 2, 2, 3, 3, 4].map((step, i) => ({ step, type: i % 3 === 0 ? 'propagation' : 'failure' })),
 };
+// Реестр рисков: критический без мер, высокий с мерами, неоценённый и низкий.
+const RID = (n: number) => `e1e1e1e1-e1e1-4e1e-8e1e-e1e1e1e1e1${String(n).padStart(2, '0')}`;
+const risk = (n: number, code: string, title: string, category: string, status: string, inh: [number, string] | null, res: [number, string] | null, actions: [number, number]) =>
+  fx('RiskRead', {
+    id: RID(n), organization_id: ORG, code, title, description: null, category, status, owner_user_id: null, model_id: M, source_run_id: null, version_no: 1, asset_ids: [],
+    latest_inherent_score: inh ? inh[0] : null, latest_inherent_band: inh ? inh[1] : null, latest_residual_score: res ? res[0] : null, latest_residual_band: res ? res[1] : null,
+    assessment_count: inh ? 1 : 0, action_count: actions[0], open_action_count: actions[1], created_by: U, created_at: T0, updated_at: T0,
+  });
+const risks = [
+  risk(1, 'RSK-001', 'Остановка платежей при шифровании ERP', 'availability', 'assessed', [20, 'critical'], null, [0, 0]),
+  risk(2, 'RSK-002', 'Компрометация учётных записей AD', 'cyber', 'treatment_planned', [16, 'high'], [12, 'high'], [3, 2]),
+  risk(3, 'RSK-003', 'Утечка клиентских данных через почту', 'confidentiality', 'identified', null, null, [0, 0]),
+  risk(4, 'RSK-004', 'Отказ резервного копирования', 'availability', 'treatment_planned', [9, 'medium'], [4, 'low'], [2, 1]),
+];
+const riskDashboard = fx('RiskDashboard', {
+  total: 4, by_status: { assessed: 1, treatment_planned: 2, identified: 1 }, by_band: { critical: 1, high: 1, low: 1 }, open_actions: 3, overdue_actions: 1,
+});
+
 const page = <T,>(schema: string, items: T[]) => fx(schema, { items, total: items.length, limit: 200, offset: 0 });
 const dataset = fx('DatasetRead', { id: DS, name: 'Synthetic Dataset', version_no: 1, feature_schema_version: 'fs-1', row_count: 400, checksum: 'd1', validation_status: 'valid', created_at: T0 });
 const mlModel = (status: 'draft' | 'published') =>
@@ -268,6 +289,8 @@ export async function mockApi(pg: Page, opts: { loggedIn?: boolean; as?: MockUse
     if (p === '/api-contract') return json(route, fx('ApiContractResponse', { version: spec.info.version, status: 'working', openapi_url: '/api/openapi.json' }));
     if (p === '/simulation-capabilities') return json(route, { modes: ['deterministic', 'monte_carlo'], max_iterations: 5000, max_steps: 100 });
     if (p === '/version') return json(route, fx('VersionResponse', { name: 'aegis', version: '0.16.0-working', document_status: 'working', environment: 'test', checked_at: T0 }));
+    if (p === '/risks' && m === 'GET') return json(route, page('RiskPage', risks));
+    if (p === '/risk-dashboard') return json(route, riskDashboard);
     if (p === '/models') return json(route, page('aegis_nexus__routers__infrastructure__ModelPage', [model, model2]));
     if (p === `/models/${M}`) return json(route, model, 200, { ETag: '"m-v3"' });
     if (p === `/models/${M2}`) return json(route, model2, 200, { ETag: '"m2-v1"' });

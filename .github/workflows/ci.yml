@@ -154,6 +154,15 @@ jobs:
           CI: 'true'
         run: npm run e2e
 
+      - name: Upload UX screenshots (review artifact)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ux-screens
+          path: frontend/test-results/ux-screens/
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Upload Playwright traces
         if: failure()
         uses: actions/upload-artifact@v4
