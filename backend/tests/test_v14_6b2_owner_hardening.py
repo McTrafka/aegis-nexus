@@ -195,7 +195,8 @@ def rows(dsn: str, query: str, params=()) -> list[tuple]:
     import psycopg
 
     with psycopg.connect(dsn, autocommit=True) as connection:
-        return connection.execute(query, params).fetchall()
+        # No parameters: pass None so that a literal % (LIKE 'pg\_%') is not read as a placeholder.
+        return connection.execute(query, params or None).fetchall()
 
 
 def run_psql(dsn: str, script: Path, **variables: str) -> subprocess.CompletedProcess:
