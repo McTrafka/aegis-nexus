@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Route } from '@playwright/test';
 import { B, M, mockApi } from './mockApi';
 
 // Presentation & UX Readiness, этап 1: навигация (назначение разделов, роли, старые адреса)
@@ -128,6 +128,11 @@ test('обзор для роли моделирования: нет запрос
   await expect(pg.getByRole('heading', { name: 'Последние запуски' })).toHaveCount(0);
   await expect(pg.getByRole('link', { name: /Запуски моделирования/ })).toHaveCount(0);
   for (const op of ['GET /api/v1/simulation-runs', 'GET /api/v1/scenarios', 'GET /api/v1/control-sets']) expect(seen).not.toContain(op);
+  // заметка о данных называет только реально запрошенные источники
+  await pg.getByText('Какие данные показаны на этой странице').click();
+  const note = pg.locator('.sources-note');
+  await expect(note).toContainText('реестр рисков, сводка рисков, модели инфраструктуры');
+  for (const t of ['журнал запусков', 'сценарии', 'наборы мер']) await expect(note).not.toContainText(t);
   expect(seen).toContain('GET /api/v1/risk-dashboard');
 });
 
@@ -143,6 +148,43 @@ test('обзор: ошибка источника объясняется, ост
   await expect(bands.getByRole('button', { name: 'Повторить' })).toBeVisible();
   await expect(pg.getByRole('link', { name: /Опубликованные модели\s*1/ })).toBeVisible();
   await expect(pg.locator('.attention__row').first()).toContainText('RSK-001');
+});
+
+const fail503 = (r: Route) =>
+  r.fulfill({ status: 503, contentType: 'application/problem+json', body: JSON.stringify({ status: 503, title: 'Service Unavailable', correlation_id: 'corr-503' }) });
+
+test('обзор: отказ сценариев — шаг называет источник, повтор восстанавливает, остальное работает', async ({ page: pg }) => {
+  await mockApi(pg, { loggedIn: true });
+  const scenariosOnly = (u: URL) => u.pathname === '/api/v1/scenarios';
+  await pg.route(scenariosOnly, fail503);
+  await pg.goto('/');
+  const step = pg.locator('.workflow__step').nth(1);
+  // запрос повторяется дважды с паузой (src/main.tsx) — после окончательной ошибки нет «Загрузка…»
+  await expect(step).toContainText('Не удалось загрузить: сценарии', { timeout: 15_000 });
+  await expect(step).toContainText('Нет данных');
+  await expect(step).not.toContainText('Загрузка…');
+  // остальные блоки обзора работают
+  await expect(pg.getByRole('link', { name: /Критические риски\s*1/ })).toBeVisible();
+  await expect(pg.locator('.attention__row').first()).toContainText('RSK-001');
+  await expect(pg.locator('.workflow__step').nth(0)).toContainText('Выполнено');
+  await expect(pg.locator('.workflow__step').nth(3)).toContainText('Выполнено');
+  // повторная попытка
+  await pg.unroute(scenariosOnly);
+  await step.getByRole('button', { name: 'Повторить' }).click();
+  await expect(step).toContainText('Готово к запуску: 4 сценария');
+  await expect(step).toContainText('Выполнено');
+});
+
+test('обзор: отказ наборов мер защиты — сравнение по запускам остаётся, источник назван', async ({ page: pg }) => {
+  await mockApi(pg, { loggedIn: true });
+  await pg.route((u) => u.pathname === '/api/v1/control-sets', fail503);
+  await pg.goto('/');
+  const step = pg.locator('.workflow__step').nth(3);
+  await expect(step).toContainText('Не удалось загрузить: наборы мер защиты', { timeout: 15_000 });
+  await expect(step).toContainText('Есть сопоставимая пара запусков');
+  await expect(step).toContainText('Выполнено');
+  await expect(step.getByRole('button', { name: 'Повторить' })).toBeVisible();
+  await expect(step.getByRole('link', { name: /Открыть сравнение/ })).toHaveAttribute('href', /\/simulation\/compare\?baseline=.+&treated=.+/);
 });
 
 test('обзор: пустой реестр рисков — понятное пустое состояние', async ({ page: pg }) => {

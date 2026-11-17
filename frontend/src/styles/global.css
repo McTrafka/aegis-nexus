@@ -518,3 +518,5 @@ a.list-row:hover { text-decoration: none; background: rgba(83, 230, 194, 0.04); 
   .kpi { min-height: 80px; padding: 12px var(--s2); }
   .bands__row { grid-template-columns: 90px minmax(0, 1fr) 32px; }
 }
+.workflow__error { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; color: var(--warn); }
+.workflow__step--error .workflow__state { color: var(--warn); font-weight: 600; }

@@ -10,7 +10,7 @@ import { ErrorPanel } from '../components/ErrorPanel';
 import { Icon, type IconName } from '../components/Icon';
 import { Card, DateTime, EmptyState, PageHeader, Spinner, StatusBadge } from '../components/ui';
 import { label, roleLabel, RUN_STATUS_LABEL } from '../lib/labels';
-import { attentionItems, bandBreakdown, count, workflowSteps, type Severity, type StepState, type WorkflowStep } from '../lib/overview';
+import { attentionItems, bandBreakdown, count, SOURCE_LABEL, workflowSteps, type Severity, type SourceId, type StepState, type WorkflowStep } from '../lib/overview';
 
 const ATTENTION_LIMIT = 6;
 
@@ -26,6 +26,7 @@ const STEP_STATE: Record<StepState, string> = {
   open: 'Не начато',
   locked: 'Недоступно вашей роли',
   unknown: 'Загрузка…',
+  error: 'Нет данных',
 };
 
 /** Операции, по которым определяется, может ли роль выполнять шаг рабочего пути. */
@@ -37,7 +38,7 @@ const STEP_OPERATION: Record<WorkflowStep['id'], Operation> = {
   risk: 'GET /api/v1/risks',
 };
 
-function Workflow({ steps }: { steps: WorkflowStep[] }) {
+function Workflow({ steps, onRetry }: { steps: WorkflowStep[]; onRetry: (sources: SourceId[]) => void }) {
   return (
     <ol className="workflow">
       {steps.map((s, i) => (
@@ -54,6 +55,14 @@ function Workflow({ steps }: { steps: WorkflowStep[] }) {
             ) : (
               <div className="workflow__foot">
                 {s.fact ? <span className="workflow__fact">{s.fact}</span> : s.state === 'unknown' ? <Spinner inline label="" /> : null}
+                {s.failed.length > 0 && (
+                  <span className="workflow__error" role="status">
+                    Не удалось загрузить: {s.failed.map((src) => SOURCE_LABEL[src]).join(', ')}
+                    <button type="button" className="btn btn--sm btn--ghost" onClick={() => onRetry(s.failed)}>
+                      Повторить
+                    </button>
+                  </span>
+                )}
                 <Link to={s.to} className={`btn btn--sm ${s.state === 'next' ? 'btn--accent' : 'btn--ghost'}`}>
                   {s.cta} <Icon name="chevronRight" size={16} />
                 </Link>
@@ -97,13 +106,6 @@ export function OverviewPage() {
     dashboard: dashboard.data,
   };
   const attention = attentionItems(data, scenarioName);
-  const steps = workflowSteps(data, {
-    contour: can('GET /api/v1/models'),
-    scenario: canScenarios,
-    run: canRuns,
-    compare: can('POST /api/v1/simulation-comparisons'),
-    risk: canRisks,
-  });
 
   const modelItems = models.data?.items ?? [];
   const publishedModels = modelItems.filter((m) => m.status === 'published').length;
@@ -113,13 +115,28 @@ export function OverviewPage() {
   const failedRuns = runItems.filter((r) => r.status === 'failed').length;
   const recentRuns = [...runItems].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 5);
 
-  // Источники, которые роль читает, и их ошибки — для честного пустого состояния
-  const sources = [
-    { name: 'реестр рисков', enabled: canRisks, q: risks },
-    { name: 'сводка рисков', enabled: canDashboard, q: dashboard },
-    { name: 'запуски моделирования', enabled: canRuns, q: runs },
-    { name: 'модели инфраструктуры', enabled: true, q: models },
-  ].filter((s) => s.enabled);
+  // Все источники обзора, которые роль действительно запрашивает
+  const allSources = [
+    { id: 'risks', enabled: canRisks, q: risks },
+    { id: 'dashboard', enabled: canDashboard, q: dashboard },
+    { id: 'runs', enabled: canRuns, q: runs },
+    { id: 'models', enabled: true, q: models },
+    { id: 'scenarios', enabled: canScenarios, q: scenarios },
+    { id: 'controlSets', enabled: canControls, q: controls },
+  ].filter((s) => s.enabled) as Array<{ id: SourceId; enabled: boolean; q: { error: unknown; data: unknown; isLoading: boolean; refetch: () => unknown } }>;
+  const retry = (ids: SourceId[]) => allSources.filter((s) => ids.includes(s.id)).forEach((s) => s.q.refetch());
+  // Источники списка «Требует внимания» — для честного пустого состояния
+  const sources = allSources
+    .filter((s) => s.id === 'risks' || s.id === 'dashboard' || s.id === 'runs' || s.id === 'models')
+    .map((s) => ({ ...s, name: SOURCE_LABEL[s.id] }));
+  const sourceErrors: Partial<Record<SourceId, boolean>> = Object.fromEntries(allSources.filter((x) => x.q.error && !x.q.data).map((x) => [x.id, true]));
+  const steps = workflowSteps({ ...data, errors: sourceErrors }, {
+    contour: can('GET /api/v1/models'),
+    scenario: canScenarios,
+    run: canRuns,
+    compare: can('POST /api/v1/simulation-comparisons'),
+    risk: canRisks,
+  });
   const failed = sources.filter((s) => s.q.error);
   const checked = sources.filter((s) => s.q.data);
   const attentionLoading = sources.some((s) => s.q.isLoading);
@@ -216,7 +233,7 @@ export function OverviewPage() {
         </Card>
 
         <Card title="Рабочий путь">
-          <Workflow steps={steps} />
+          <Workflow steps={steps} onRetry={retry} />
         </Card>
       </div>
 
@@ -282,8 +299,8 @@ export function OverviewPage() {
       <details className="sources-note">
         <summary>Какие данные показаны на этой странице</summary>
         <p>
-          Все показатели взяты с сервера AEGIS: реестр и сводка рисков, журнал запусков моделирования, модели инфраструктуры,
-          сценарии и наборы мер защиты. Расчётных «индексов» на этой странице нет.
+          Показатели взяты с сервера AEGIS: {allSources.map((s) => SOURCE_LABEL[s.id]).join(', ')}. Расчётных «индексов» на этой
+          странице нет.
         </p>
         <p>
           Пока не показываются: общий индекс защищённости, инциденты и сигналы мониторинга, состояние отдельных направлений защиты.
