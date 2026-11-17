@@ -7,6 +7,7 @@ import { Link, useSearchParams } from 'react-router';
 import { useComponents, useDependencies, useModel, useModels } from '../api/queries';
 import type { ComponentRead, DependencyRead, ModelRead } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
+import { section } from '../navigation';
 import { Kpi, NotInApi, SubNav } from '../components/blocks';
 import { DataTable, type Column } from '../components/DataTable';
 import { ErrorPanel } from '../components/ErrorPanel';
@@ -17,11 +18,8 @@ import { formatNumber } from '../lib/format';
 import { directLinks, impactedBy, layoutTopology, NODE_H, NODE_W } from '../lib/topology';
 import { ComponentEditor } from './ModelDetailPage';
 
-export const INFRA_NAV = [
-  { to: '/infrastructure', label: 'Карта активов', end: true },
-  { to: '/infrastructure/models', label: 'Реестр моделей' },
-  { to: '/infrastructure/import', label: 'Импорт' },
-];
+/** Подразделы «Активы и модели» — из общей навигации (src/navigation.ts). */
+export const INFRA_NAV = section('assets').items ?? [];
 
 /** Порог отображения: до 500 активов (ТЗ 12) — дальше нужна фильтрация. */
 const MAX_NODES = 500;
@@ -221,7 +219,7 @@ export function InfrastructurePage() {
           ) : undefined
         }
       />
-      <SubNav items={INFRA_NAV} label="Разделы инфраструктуры" />
+      <SubNav items={INFRA_NAV} label="Подразделы: активы и модели" />
 
       <div className="toolbar">
         <label htmlFor="infra-model">Модель инфраструктуры</label>

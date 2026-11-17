@@ -3,6 +3,8 @@
 import type { ReactNode } from 'react';
 import { Link, NavLink } from 'react-router';
 import { OPENAPI_VERSION } from '../api/contractVersion';
+import { useAuth } from '../auth/AuthProvider';
+import { allowed, type NavItem } from '../navigation';
 import { Icon, type IconName } from './Icon';
 import { Spinner } from './ui';
 
@@ -62,10 +64,14 @@ export function NotInApi({ title, needs, children }: { title?: string; needs: st
   );
 }
 
-export function SubNav({ items, label }: { items: Array<{ to: string; label: string; end?: boolean }>; label: string }) {
+/** Навигация внутри раздела. Подразделы, недоступные роли, не показываются. */
+export function SubNav({ items, label }: { items: NavItem[]; label: string }) {
+  const { can } = useAuth();
+  const shown = items.filter((i) => allowed(i, can));
+  if (shown.length < 2) return null;
   return (
     <nav className="subnav" aria-label={label}>
-      {items.map((i) => (
+      {shown.map((i) => (
         <NavLink key={i.to} to={i.to} end={i.end} className={({ isActive }) => (isActive ? 'active' : '')}>
           {i.label}
         </NavLink>

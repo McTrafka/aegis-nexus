@@ -9,6 +9,7 @@ import { useCascadeTrace, useControlSets, useCreateRun, useParameterSets, useRun
 import { useLabels } from '../api/useLabels';
 import type { RunCreate, RunRead } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
+import { section } from '../navigation';
 import { Kpi, NotInApi, SubNav } from '../components/blocks';
 import { DataTable, type Column } from '../components/DataTable';
 import { ErrorPanel } from '../components/ErrorPanel';
@@ -17,14 +18,8 @@ import { Card, DateTime, EmptyState, Notice, PageHeader, Spinner, StatusBadge } 
 import { useToast } from '../components/Toast';
 import { normalizeCascade } from '../lib/result';
 
-export const SIM_NAV = [
-  { to: '/simulation', label: 'Обзор', end: true },
-  { to: '/simulation/runs', label: 'Запуски' },
-  { to: '/simulation/compare', label: 'Повторный запуск и сравнение' },
-  { to: '/simulation/scenarios', label: 'Сценарии' },
-  { to: '/simulation/parameters', label: 'Parameter sets' },
-  { to: '/simulation/controls', label: 'Защитные контроли' },
-];
+/** Подразделы «Моделирование атак» — из общей навигации (src/navigation.ts). */
+export const SIM_NAV = section('simulation').items ?? [];
 
 // RunCreate: master_seed ≥ 0 (UI — до Number.MAX_SAFE_INTEGER), iterations 1…5000
 const MAX_ITER = 5000;
@@ -138,7 +133,7 @@ export function SimulationPage() {
   return (
     <>
       <PageHeader title="Стимуляция кибератак" subtitle="Проверка устойчивости без вреда для бизнеса" />
-      <SubNav items={SIM_NAV} label="Разделы стимуляции" />
+      <SubNav items={SIM_NAV} label="Подразделы: моделирование атак" />
 
       <div className="kpis">
         <Kpi icon="target" label="Готовые сценарии" value={scenarios.data ? published.length : undefined} loading={scenarios.isLoading} to="/simulation/scenarios" />

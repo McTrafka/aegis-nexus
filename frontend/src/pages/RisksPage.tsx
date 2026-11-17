@@ -1,5 +1,6 @@
 import type { RiskRead } from '../api/types';
 import { useRiskDashboard, useRisks } from '../api/queries';
+import { section } from '../navigation';
 import { Kpi, NotInApi } from '../components/blocks';
 import { DataTable, type Column } from '../components/DataTable';
 import { ErrorPanel } from '../components/ErrorPanel';
@@ -16,10 +17,8 @@ const columns: Column<RiskRead>[] = [
   { key: 'actions', header: 'Меры', render: (r) => `${r.open_action_count} / ${r.action_count}` },
 ];
 
-export const RISK_NAV = [
-  { to: '/risks', label: 'Реестр рисков', end: true },
-  { to: '/risks/datasets', label: 'Внешние датасеты' },
-];
+/** Подразделы «Риски и реагирование» — из общей навигации (src/navigation.ts). */
+export const RISK_NAV = section('risks').items ?? [];
 
 export function RisksPage() {
   const dashboard = useRiskDashboard();

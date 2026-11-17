@@ -47,6 +47,13 @@ export function can(user: UserSummary | null | undefined, op: Operation): boolea
   return required.every((p) => have.has(p));
 }
 
+/** Роли, которым backend разрешает операцию (для подсказки «кто выполняет этот шаг»). */
+export function rolesAllowed(op: Operation): RoleName[] {
+  const required = PERMISSIONS.operations[op];
+  if (!required) return [];
+  return ROLE_ORDER.filter((r) => required.every((p) => (PERMISSIONS.roles[r] ?? []).includes(p)));
+}
+
 export function knownOperations(): string[] {
   return Object.keys(PERMISSIONS.operations);
 }
