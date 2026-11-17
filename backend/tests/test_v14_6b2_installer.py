@@ -61,7 +61,8 @@ def test_compose_versions_match_the_installer() -> None:
     backend = (ROOT / "compose.backend.yaml").read_text(encoding="utf-8")
     worker = (ROOT / "compose.worker.yaml").read_text(encoding="utf-8")
     assert "image: aegis-nexus-api:0.16.2-working" in backend and "AEGIS_APP_VERSION: 0.16.2-working" in backend
-    assert "image: aegis-nexus-frontend:0.5.0-working" in backend
+    # frontend 0.6.0-working since install_frontend_0_6_0.sh; this installer keeps the running frontend
+    assert "image: aegis-nexus-frontend:0.6.0-working" in backend
     assert "image: aegis-nexus-api:0.16.2-working" in worker
 
 
