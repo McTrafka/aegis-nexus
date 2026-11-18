@@ -70,6 +70,7 @@ const STATUS_TONE: Record<string, string> = {
   critical: 'critical',
   ok: 'ok',
   healthy: 'ok',
+  available: 'ok', // /health/ready: database
   degraded: 'warn',
   down: 'error',
   // внешние датасеты (V14)

@@ -9,8 +9,8 @@ import { flatten } from '../lib/csv';
 import { useAuth } from '../auth/AuthProvider';
 import { NotInApi } from '../components/blocks';
 import { Icon, type IconName } from '../components/Icon';
-import { Card, KeyValue, Notice, PageHeader, Spinner, StatusBadge } from '../components/ui';
-import { readyState } from '../lib/health';
+import { Card, KeyValue, PageHeader, Spinner, StatusBadge } from '../components/ui';
+import { readyState, type ReadyTone } from '../lib/health';
 
 const SECTIONS: Array<{ icon: IconName; title: string; needs: string[] }> = [
   { icon: 'building', title: 'Компания', needs: ['название, БИН, отрасль, часовой пояс', 'филиалы, политика хранения'] },
@@ -20,6 +20,39 @@ const SECTIONS: Array<{ icon: IconName; title: string; needs: string[] }> = [
   { icon: 'scale', title: 'Методика рисков', needs: ['шкалы, риск-аппетит, пороги, формулы', 'версионирование методики (SET 01)'] },
   { icon: 'bell', title: 'Уведомления и аудит', needs: ['каналы, SLA, эскалации', 'журнал аудита только для чтения'] },
 ];
+
+/**
+ * Карточка «Система». Версии показываются информационно:
+ * - «Контракт API backend» — /api/v1/api-contract (версия замороженного API-контракта, сейчас 1.0 · frozen);
+ * - «OpenAPI сборки frontend» — версия OpenAPI-документа, по которому сгенерированы типы frontend.
+ * Это разные сущности, их прямое неравенство не означает несовместимость. Текущий API не отдаёт
+ * проверяемого сигнала несовместимости frontend и backend, поэтому предупреждение не показывается.
+ */
+export function SystemCard(p: {
+  ready: { tone: ReadyTone; text: string };
+  live: string;
+  database?: string;
+  backendVersion?: string;
+  backendContract?: { version: string; status: string };
+  frontendOpenapi: string;
+  usedOperations: number;
+}) {
+  return (
+    <Card title="Система">
+      <KeyValue
+        items={[
+          ['API (ready)', <span className={`health-value--${p.ready.tone}`}>{p.ready.text}</span>],
+          ['Процесс API (live)', p.live === 'loading' ? <Spinner inline label="" /> : <StatusBadge status={p.live} />],
+          ['База данных', p.database ? <StatusBadge status={p.database} /> : '—'],
+          ['Версия backend', p.backendVersion ?? '—'],
+          ['Контракт API backend', p.backendContract ? `${p.backendContract.version} · ${p.backendContract.status}` : '—'],
+          ['OpenAPI сборки frontend', p.frontendOpenapi],
+          ['Используемых операций API', p.usedOperations],
+        ]}
+      />
+    </Card>
+  );
+}
 
 export function SettingsPage() {
   const { user, roles } = useAuth();
@@ -45,22 +78,15 @@ export function SettingsPage() {
             ]}
           />
         </Card>
-        <Card title="Система">
-          {contract.data && contract.data.version !== OPENAPI_VERSION && (
-            <Notice tone="warn">Frontend собран по контракту {OPENAPI_VERSION}, backend отдаёт {contract.data.version}. Обновите frontend.</Notice>
-          )}
-          <KeyValue
-            items={[
-              ['API (ready)', <span className={`health-value--${st.tone}`}>{st.text}</span>],
-              ['Процесс API (live)', live.isLoading ? <Spinner inline label="" /> : live.error ? <StatusBadge status="down" /> : <StatusBadge status={live.data?.status ?? 'unknown'} />],
-              ['База данных', ready.data ? <StatusBadge status={ready.data.database} /> : '—'],
-              ['Версия backend', version.data ? `${version.data.version} · ${version.data.environment}` : '—'],
-              ['Контракт backend', contract.data ? `${contract.data.version} · ${contract.data.status}` : '—'],
-              ['Контракт frontend', OPENAPI_VERSION],
-              ['Используемых операций API', USED_OPERATIONS.length],
-            ]}
-          />
-        </Card>
+        <SystemCard
+          ready={st}
+          live={live.isLoading ? 'loading' : live.error ? 'down' : (live.data?.status ?? 'unknown')}
+          database={ready.data?.database}
+          backendVersion={version.data ? `${version.data.version} · ${version.data.environment}` : undefined}
+          backendContract={contract.data}
+          frontendOpenapi={OPENAPI_VERSION}
+          usedOperations={USED_OPERATIONS.length}
+        />
       </div>
 
       <div className="grid-2">
