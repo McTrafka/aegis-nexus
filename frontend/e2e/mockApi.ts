@@ -286,11 +286,13 @@ export async function mockApi(pg: Page, opts: { loggedIn?: boolean; as?: MockUse
       return route.fulfill({ status: 204 });
     }
     if (p === '/auth/logout') { loggedIn = false; return route.fulfill({ status: 204 }); }
-    if (p === '/health/ready') return json(route, fx('ReadyResponse', { status: 'ready', database: 'ok' }));
+    // Системные ответы — как у реального backend (routers/operations.py, api_contract.py): ready + available,
+    // замороженный контракт 1.0 · frozen, API 0.16.2-working. Не подменять на «удобные» значения.
+    if (p === '/health/ready') return json(route, fx('ReadyResponse', { status: 'ready', database: 'available' }));
     if (p === '/health/live') return json(route, fx('LiveResponse', { status: 'alive' }));
-    if (p === '/api-contract') return json(route, fx('ApiContractResponse', { version: spec.info.version, status: 'working', openapi_url: '/api/openapi.json' }));
+    if (p === '/api-contract') return json(route, fx('ApiContractResponse', { version: '1.0', status: 'frozen', openapi_url: '/api/openapi.json' }));
     if (p === '/simulation-capabilities') return json(route, { modes: ['deterministic', 'monte_carlo'], max_iterations: 5000, max_steps: 100 });
-    if (p === '/version') return json(route, fx('VersionResponse', { name: 'aegis', version: '0.16.0-working', document_status: 'working', environment: 'test', checked_at: T0 }));
+    if (p === '/version') return json(route, fx('VersionResponse', { name: 'aegis', version: '0.16.2-working', document_status: 'working', environment: 'test', checked_at: T0 }));
     if (p === '/risks' && m === 'GET') return json(route, page('RiskPage', risks));
     if (p === '/risk-dashboard') return json(route, riskDashboard);
     if (p === '/models') return json(route, page('aegis_nexus__routers__infrastructure__ModelPage', [model, model2]));

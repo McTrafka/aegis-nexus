@@ -63,16 +63,27 @@ describe('rbac (зеркало backend)', () => {
 });
 
 describe('readyState (/health/ready)', () => {
-  it('ready + database ok → ok', () => {
-    expect(readyState({ isLoading: false, error: null, data: { status: 'ready', database: 'ok' } }).tone).toBe('ok');
+  const ok = (data: { status: string; database: string }) => readyState({ isLoading: false, error: null, data });
+  it('официальный ответ backend ready + available → ok', () => {
+    expect(ok({ status: 'ready', database: 'available' })).toEqual({ tone: 'ok', text: 'ready' });
   });
-  it('401 — это не падение API', () => {
-    expect(readyState({ isLoading: false, error: new ApiError(401, {}) }).text).toBe('нет сессии');
+  it('401 — предупреждение о сессии, а не падение API', () => {
+    expect(readyState({ isLoading: false, error: new ApiError(401, {}) })).toEqual({ tone: 'warn', text: 'нет сессии' });
   });
-  it('сетевая ошибка или 5xx → down', () => {
-    expect(readyState({ isLoading: false, error: new ApiError(503, {}) }).text).toBe('down');
+  it('503 (БД недоступна) → error', () => {
+    expect(readyState({ isLoading: false, error: new ApiError(503, { code: 'service.not_ready' }) })).toEqual({ tone: 'error', text: 'down' });
   });
-  it('database не ok → warn', () => {
-    expect(readyState({ isLoading: false, error: null, data: { status: 'not_ready', database: 'error' } }).tone).toBe('warn');
+  it('сетевая ошибка → error', () => {
+    expect(readyState({ isLoading: false, error: new TypeError('Failed to fetch') }).tone).toBe('error');
+  });
+  it('неизвестное состояние → warn', () => {
+    expect(ok({ status: 'not_ready', database: 'error' }).tone).toBe('warn');
+    expect(ok({ status: 'ready', database: 'unavailable' }).tone).toBe('warn');
+    expect(ok({ status: 'ready', database: 'ok' }).tone).toBe('warn');
+    expect(ok({ status: 'degraded', database: 'available' }).tone).toBe('warn');
+    expect(ok({ status: '', database: '' }).tone).toBe('warn');
+  });
+  it('загрузка → muted', () => {
+    expect(readyState({ isLoading: true, error: null }).tone).toBe('muted');
   });
 });
