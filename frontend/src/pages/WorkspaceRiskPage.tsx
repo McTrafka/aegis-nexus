@@ -30,7 +30,6 @@ import {
   RISK_STATUS_LABEL,
   roleLabel,
 } from '../lib/labels';
-import { TO_CONSOLE } from '../lib/overview';
 import {
   actionGroup,
   actionsSummary,
@@ -53,8 +52,6 @@ import {
 } from '../lib/riskCard';
 import { consoleAvailable } from '../navigation';
 import { ROUTES, workspaceUrl } from '../routes';
-
-const ToConsole = () => <span className="to-console">{TO_CONSOLE}</span>;
 
 function BackLink() {
   return (
@@ -164,7 +161,7 @@ function RiskView({ riskId }: { riskId: string }) {
             <BackLink />
             {canManage && toConsole && (
               <Link to={ROUTES.risks} className="btn btn--ghost" data-testid="risk-to-console">
-                Открыть в Технической консоли <ToConsole />
+                Открыть в Технической консоли
               </Link>
             )}
           </>
