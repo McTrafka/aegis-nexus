@@ -313,6 +313,8 @@ def test_release_documentation() -> None:
 
 
 def make_server(tmp_path, *, release_overrides: dict[str, bytes] | None = None, drop: tuple[str, ...] = ()):
+    if shutil.which("git") is None or shutil.which("bash") is None or shutil.which("flock") is None:
+        pytest.skip("git, bash and flock are required")
     git = c1.git
     repo = tmp_path / "aegis-nexus"
     repo.mkdir()
@@ -353,8 +355,6 @@ def make_server(tmp_path, *, release_overrides: dict[str, bytes] | None = None, 
 
 @pytest.fixture
 def server(tmp_path):
-    if shutil.which("git") is None or shutil.which("bash") is None or shutil.which("flock") is None:
-        pytest.skip("git, bash and flock are required")
     return make_server(tmp_path)
 
 
