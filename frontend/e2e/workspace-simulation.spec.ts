@@ -222,7 +222,10 @@ test.describe('сопоставимая пара: вывод только по �
   test('полная выборка, пары нет — можно предложить сопоставимый запуск', async ({ page: pg }) => {
     await mockApi(pg, { loggedIn: true });
     await launchBaseline(pg, '7');
+    await expect(pg.getByRole('heading', { level: 1 })).toContainText('Результат моделирования');
+    await expect(pg.locator('.page-header')).toContainText('без мер защиты');
     await expect(pg.getByTestId('pair-absent')).toContainText('Сопоставимой пары нет среди всех 4 запусков');
+    await expect(pg.getByTestId('pair-absent')).toContainText('с опубликованным набором мер');
     await expect(compareLink(pg)).toHaveCount(0);
     await expect(pg.getByRole('link', { name: 'Сопоставимый запуск с мерами защиты' })).toBeVisible();
   });

@@ -281,7 +281,8 @@ export async function mockApi(pg: Page, opts: MockOptions = {}) {
   const newRunState = () => {
     const mode = opts.newRun ?? 'complete';
     const status = mode === 'running' ? 'running' : mode === 'fail' ? (newRunPolls > 1 ? 'failed' : 'running') : newRunPolls > 2 ? 'completed' : 'running';
-    const base = run(NEW_RUN, created?.control_set_id ?? CS, status, created?.scenario_version_id ?? SV, '2026-11-07T10:00:00Z');
+    // без POST (консольный smoke открывает запуск напрямую) — запуск с мерами; после POST — как в теле запроса
+    const base = run(NEW_RUN, created ? (created.control_set_id ?? null) : CS, status, created?.scenario_version_id ?? SV, '2026-11-07T10:00:00Z');
     const iterations = created?.iterations ?? 200;
     return fx('RunRead', {
       ...base,
