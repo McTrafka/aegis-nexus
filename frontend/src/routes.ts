@@ -12,6 +12,7 @@ import { matchPath } from 'react-router';
 
 export const ROUTES = {
   workspace: '/workspace',
+  workspaceInfrastructure: '/workspace/infrastructure',
   workspaceNewRun: '/workspace/simulations/new',
   workspaceRun: '/workspace/simulations/:runId',
   workspaceRisks: '/workspace/risks',
@@ -36,6 +37,7 @@ export const ROUTES = {
 /** Шаблоны, которые обслуживает Рабочая панель (только работающие страницы). */
 export const WORKSPACE_ROUTES: readonly string[] = [
   ROUTES.workspace,
+  ROUTES.workspaceInfrastructure,
   ROUTES.workspaceNewRun,
   ROUTES.workspaceRun,
   ROUTES.workspaceRisks,
@@ -44,6 +46,7 @@ export const WORKSPACE_ROUTES: readonly string[] = [
 
 /** Конкретные адреса Рабочей панели с параметрами. */
 export const workspaceUrl = {
+  infrastructure: (model?: string | null) => (model ? `${ROUTES.workspaceInfrastructure}?${new URLSearchParams({ model })}` : ROUTES.workspaceInfrastructure),
   newRun: (params?: URLSearchParams) => (params && [...params.keys()].length ? `${ROUTES.workspaceNewRun}?${params}` : ROUTES.workspaceNewRun),
   run: (id: string) => `/workspace/simulations/${encodeURIComponent(id)}`,
   risks: (view?: string) => (view ? `${ROUTES.workspaceRisks}?${new URLSearchParams({ view })}` : ROUTES.workspaceRisks),

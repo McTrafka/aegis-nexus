@@ -234,6 +234,16 @@ export function draftFromParams(params: URLSearchParams): LaunchDraft {
 /** Есть ли в адресе предзаполнение. */
 export const hasPrefill = (params: URLSearchParams) => ['model', 'scenario', 'parameters'].every((k) => params.has(k));
 
+/**
+ * Начальный черновик мастера: полное предзаполнение (повтор запуска) — из адреса; только модель
+ * (переход с карты инфраструктуры) — выбранная модель, остальное по умолчанию; иначе пустой.
+ */
+export function initialDraft(params: URLSearchParams): LaunchDraft {
+  if (hasPrefill(params)) return draftFromParams(params);
+  const model = params.get('model');
+  return model ? { ...emptyDraft(), modelId: model } : emptyDraft();
+}
+
 // ---------- ошибки создания запуска ----------
 
 export interface LaunchErrorInfo {

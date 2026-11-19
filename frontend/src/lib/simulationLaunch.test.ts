@@ -12,6 +12,7 @@ import {
   draftParamsFromRun,
   emptyDraft,
   hasPrefill,
+  initialDraft,
   isLaunchableScenario,
   iterationLimit,
   iterationsError,
@@ -232,6 +233,13 @@ describe('повтор и сопоставимый запуск', () => {
     expect(hasPrefill(new URLSearchParams('kind=treated'))).toBe(false);
     expect(draftFromParams(new URLSearchParams()).seed).toBe(DEFAULT_SEED);
     expect(draftFromParams(new URLSearchParams('kind=evil')).kind).toBe('baseline');
+  });
+
+  it('переход с карты инфраструктуры: выбрана только модель, остальное по умолчанию', () => {
+    const d = initialDraft(new URLSearchParams('model=m-1'));
+    expect(d).toMatchObject({ modelId: 'm-1', scenarioVersionId: '', parameterSetId: '', kind: 'baseline', seed: DEFAULT_SEED });
+    expect(initialDraft(new URLSearchParams()).modelId).toBe('');
+    expect(initialDraft(new URLSearchParams('model=m&scenario=s&parameters=p&seed=7'))).toMatchObject({ modelId: 'm', scenarioVersionId: 's', parameterSetId: 'p', seed: '7' });
   });
 });
 

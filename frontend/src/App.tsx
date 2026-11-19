@@ -10,6 +10,7 @@ import { Spinner } from './components/ui';
 import { ToastProvider } from './components/Toast';
 import { LoginPage } from './pages/LoginPage';
 import { OverviewPage } from './pages/OverviewPage';
+import { WorkspaceInfrastructurePage } from './pages/WorkspaceInfrastructurePage';
 import { NewSimulationPage } from './pages/NewSimulationPage';
 import { SimulationRunPage } from './pages/SimulationRunPage';
 import { WorkspaceRisksPage } from './pages/WorkspaceRisksPage';
@@ -92,6 +93,7 @@ const router = createBrowserRouter([
             element: <WorkspaceLayout />,
             children: [
               { path: ROUTES.workspace, element: <OverviewPage /> },
+              { path: ROUTES.workspaceInfrastructure, element: <WorkspaceInfrastructurePage /> },
               { path: ROUTES.workspaceNewRun, element: <NewSimulationPage /> },
               { path: ROUTES.workspaceRun, element: <SimulationRunPage /> },
               { path: ROUTES.workspaceRisks, element: <WorkspaceRisksPage /> },
