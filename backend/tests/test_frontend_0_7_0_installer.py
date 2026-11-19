@@ -35,6 +35,17 @@ API_IMAGE = "aegis-nexus-api:0.16.2-working"
 OLD_FRONTEND = "aegis-nexus-frontend:0.6.1-working"
 NEW_FRONTEND = "aegis-nexus-frontend:0.7.0-working"
 
+
+def published(name: str) -> bytes:
+    """A release file as the 0.7.0 release commit carried it: since install_frontend_0_8_0.sh the
+    working tree is at 0.8.0-working, the 0.7.0 release pinned 0.7.0-working."""
+    data = (ROOT / name).read_bytes()
+    if name == "frontend/package.json":
+        data = data.replace(b'"version": "0.8.0-working"', b'"version": "0.7.0-working"')
+    if name == "compose.backend.yaml":
+        data = data.replace(b"image: aegis-nexus-frontend:0.8.0-working", b"image: aegis-nexus-frontend:0.7.0-working")
+    return data
+
 # Published installers and READMEs are immutable: sha256 of the published files
 # (install_frontend_0_6_0.sh at 45a3502e, install_frontend_0_6_1.sh at 61ad353d).
 PUBLISHED = {
@@ -176,12 +187,15 @@ def test_installer_verifies_itself_the_release_line_compose_and_the_baseline() -
 
 
 def test_versions_and_image_tags() -> None:
+    # Since install_frontend_0_8_0.sh the compose tag and package version are 0.8.0-working; the 0.7.0
+    # installer itself is published and unchanged (it still targets 0.7.0-working).
     backend = (ROOT / "compose.backend.yaml").read_text(encoding="utf-8")
-    assert f"image: {NEW_FRONTEND}" in backend
+    assert "image: aegis-nexus-frontend:0.8.0-working" in backend
     assert f"image: {API_IMAGE}" in backend and "AEGIS_APP_VERSION: 0.16.2-working" in backend
     package = json.loads((ROOT / "frontend" / "package.json").read_text(encoding="utf-8"))
     lock = json.loads((ROOT / "frontend" / "package-lock.json").read_text(encoding="utf-8"))
-    assert package["version"] == lock["version"] == lock["packages"][""]["version"] == "0.7.0-working"
+    assert package["version"] == lock["version"] == lock["packages"][""]["version"] == "0.8.0-working"
+    assert f"image: {NEW_FRONTEND}".encode() in published("compose.backend.yaml")
     # The OpenAPI contract of the frontend is unchanged.
     assert "contract/openapi-0.16.0-working.json" in package["scripts"]["gen:api"]
     assert '"0.16.0-working"' in (ROOT / "frontend" / "src" / "api" / "contractVersion.ts").read_text(encoding="utf-8")
@@ -332,7 +346,7 @@ def make_server(tmp_path, *, release_overrides: dict[str, bytes] | None = None, 
             continue
         target = repo / name
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes((release_overrides or {}).get(name, (ROOT / name).read_bytes()))
+        target.write_bytes((release_overrides or {}).get(name, published(name)))
     git(repo, "add", "-A")
     git(repo, "commit", "-q", "-m", "frontend 0.7.0")
     release = git(repo, "rev-parse", "HEAD")
@@ -526,11 +540,11 @@ def test_refuses_a_dirty_worktree(server) -> None:
 
 
 @pytest.mark.parametrize("override,message", [
-    ({"frontend/package.json": (ROOT / "frontend" / "package.json").read_bytes().replace(b"0.7.0-working", b"0.6.1-working")},
+    ({"frontend/package.json": published("frontend/package.json").replace(b"0.7.0-working", b"0.6.1-working")},
      "frontend/package.json in the release commit is not 0.7.0-working"),
-    ({"compose.backend.yaml": (ROOT / "compose.backend.yaml").read_bytes().replace(b"aegis-nexus-frontend:0.7.0-working", b"aegis-nexus-frontend:0.6.1-working")},
+    ({"compose.backend.yaml": published("compose.backend.yaml").replace(b"aegis-nexus-frontend:0.7.0-working", b"aegis-nexus-frontend:0.6.1-working")},
      "does not pin aegis-nexus-frontend:0.7.0-working"),
-    ({"compose.backend.yaml": (ROOT / "compose.backend.yaml").read_bytes().replace(b"image: aegis-nexus-api:0.16.2-working", b"image: aegis-nexus-api:0.16.3-working")},
+    ({"compose.backend.yaml": published("compose.backend.yaml").replace(b"image: aegis-nexus-api:0.16.2-working", b"image: aegis-nexus-api:0.16.3-working")},
      "does not pin aegis-nexus-api:0.16.2-working"),
 ])
 def test_refuses_a_release_with_wrong_versions(tmp_path, override, message) -> None:
