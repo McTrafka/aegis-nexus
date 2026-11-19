@@ -143,10 +143,12 @@ function RiskView({ riskId }: { riskId: string }) {
 
   const canManage = can('PATCH /api/v1/risks/{risk_id}') || can('POST /api/v1/risks/{risk_id}/assessments') || can('PATCH /api/v1/risk-actions/{action_id}');
   const toConsole = consoleAvailable(can);
+  // сервер — окончательный арбитр: 403 на состав модели означает «недоступно роли», а не сбой загрузки
+  const componentsForbidden = isApiError(components.error) && components.error.status === 403;
   const assets: AssetsState = assetsState({
     assetIds: r.asset_ids,
     modelId: r.model_id,
-    access: contentAccess,
+    access: componentsForbidden ? 'no' : contentAccess,
     components: components.data,
     loading: components.isLoading || model.isLoading,
     error: !!components.error || (!!model.error && !modelForbidden),

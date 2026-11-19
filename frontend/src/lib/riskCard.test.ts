@@ -7,6 +7,7 @@ import {
   assetsHeadline,
   assetsState,
   attentionReasons,
+  attentionText,
   coverageNote,
   evidenceText,
   factorsText,
@@ -95,6 +96,14 @@ describe('активные против принятых и закрытых', (
     expect(needsAttention(items[2])).toBe(false);
     expect(needsAttention(items[3])).toBe(false);
     expect(attentionReasons(items[2])).toEqual([]);
+  });
+
+  it('пояснение признака «требует внимания»', () => {
+    expect(attentionText(items[0])).toBe('Риск не оценён');
+    expect(attentionText(items[1])).toBe('Открытых мер нет — нужна переоценка или новые меры');
+    expect(attentionText(risk(9, { latest_inherent_score: 20, latest_inherent_band: 'critical' }))).toBe('Уровень критический, открытых мер реагирования нет');
+    expect(attentionText(items[2])).toBeNull();
+    expect(attentionText(items[4])).toBeNull();
   });
 
   it('фильтры по статусам и признаку внимания', () => {

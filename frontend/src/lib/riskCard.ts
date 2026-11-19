@@ -43,7 +43,7 @@ export function attentionText(r: RiskRead): string | null {
   if (reasons.includes('no-open-actions')) {
     return r.status === 'treatment_planned'
       ? 'Открытых мер нет — нужна переоценка или новые меры'
-      : 'Высокий уровень, открытых мер реагирования нет';
+      : `Уровень ${label(BAND_LABEL, currentBand(r))}, открытых мер реагирования нет`;
   }
   return null;
 }
