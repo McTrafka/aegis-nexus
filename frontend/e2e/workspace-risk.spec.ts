@@ -42,7 +42,7 @@ test('1. Обзор → риск из «Требует внимания» → к
   await expect(brief).toContainText('Доступность');
   await expect(brief).toContainText('Оценён');
   await expect(pg.getByTestId('risk-owner')).toHaveText('Вы');
-  await expect(pg.getByTestId('risk-next')).toContainText('Назначить меры реагирования: уровень риска высокий.');
+  await expect(pg.getByTestId('risk-next')).toContainText('Назначить меры реагирования: уровень риска критический.');
   // назад — к списку рисков
   await pg.getByRole('link', { name: 'Ко всем рискам' }).first().click();
   await expect(pg).toHaveURL(/\/workspace\/risks$/);
@@ -245,7 +245,8 @@ test('12. наблюдатель видит read-only карточку без д
   const page2 = await pg.context().newPage();
   await open(page2, `/workspace/risks/${RISK.high}`);
   await expect(page2.getByTestId('risk-to-console')).toHaveAttribute('href', '/console/risks');
-  await expect(page2.getByTestId('risk-to-console')).toContainText('Открыть в консоли');
+  // подпись кнопки уже говорит о консоли — без дублирующей пометки «Открыть в консоли»
+  await expect(page2.getByTestId('risk-to-console')).toHaveText('Открыть в Технической консоли');
 });
 
 test('13. переход к запуску-источнику — только при праве чтения запуска', async ({ page: pg }) => {

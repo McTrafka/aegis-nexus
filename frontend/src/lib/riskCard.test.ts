@@ -217,6 +217,13 @@ describe('меры реагирования', () => {
     expect(nextStep(r, items, TODAY)).toBe('Завершить просроченные меры реагирования или пересмотреть их сроки.');
   });
 
+  it('следующее действие называет фактический уровень: высокий и критический различаются', () => {
+    const high = risk(1, { latest_inherent_score: 16, latest_inherent_band: 'high' });
+    const critical = risk(2, { latest_inherent_score: 20, latest_inherent_band: 'critical' });
+    expect(nextStep(high, [], TODAY)).toBe('Назначить меры реагирования: уровень риска высокий.');
+    expect(nextStep(critical, [], TODAY)).toBe('Назначить меры реагирования: уровень риска критический.');
+  });
+
   it('без данных мер просрочка не утверждается', () => {
     const r = risk(1, { open_action_count: 2, action_count: 2, latest_residual_score: 4, latest_residual_band: 'low' });
     expect(nextStep(r, undefined, TODAY)).toBe('Выполнить открытые меры реагирования (2).');

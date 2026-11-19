@@ -254,7 +254,7 @@ export function nextStep(risk: RiskRead, actions: readonly ActionRead[] | undefi
   if (!open && isHighBand(currentBand(risk))) {
     return risk.action_count > 0 || risk.status === 'treatment_planned'
       ? 'Переоценить риск после мер или назначить новые меры реагирования.'
-      : 'Назначить меры реагирования: уровень риска высокий.';
+      : `Назначить меры реагирования: уровень риска ${bandLower(currentBand(risk))}.`;
   }
   if (open) {
     return risk.latest_residual_score === null
