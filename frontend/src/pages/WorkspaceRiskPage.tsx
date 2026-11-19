@@ -509,4 +509,3 @@ function TechDetails({ risk, assessments, actions, unknownAssets }: {
     </details>
   );
 }
-
