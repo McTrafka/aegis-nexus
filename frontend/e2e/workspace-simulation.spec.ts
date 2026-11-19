@@ -219,10 +219,13 @@ test('результат показывает названия активов и
   await expect(assets).toContainText('состояние: отказ');
   await expect(assets).toContainText('состояние: восстановлен');
   await expect(assets).toContainText('состояние: работает с ограничениями');
+  await expect(assets).toContainText('состояние: восстанавливается');
   await expect(assets).toContainText('Название актива недоступно');
-  await expect(assets).not.toContainText(UNKNOWN_RUN_ASSET);
-  await expect(assets).not.toContainText(/состояние: (failed|recovered|degraded)/);
-  await expect(pg.locator('#main')).not.toContainText(UNKNOWN_RUN_ASSET);
+  const uuid = /\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/i;
+  await expect(assets).not.toContainText(uuid);
+  await expect(assets).not.toContainText(/состояние:\s*(failed|recovered|degraded|recovering)\b/i);
+  await expect(pg.locator('.summary-list')).toContainText('Межсетевой экран');
+  await expect(pg.locator('.summary-list')).not.toContainText(uuid);
   await pg.screenshot({ path: `${DIR}/ws-run-assets-1440.png`, fullPage: true });
 
   await pg.setViewportSize({ width: 390, height: 900 });

@@ -197,11 +197,32 @@ describe('понятные названия и состояния активов
     expect(withComponentNames(result, []).components[0].name).toBe('Название актива недоступно');
   });
 
+  const v7 = '01890ABC-DEF0-7123-8123-456789ABCDEF';
+  const nil = '00000000-0000-0000-0000-000000000000';
+  const unavailable = 'Название актива недоступно';
+
+  it.each([
+    ['UUID v7 в результате', v7, '', unavailable],
+    ['nil UUID в результате', nil, '', unavailable],
+    ['UUID в каталоге', UUID, v7, unavailable],
+    ['UUID в каталоге и понятное имя в результате', 'Платёжный шлюз', v7, 'Платёжный шлюз'],
+    ['пустое имя каталога', 'Платёжный шлюз', '', 'Платёжный шлюз'],
+    ['имя каталога из пробелов', 'Платёжный шлюз', '   ', 'Платёжный шлюз'],
+    ['имена равны идентификатору', 'asset-1', ' asset-1 ', unavailable],
+  ])('%s', (_description, resultName, catalogName, expected) => {
+    const id = 'asset-1';
+    const result = normalizeResult({ components: [{ id, name: resultName, final_state: 'failed' }] });
+    const named = withComponentNames(result, [{ id, name: catalogName }]);
+    expect(named.components[0].name).toBe(expected);
+    expect(assetStatements(named)).toEqual([`Затронуто 1 актив модели: ${expected}.`]);
+  });
+
   it('переводит технические состояния на русский', () => {
-    expect(['failed', 'recovered', 'degraded'].map((state) => label(COMPONENT_STATE_LABEL, state))).toEqual([
+    expect(['failed', 'recovered', 'degraded', 'recovering'].map((state) => label(COMPONENT_STATE_LABEL, state))).toEqual([
       'отказ',
       'восстановлен',
       'работает с ограничениями',
+      'восстанавливается',
     ]);
   });
 });

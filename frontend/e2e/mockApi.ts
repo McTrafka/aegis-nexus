@@ -126,7 +126,7 @@ const result = (impact: number) => ({
     ...components.slice(0, 4).map((c, i) => ({
       id: c.id,
       name: c.id,
-      state: i === 0 ? 'failed' : i === 1 ? 'recovered' : 'degraded',
+      final_state: ['failed', 'recovered', 'degraded', 'recovering'][i],
       risk_contribution: (impact / 100) * (1 - i * 0.15),
     })),
     { id: UNKNOWN_RUN_ASSET, name: UNKNOWN_RUN_ASSET, state: 'failed', risk_contribution: impact / 500 },

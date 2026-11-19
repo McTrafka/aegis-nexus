@@ -13,11 +13,15 @@ import type { NormalizedResult } from './result';
 
 export const ASSET_NAME_UNAVAILABLE = 'Название актива недоступно';
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function readableAssetName(name: string | undefined, id: string): string | undefined {
+  const value = name?.trim();
+  return value && value !== id.trim() && !UUID.test(value) ? value : undefined;
+}
 
 /**
- * Подставляет названия из состава модели. Если компонент отсутствует в каталоге, сохраняет уже
- * переданное понятное имя, но никогда не выводит UUID как название актива.
+ * Выбирает понятное название из состава модели или из результата, отбрасывая идентификаторы.
  */
 export function withComponentNames(
   result: NormalizedResult,
@@ -27,9 +31,9 @@ export function withComponentNames(
   return {
     ...result,
     components: result.components.map((component) => {
-      const catalogName = names.get(component.id)?.trim();
-      const resultName = component.name.trim();
-      const name = catalogName || (resultName && resultName !== component.id && !UUID.test(resultName) ? resultName : ASSET_NAME_UNAVAILABLE);
+      const name = readableAssetName(names.get(component.id), component.id)
+        ?? readableAssetName(component.name, component.id)
+        ?? ASSET_NAME_UNAVAILABLE;
       return { ...component, name };
     }),
   };

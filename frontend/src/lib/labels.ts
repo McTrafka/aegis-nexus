@@ -30,6 +30,7 @@ export const RUN_STATUS_LABEL: Record<string, string> = {
 export const COMPONENT_STATE_LABEL: Record<string, string> = {
   failed: 'отказ',
   recovered: 'восстановлен',
+  recovering: 'восстанавливается',
   degraded: 'работает с ограничениями',
 };
 
