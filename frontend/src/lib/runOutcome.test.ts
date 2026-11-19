@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RunRead } from '../api/types';
+import { COMPONENT_STATE_LABEL, label } from './labels';
 import { normalizeResult } from './result';
 import {
   affectedComponents,
@@ -16,6 +17,7 @@ import {
   runStage,
   servicesWithData,
   STAGE_TEXT,
+  withComponentNames,
 } from './runOutcome';
 
 const T0 = '2026-11-01T00:00:00Z';
@@ -178,6 +180,29 @@ describe('состояния активов: неизвестное не счи�
 
   it('нет компонентов — нет утверждений об активах', () => {
     expect(assetStatements(normalizeResult({}))).toEqual([]);
+  });
+});
+
+describe('понятные названия и состояния активов результата', () => {
+  const UUID = '3570d0ad-8564-48e6-bceb-88bc3f4f87c5';
+
+  it('подставляет название из состава модели вместо UUID', () => {
+    const result = normalizeResult({ components: [{ id: UUID, name: UUID, state: 'failed' }] });
+    const named = withComponentNames(result, [{ id: UUID, name: 'Платёжный шлюз' }]);
+    expect(affectedComponents(named)).toEqual([{ id: UUID, name: 'Платёжный шлюз', state: 'failed' }]);
+  });
+
+  it('неизвестный актив не показывает UUID', () => {
+    const result = normalizeResult({ components: [{ id: UUID, name: UUID, state: 'degraded' }] });
+    expect(withComponentNames(result, []).components[0].name).toBe('Название актива недоступно');
+  });
+
+  it('переводит технические состояния на русский', () => {
+    expect(['failed', 'recovered', 'degraded'].map((state) => label(COMPONENT_STATE_LABEL, state))).toEqual([
+      'отказ',
+      'восстановлен',
+      'работает с ограничениями',
+    ]);
   });
 });
 

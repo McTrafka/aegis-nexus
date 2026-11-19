@@ -11,6 +11,30 @@ import type { RunRead } from '../api/types';
 import { isComparablePair } from './overview';
 import type { NormalizedResult } from './result';
 
+export const ASSET_NAME_UNAVAILABLE = 'Название актива недоступно';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+/**
+ * Подставляет названия из состава модели. Если компонент отсутствует в каталоге, сохраняет уже
+ * переданное понятное имя, но никогда не выводит UUID как название актива.
+ */
+export function withComponentNames(
+  result: NormalizedResult,
+  components: readonly { id: string; name: string }[] | undefined,
+): NormalizedResult {
+  const names = new Map(components?.map((component) => [component.id, component.name]));
+  return {
+    ...result,
+    components: result.components.map((component) => {
+      const catalogName = names.get(component.id)?.trim();
+      const resultName = component.name.trim();
+      const name = catalogName || (resultName && resultName !== component.id && !UUID.test(resultName) ? resultName : ASSET_NAME_UNAVAILABLE);
+      return { ...component, name };
+    }),
+  };
+}
+
 const plural = (n: number, one: string, few: string, many: string) => {
   const n10 = n % 10;
   const n100 = n % 100;

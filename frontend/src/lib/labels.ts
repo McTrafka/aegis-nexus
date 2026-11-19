@@ -26,6 +26,13 @@ export const RUN_STATUS_LABEL: Record<string, string> = {
   cancelled: 'отменён',
 };
 
+/** Состояния активов в результате моделирования. */
+export const COMPONENT_STATE_LABEL: Record<string, string> = {
+  failed: 'отказ',
+  recovered: 'восстановлен',
+  degraded: 'работает с ограничениями',
+};
+
 export const MODEL_STATUS_LABEL: Record<string, string> = {
   draft: 'черновик',
   validating: 'на проверке',
