@@ -89,7 +89,7 @@ test('полный путь: выбор → подтверждение → со�
   await expect(pg.locator('.summary-list')).toContainText('только сравнение');
   await expect(pg.getByText('Показатель последствий (impact score)')).toBeVisible();
   await expect(pg.getByRole('heading', { name: 'Затронутые активы' })).toBeVisible();
-  await expect(pg.getByText('Межсетевой экран')).toBeVisible();
+  await expect(pg.locator('.affected-list').first().getByText('Межсетевой экран', { exact: true })).toBeVisible();
   await expect(pg.getByRole('heading', { name: 'Цепочка распространения атаки' })).toBeVisible();
   await expect(pg.locator('#main')).toContainText('не реальный инцидент');
   // сравнение — только сопоставимая пара, подтверждённая данными (baseline B: те же входы, seed и повторы)

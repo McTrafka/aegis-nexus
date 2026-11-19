@@ -617,6 +617,8 @@ a.brand:hover { text-decoration: none; }
 .affected-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .affected-list li { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .actions-row { display: flex; gap: var(--s1); flex-wrap: wrap; }
+.actions-row .btn { white-space: normal; text-align: center; max-width: 100%; }
+.choice__meta, .choice__note, .kv dd { overflow-wrap: anywhere; }
 @media (max-width: 1024px) {
   .stepper { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
   .wizard__fields, .choices--two { grid-template-columns: 1fr; }
@@ -627,5 +629,7 @@ a.brand:hover { text-decoration: none; }
   .stepper__text { display: none; }
   .stepper__item--current .stepper__text { display: none; }
   .choices { grid-template-columns: 1fr; }
-  .wizard__nav .btn { flex: 1; justify-content: center; }
+  .actions-row .btn { width: 100%; }
+  .wizard__nav { flex-direction: column-reverse; }
+  .wizard__nav .btn { width: 100%; justify-content: center; }
 }

@@ -39,6 +39,8 @@
 
 WorkspaceLayout
   /workspace                        Обзор (OverviewPage, PR #48)
+  /workspace/simulations/new        Новый запуск моделирования — пошаговый мастер (NewSimulationPage, Stage 2)
+  /workspace/simulations/:runId     Состояние и результат запуска (SimulationRunPage, Stage 2)
   /workspace/*                      «Страница не найдена» — место для будущих сценариев
   *                                 «Страница не найдена»
 
@@ -171,10 +173,8 @@ ConsoleLayout
 
 ## 10. Backlog Рабочей панели
 
-1. **Новый запуск моделирования → понятный результат** (следующий этап): мастер в `/workspace/...` на тех же
-   операциях (`GET /scenarios`, `GET /parameter-sets`, `GET /control-sets`, `POST /simulation-runs`), отслеживание
-   выполнения и результат простым языком (что пострадало, ущерб, что даёт мера защиты) с переходом
-   «Открыть в консоли» к техническому результату. Форма запуска и страница результата консоли не меняются.
+1. ~~**Новый запуск моделирования → понятный результат**~~ — реализовано в Workspace Stage 2, см.
+   `docs/ux/WORKSPACE_STAGE2_SIMULATION.md`.
 2. Карточка риска для владельца риска: уровень до/после мер, меры реагирования, сроки (API `GET /risks/{id}`,
    `/assessments`, `/actions` уже есть).
 3. Сравнение «без мер / с мерами» в виде вывода для руководителя на основе `POST /simulation-comparisons`.
