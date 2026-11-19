@@ -118,7 +118,7 @@ const runs = [
   run(T, CS, 'completed', SV, '2026-11-05T11:05:00Z'),
   run(F, null, 'failed', svid(2), '2026-11-06T16:40:00Z'),
 ];
-const result = (impact: number) => ({
+const result = (impact: number, includeRecovering = false) => ({
   impact_score: impact,
   quantiles: { p50: impact - 5, p90: impact + 10, p95: impact + 15 },
   confidence_interval: { level: 0.95, lower: impact - 1, upper: impact + 1 },
@@ -126,7 +126,9 @@ const result = (impact: number) => ({
     ...components.slice(0, 4).map((c, i) => ({
       id: c.id,
       name: c.id,
-      final_state: ['failed', 'recovered', 'degraded', 'recovering'][i],
+      ...(includeRecovering
+        ? { final_state: ['failed', 'recovered', 'degraded', 'recovering'][i] }
+        : { state: ['failed', 'recovered', 'degraded', 'degraded'][i] }),
       risk_contribution: (impact / 100) * (1 - i * 0.15),
     })),
     { id: UNKNOWN_RUN_ASSET, name: UNKNOWN_RUN_ASSET, state: 'failed', risk_contribution: impact / 500 },
@@ -243,6 +245,8 @@ export interface MockOptions {
   longTitles?: string;
   /** Модель существующих запусков — для проверки объектных прав чтения состава модели. */
   runModelId?: typeof M | typeof M2;
+  /** Результат baseline с четырьмя значениями final_state для проверки подписей. */
+  runResultWithRecovering?: boolean;
 }
 
 export async function mockApi(pg: Page, opts: MockOptions = {}) {
@@ -484,7 +488,7 @@ export async function mockApi(pg: Page, opts: MockOptions = {}) {
     }
     if (p === `/simulation-runs/${NEW_RUN}/result`) return json(route, result(70));
     for (const r of runs) if (p === `/simulation-runs/${r.id}`) return json(route, runResponse(r));
-    if (p === `/simulation-runs/${B}/result`) return json(route, result(80));
+    if (p === `/simulation-runs/${B}/result`) return json(route, result(80, opts.runResultWithRecovering));
     if (p === `/simulation-runs/${T}/result`) return json(route, result(60));
     if (p.endsWith('/cascade-trace')) return json(route, trace);
     if (p === `/simulation-runs/${B}/export`) return route.fulfill({ status: 200, contentType: 'text/csv', body: 'a,b\r\n1,2\r\n', headers: { 'Content-Disposition': `attachment; filename="run-${B}.csv"` } });

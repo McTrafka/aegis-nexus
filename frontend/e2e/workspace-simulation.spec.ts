@@ -205,7 +205,7 @@ test('прямые адреса и обновление страницы; пов
 
 test('результат показывает названия активов и русские состояния без изменяющих запросов', async ({ page: pg }) => {
   await pg.setViewportSize({ width: 1440, height: 900 });
-  const { violations } = await mockApi(pg, { loggedIn: true });
+  const { violations } = await mockApi(pg, { loggedIn: true, runResultWithRecovering: true });
   const requests: string[] = [];
   pg.on('request', (request) => {
     const url = new URL(request.url());
