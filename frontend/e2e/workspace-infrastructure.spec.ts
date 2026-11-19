@@ -81,6 +81,7 @@ test('1. Обзор → «Открыть цифровую модель» → к�
   await node(pg, 'База данных').focus();
   await pg.keyboard.press('Enter');
   await expect(pg.getByTestId('asset-name')).toHaveText('База данных');
+  await pg.evaluate('window.scrollTo(0, 0)');
   await pg.screenshot({ path: `${DIR}/infra-asset-1440.png`, fullPage: true });
 
   // пользовательская страница: без редактирования, заглушек «нет в API», UUID и административных деталей
@@ -209,8 +210,14 @@ test('8. мобильные 390×844: все четыре пункта нави�
     const b = (await l.boundingBox())!;
     expect(b.x).toBeGreaterThanOrEqual(0);
     expect(b.x + b.width).toBeLessThanOrEqual(390);
-    const clipped = await l.locator('.nav-link__label').evaluate((e) => e.scrollWidth > e.clientWidth + 1);
-    expect(clipped).toBe(false);
+    // подпись целиком и в одну строку: не обрезана многоточием и не перенесена посреди слова
+    const label = await l.locator('.nav-link__label').evaluate((e) => {
+      // e2e компилируется без DOM-типов: getComputedStyle берётся из globalThis с явным типом
+      const cs = (globalThis as unknown as { getComputedStyle: (x: unknown) => { lineHeight: string; fontSize: string } }).getComputedStyle(e);
+      const lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.3;
+      return { clipped: e.scrollWidth > e.clientWidth + 1, lines: Math.round(e.getBoundingClientRect().height / lh) };
+    });
+    expect(label, await l.innerText()).toEqual({ clipped: false, lines: 1 });
   }
   expect(await overflow(pg)).toBeLessThanOrEqual(0);
   await pg.screenshot({ path: `${DIR}/infra-nav-390.png`, fullPage: false });
