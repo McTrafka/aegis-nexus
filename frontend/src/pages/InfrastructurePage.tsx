@@ -24,7 +24,7 @@ export const INFRA_NAV = section('assets').items ?? [];
 /** Порог отображения: до 500 активов (ТЗ 12) — дальше нужна фильтрация. */
 const MAX_NODES = 500;
 
-function typeIcon(t: string): IconName {
+export function typeIcon(t: string): IconName {
   const s = t.toLowerCase();
   if (/(db|data|база|sql|storage)/.test(s)) return 'database';
   if (/(firewall|fw|network|net|vpn|router|switch|сеть)/.test(s)) return 'network';
@@ -39,16 +39,21 @@ function pickDefault(models: ModelRead[]): ModelRead | undefined {
   return models.find((m) => m.status === 'published') ?? models.find((m) => m.status === 'draft') ?? models[0];
 }
 
-function Topology({
+const rawType = (c: ComponentRead) => c.component_type;
+
+/** Карта зависимостей (только чтение): используется консолью и Рабочей панелью. */
+export function Topology({
   components,
   deps,
   selected,
   onSelect,
+  subLabel = rawType,
 }: {
   components: ComponentRead[];
   deps: DependencyRead[];
   selected: string | null;
   onSelect: (id: string) => void;
+  subLabel?: (c: ComponentRead) => string;
 }) {
   const [onlyCritical, setOnlyCritical] = useState(components.length > 120);
   const visible = useMemo(() => {
@@ -66,10 +71,10 @@ function Topology({
   const layout = useMemo(
     () =>
       layoutTopology(
-        visible.map((c) => ({ id: c.id, label: c.name, sub: c.component_type, critical: c.criticality === 'critical' })),
+        visible.map((c) => ({ id: c.id, label: c.name, sub: subLabel(c), critical: c.criticality === 'critical' })),
         deps.map((d) => ({ id: d.id, from: d.provider_id, to: d.dependent_id })),
       ),
-    [visible, deps],
+    [visible, deps, subLabel],
   );
   const hl = useMemo(() => (selected ? impactedBy(selected, deps) : new Set<string>()), [selected, deps]);
 

@@ -24,7 +24,8 @@ const moduleIds = (role: Role) => visibleModules(canAs(role)).map((m) => m.id);
 
 describe('две независимые навигации', () => {
   it('рабочая панель: обзор, новый запуск моделирования и риски, без будущих и пустых разделов', () => {
-    expect(WORKSPACE_NAV.map((s) => s.label)).toEqual(['Обзор', 'Новый запуск', 'Риски']);
+    expect(WORKSPACE_NAV.map((s) => s.label)).toEqual(['Обзор', 'Инфраструктура', 'Новый запуск', 'Риски']);
+    expect(WORKSPACE_NAV.find((s) => s.id === 'infrastructure')).toMatchObject({ to: '/workspace/infrastructure', description: 'Цифровая модель и связи' });
     expect(WORKSPACE_NAV.find((s) => s.id === 'risks')).toMatchObject({ to: '/workspace/risks', description: 'Оценки и меры реагирования' });
     expect(WORKSPACE_NAV.every((s) => !s.items?.length)).toBe(true);
   });
@@ -65,14 +66,14 @@ describe('фильтрация по правам (матрица backend чер�
     expect(visibleSections(CONSOLE_NAV, c)).toHaveLength(CONSOLE_NAV.length);
     for (const s of CONSOLE_NAV) expect(visibleItems(s, c)).toHaveLength(s.items?.length ?? 0);
     expect(moduleIds('Admin')).toEqual(['assets', 'simulation', 'risks', 'data', 'system']);
-    expect(visibleSections(WORKSPACE_NAV, c).map((s) => s.id)).toEqual(['overview', 'new-run', 'risks']);
+    expect(visibleSections(WORKSPACE_NAV, c).map((s) => s.id)).toEqual(['overview', 'infrastructure', 'new-run', 'risks']);
   });
 
   it('рабочая панель: «Новый запуск» — только ролям с правом POST /simulation-runs, «Риски» — с правом чтения рисков', () => {
-    expect(visibleSections(WORKSPACE_NAV, canAs('Analyst')).map((s) => s.id)).toEqual(['overview', 'new-run', 'risks']);
-    expect(visibleSections(WORKSPACE_NAV, canAs('Viewer')).map((s) => s.id)).toEqual(['overview', 'risks']);
-    expect(visibleSections(WORKSPACE_NAV, canAs('Modeler')).map((s) => s.id)).toEqual(['overview', 'risks']);
-    // без права risk:read (пользователь без ролей) пункта нет
+    expect(visibleSections(WORKSPACE_NAV, canAs('Analyst')).map((s) => s.id)).toEqual(['overview', 'infrastructure', 'new-run', 'risks']);
+    expect(visibleSections(WORKSPACE_NAV, canAs('Viewer')).map((s) => s.id)).toEqual(['overview', 'infrastructure', 'risks']);
+    expect(visibleSections(WORKSPACE_NAV, canAs('Modeler')).map((s) => s.id)).toEqual(['overview', 'infrastructure', 'risks']);
+    // пользователь без ролей: ни инфраструктуры, ни рисков
     expect(visibleSections(WORKSPACE_NAV, () => false).map((s) => s.id)).toEqual(['overview']);
   });
 

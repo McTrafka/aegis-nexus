@@ -723,3 +723,24 @@ a.brand:hover { text-decoration: none; }
   .assess-list__row { grid-template-columns: 1fr; }
   .tech-details__list > div { grid-template-columns: 1fr; gap: 2px; }
 }
+
+/* ---------- Рабочая панель: цифровая модель инфраструктуры ---------- */
+.ws-infra__toolbar select { min-width: min(100%, 280px); }
+.ws-passport { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
+.ws-passport__h { margin: 4px 0 0; font-size: 15px; color: var(--text-2); }
+.linked-assets { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.linked-assets li { overflow-wrap: anywhere; }
+
+/* Рабочая панель на узком экране: все пункты навигации видны сразу — сетка 2×2 вместо прокручиваемой строки */
+@media (max-width: 640px) {
+  .shell--workspace .nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; overflow: visible; padding-bottom: 0; }
+  .shell--workspace .nav-link { min-width: 0; padding: 0 8px; gap: 6px; font-size: 13.5px; }
+  .shell--workspace .nav-link .icon { flex: none; width: 18px; height: 18px; }
+  .shell--workspace .nav-link__text { min-width: 0; }
+  /* одна строка без переноса посреди слова; e2e проверяет, что подпись не обрезана */
+  .shell--workspace .nav-link__label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}
+/* на узком экране карта не сжимается до нечитаемого размера: её можно листать внутри карточки */
+@media (max-width: 640px) {
+  .ws-infra .topology svg { max-width: none; margin: 0; }
+}

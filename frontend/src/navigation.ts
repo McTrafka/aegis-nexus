@@ -30,7 +30,7 @@ export interface NavSection {
   items?: NavItem[];
 }
 
-/** Рабочая панель: только реально работающие страницы, без будущих разделов (обзор, запуск моделирования, риски). */
+/** Рабочая панель: только реально работающие страницы (обзор, инфраструктура, запуск моделирования, риски). */
 export const WORKSPACE_NAV: NavSection[] = [
   {
     id: 'overview',
@@ -39,6 +39,15 @@ export const WORKSPACE_NAV: NavSection[] = [
     description: 'Состояние и приоритеты',
     icon: 'home',
     end: true,
+  },
+  {
+    id: 'infrastructure',
+    to: ROUTES.workspaceInfrastructure,
+    label: 'Инфраструктура',
+    description: 'Цифровая модель и связи',
+    icon: 'layers',
+    // список моделей доступен любой роли; состав опубликованной модели — по объектным правилам backend
+    requires: ['GET /api/v1/models'],
   },
   {
     id: 'new-run',

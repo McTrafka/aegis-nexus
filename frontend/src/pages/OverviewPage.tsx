@@ -151,11 +151,18 @@ export function OverviewPage() {
       <PageHeader
         title="Обзор"
         actions={
-          can('POST /api/v1/simulation-runs') ? (
-            <Link to={ROUTES.workspaceNewRun} className="btn btn--accent">
-              <Icon name="play" size={16} /> Новый запуск
-            </Link>
-          ) : undefined
+          <>
+            {can('POST /api/v1/simulation-runs') && (
+              <Link to={ROUTES.workspaceNewRun} className="btn btn--ghost">
+                <Icon name="play" size={16} /> Новый запуск
+              </Link>
+            )}
+            {can('GET /api/v1/models') && (
+              <Link to={ROUTES.workspaceInfrastructure} className="btn btn--accent" data-testid="overview-open-model">
+                <Icon name="layers" size={16} /> Открыть цифровую модель
+              </Link>
+            )}
+          </>
         }
         subtitle="AEGIS NEXUS моделирует кибератаки на цифровой модели вашей инфраструктуры и показывает, какие меры защиты снижают риск. Рабочие системы при этом не затрагиваются."
       />
