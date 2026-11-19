@@ -141,12 +141,14 @@ def test_installer_verifies_itself_the_release_line_and_the_baseline() -> None:
 
 
 def test_versions_and_image_tags() -> None:
+    # Since install_frontend_0_7_0.sh the compose tag and package version are 0.7.0-working; the 0.6.1
+    # installer itself is published and unchanged (it still targets 0.6.1-working).
     backend = (ROOT / "compose.backend.yaml").read_text(encoding="utf-8")
-    assert f"image: {NEW_FRONTEND}" in backend
+    assert "image: aegis-nexus-frontend:0.7.0-working" in backend
     assert f"image: {API_IMAGE}" in backend and "AEGIS_APP_VERSION: 0.16.2-working" in backend
     package = json.loads((ROOT / "frontend" / "package.json").read_text(encoding="utf-8"))
     lock = json.loads((ROOT / "frontend" / "package-lock.json").read_text(encoding="utf-8"))
-    assert package["version"] == lock["version"] == lock["packages"][""]["version"] == "0.6.1-working"
+    assert package["version"] == lock["version"] == lock["packages"][""]["version"] == "0.7.0-working"
     # The OpenAPI contract of the frontend is unchanged.
     assert "contract/openapi-0.16.0-working.json" in package["scripts"]["gen:api"]
     assert '"0.16.0-working"' in (ROOT / "frontend" / "src" / "api" / "contractVersion.ts").read_text(encoding="utf-8")
@@ -281,7 +283,11 @@ def server(tmp_path):
     for name in RELEASE_FILES:
         target = repo / name
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes((ROOT / name).read_bytes())
+        data = (ROOT / name).read_bytes()
+        if name == "frontend/package.json":
+            # The working tree is at 0.7.0-working; the 0.6.1 release commit carried 0.6.1-working.
+            data = data.replace(b'"version": "0.7.0-working"', b'"version": "0.6.1-working"')
+        target.write_bytes(data)
     git(repo, "add", "-A")
     git(repo, "commit", "-q", "-m", "frontend 0.6.1")
     release = git(repo, "rev-parse", "HEAD")
