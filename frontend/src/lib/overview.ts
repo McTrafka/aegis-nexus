@@ -1,10 +1,11 @@
 // Обзор: производные только из подтверждённых серверных данных (реестр рисков, сводка рисков,
 // модели инфраструктуры, сценарии, наборы мер защиты, запуски моделирования).
 // Никаких вычисленных «индексов» и оценок: только счётчики и фильтры по полям API.
-// Обзор живёт в Рабочей панели; все его переходы ведут на страницы технической консоли (/console/...).
+// Обзор живёт в Рабочей панели; риски из «Требует внимания» открываются в карточке риска Рабочей
+// панели (/workspace/risks/:riskId), остальные переходы — на страницы технической консоли (/console/...).
 
 import type { ControlSetRead, ModelRead, RiskDashboard, RiskRead, RunRead, ScenarioVersionRead } from '../api/types';
-import { consoleUrl, ROUTES } from '../routes';
+import { consoleUrl, ROUTES, workspaceUrl } from '../routes';
 import { BAND_LABEL, label, RISK_STATUS_LABEL } from './labels';
 
 /** Подпись переходов из рабочей панели на технические страницы консоли. */
@@ -50,6 +51,8 @@ export interface AttentionItem {
   title: string;
   meta: string;
   to: string;
+  /** Ссылка ведёт в техническую консоль (помечается «Открыть в консоли»). */
+  console: boolean;
   /** Для сортировки внутри одного уровня: новее — выше. */
   at: string;
 }
@@ -61,8 +64,13 @@ export function currentBand(r: RiskRead): string | null {
   return r.latest_residual_band ?? r.latest_inherent_band;
 }
 
-export function attentionItems(d: OverviewData, scenarioName: (id: string) => string): AttentionItem[] {
+/**
+ * `riskCard` — роль может открыть карточку риска (GET /risks/{risk_id}): тогда риск ведёт в
+ * Рабочую панель, иначе — в реестр консоли (риски в списке есть только при праве чтения реестра).
+ */
+export function attentionItems(d: OverviewData, scenarioName: (id: string) => string, opts: { riskCard?: boolean } = {}): AttentionItem[] {
   const out: AttentionItem[] = [];
+  const riskTo = (id: string) => (opts.riskCard ? { to: workspaceUrl.risk(id), console: false } : { to: ROUTES.risks, console: true });
 
   if (d.dashboard && d.dashboard.overdue_actions > 0) {
     out.push({
@@ -71,6 +79,7 @@ export function attentionItems(d: OverviewData, scenarioName: (id: string) => st
       title: `Просрочены меры реагирования: ${d.dashboard.overdue_actions}`,
       meta: 'Срок выполнения прошёл, мера не завершена',
       to: ROUTES.risks,
+      console: true,
       at: '9999',
     });
   }
@@ -89,7 +98,7 @@ export function attentionItems(d: OverviewData, scenarioName: (id: string) => st
         meta: planDone
           ? `Уровень ${label(BAND_LABEL, band)}: меры завершены или отменены, риск не снижен — нужна переоценка или новые меры`
           : `Уровень ${label(BAND_LABEL, band)}, открытых мер реагирования нет`,
-        to: ROUTES.risks,
+        ...riskTo(r.id),
         at: r.updated_at,
       });
     } else if (r.assessment_count === 0) {
@@ -98,7 +107,7 @@ export function attentionItems(d: OverviewData, scenarioName: (id: string) => st
         severity: 'medium',
         title: `${r.code} · ${r.title}`,
         meta: `Риск не оценён · статус: ${label(RISK_STATUS_LABEL, r.status)}`,
-        to: ROUTES.risks,
+        ...riskTo(r.id),
         at: r.updated_at,
       });
     }
@@ -112,6 +121,7 @@ export function attentionItems(d: OverviewData, scenarioName: (id: string) => st
       title: `Моделирование завершилось ошибкой: ${scenarioName(r.scenario_version_id)}`,
       meta: r.control_set_id ? 'Запуск с мерами защиты' : 'Запуск без мер защиты',
       to: consoleUrl.run(r.id),
+      console: true,
       at: r.updated_at,
     });
   }
@@ -124,6 +134,7 @@ export function attentionItems(d: OverviewData, scenarioName: (id: string) => st
       title: `Модель ждёт решения о публикации: ${m.name} · v${m.version_no}`,
       meta: 'Проверка завершена, требуется решение администратора',
       to: consoleUrl.model(m.id),
+      console: true,
       at: m.updated_at,
     });
   }

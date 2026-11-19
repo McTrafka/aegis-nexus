@@ -30,7 +30,7 @@ export interface NavSection {
   items?: NavItem[];
 }
 
-/** Рабочая панель: только реально работающие страницы, без будущих разделов (обзор и запуск моделирования). */
+/** Рабочая панель: только реально работающие страницы, без будущих разделов (обзор, запуск моделирования, риски). */
 export const WORKSPACE_NAV: NavSection[] = [
   {
     id: 'overview',
@@ -49,6 +49,15 @@ export const WORKSPACE_NAV: NavSection[] = [
     end: true,
     // раздел — мастер запуска; без права на запуск ссылка не показывается (страница объясняет почему)
     requires: ['POST /api/v1/simulation-runs'],
+  },
+  {
+    id: 'risks',
+    to: ROUTES.workspaceRisks,
+    label: 'Риски',
+    description: 'Оценки и меры реагирования',
+    icon: 'shield',
+    // список и карточка читают реестр рисков; без права чтения ссылка не показывается
+    requires: ['GET /api/v1/risks'],
   },
 ];
 

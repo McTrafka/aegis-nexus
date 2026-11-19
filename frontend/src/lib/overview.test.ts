@@ -243,6 +243,26 @@ describe('ссылки обзора ведут в техническую кон�
     }
   });
 
+  it('риск из «Требует внимания» открывает карточку Рабочей панели при праве чтения риска', () => {
+    const data = {
+      risks: [risk(1, { latest_inherent_band: 'critical', open_action_count: 0 }), risk(2, { assessment_count: 0 }), risk(3, { status: 'accepted', latest_inherent_band: 'critical' })],
+      dashboard: dashboard({ total: 3, overdue_actions: 1 }),
+    };
+    const items = attentionItems(data, () => 's', { riskCard: true });
+    const risky = items.filter((a) => a.key.startsWith('risk-'));
+    expect(risky.map((a) => a.to)).toEqual([`/workspace/risks/${ID(1)}`, `/workspace/risks/${ID(2)}`]);
+    for (const a of risky) expect(a.console).toBe(false);
+    // сводная просрочка — не конкретный риск: остаётся в реестре консоли
+    expect(items.find((a) => a.key === 'overdue-actions')).toMatchObject({ to: '/console/risks', console: true });
+    // без права карточки — реестр консоли
+    for (const a of attentionItems(data, () => 's').filter((x) => x.key.startsWith('risk-'))) expect(a).toMatchObject({ to: '/console/risks', console: true });
+  });
+
+  it('высокий treatment_planned без открытых мер сохраняет пояснение о переоценке', () => {
+    const items = attentionItems({ risks: [risk(1, { status: 'treatment_planned', latest_inherent_band: 'high', open_action_count: 0, action_count: 2 })] }, () => 's', { riskCard: true });
+    expect(items[0].meta).toContain('нужна переоценка или новые меры');
+  });
+
   it('шаг «Запустить моделирование» ведёт в сценарий Рабочей панели только при праве на запуск', () => {
     const data = { models: [model(1, 'published')], scenarios: [scenario('published')], runs: [] };
     const withCreate = workflowSteps(data, { ...all, runCreate: true }).find((s) => s.id === 'run')!;

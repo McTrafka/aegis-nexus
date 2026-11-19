@@ -57,3 +57,42 @@ export function rolesAllowed(op: Operation): RoleName[] {
 export function knownOperations(): string[] {
   return Object.keys(PERMISSIONS.operations);
 }
+
+// --- Объектные правила чтения модели инфраструктуры ---
+//
+// GET /models/{id} и GET /models/{id}/components в permissions.json не требуют фиксированного
+// права: backend проверяет его по статусу модели (routers/infrastructure.py,
+// _require_model_read и _require_content_read). Здесь — зеркало этих правил, чтобы не
+// выполнять заведомо запрещённый запрос. Окончательная проверка — сервер (HTTP 403).
+
+const MODEL_READ_BY_STATUS: Record<string, string> = {
+  draft: 'draft_model:read',
+  validating: 'draft_model:read',
+  published: 'published_model:read',
+  archived: 'model:publish',
+};
+
+const MODEL_CONTENT_READ_BY_STATUS: Record<string, string> = {
+  draft: 'infrastructure_draft:manage',
+  validating: 'infrastructure_draft:manage',
+  published: 'infrastructure_published:read',
+  archived: 'model:publish',
+};
+
+/** Может ли роль прочитать модель хотя бы в одном статусе (иначе GET /models/{id} не выполняется). */
+export function canReadAnyModel(user: UserSummary | null | undefined): boolean {
+  const have = userPermissions(user);
+  return Object.values(MODEL_READ_BY_STATUS).some((p) => have.has(p));
+}
+
+/** Может ли роль прочитать модель в этом статусе. */
+export function canReadModel(user: UserSummary | null | undefined, status: string): boolean {
+  const p = MODEL_READ_BY_STATUS[status];
+  return !!p && userPermissions(user).has(p);
+}
+
+/** Может ли роль прочитать состав (компоненты) модели в этом статусе. */
+export function canReadModelContent(user: UserSummary | null | undefined, status: string): boolean {
+  const p = MODEL_CONTENT_READ_BY_STATUS[status];
+  return !!p && userPermissions(user).has(p);
+}

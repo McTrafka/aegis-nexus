@@ -55,6 +55,10 @@ export const qk = {
   mlModels: ['ml', 'models'] as const,
   risks: ['risks'] as const,
   riskDashboard: ['risks', 'dashboard'] as const,
+  risk: (id: string) => ['risk', id] as const,
+  riskAssessments: (id: string) => ['risk', id, 'assessments'] as const,
+  riskActions: (id: string) => ['risk', id, 'actions'] as const,
+  allComponents: (id: string) => ['model', id, 'components', 'all'] as const,
 };
 
 const ACTIVE = new Set(['queued', 'running', 'cancel_requested']);
@@ -291,6 +295,56 @@ export const useRiskDashboard = (enabled = true) => useQuery({
   queryKey: qk.riskDashboard,
   queryFn: ({ signal }) => api.risks.dashboard(signal),
   enabled,
+});
+
+// Карточка риска (Рабочая панель): только GET; независимые запросы — ошибка одного не скрывает другие.
+export const useRisk = (id: string, enabled = true) => useQuery({
+  queryKey: qk.risk(id),
+  queryFn: ({ signal }) => api.risks.get(id, signal).then((r) => r.data),
+  enabled: enabled && !!id,
+});
+
+export const useRiskAssessments = (id: string, enabled = true) => useQuery({
+  queryKey: qk.riskAssessments(id),
+  queryFn: ({ signal }) => api.risks.assessments(id, signal),
+  enabled: enabled && !!id,
+});
+
+export const useRiskActions = (id: string, enabled = true) => useQuery({
+  queryKey: qk.riskActions(id),
+  queryFn: ({ signal }) => api.risks.actions(id, signal),
+  enabled: enabled && !!id,
+});
+
+/** Модель без ETag — только для названия (GET /models/{id}). */
+export const useModelInfo = (id: string | null | undefined, enabled = true) => useQuery({
+  queryKey: [...qk.model(id ?? ''), 'info'] as const,
+  queryFn: ({ signal }) => api.models.get(id ?? '', signal).then((r) => r.data),
+  enabled: enabled && !!id,
+});
+
+/** Предел страниц компонентов для расшифровки asset_ids: 5 × 200 = 1000 компонентов. */
+export const COMPONENT_PAGES_MAX = 5;
+
+/**
+ * Компоненты модели постранично (limit ≤ 200 по контракту), пока не загружены все или не
+ * достигнут предел страниц. `total` — сколько компонентов в модели по данным сервера.
+ */
+export const useAllComponents = (modelId: string | null | undefined, enabled = true) => useQuery({
+  queryKey: qk.allComponents(modelId ?? ''),
+  queryFn: async ({ signal }) => {
+    const first = await api.components.list(modelId ?? '', { limit: PAGE_MAX, offset: 0 }, signal);
+    const items = [...first.items];
+    let pages = 1;
+    while (items.length < first.total && pages < COMPONENT_PAGES_MAX) {
+      const next = await api.components.list(modelId ?? '', { limit: PAGE_MAX, offset: items.length }, signal);
+      if (!next.items.length) break;
+      items.push(...next.items);
+      pages++;
+    }
+    return { items, total: first.total };
+  },
+  enabled: enabled && !!modelId,
 });
 
 export function useCreateDataset() {

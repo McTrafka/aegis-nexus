@@ -78,8 +78,16 @@ describe('старые адреса → консоль', () => {
 });
 
 describe('канонические маршруты', () => {
-  it('рабочая панель: обзор и сценарий запуска моделирования; консоль — технические страницы', () => {
-    expect(WORKSPACE_ROUTES).toEqual(['/workspace', '/workspace/simulations/new', '/workspace/simulations/:runId']);
+  it('рабочая панель: обзор, сценарий запуска моделирования и риски; консоль — технические страницы', () => {
+    expect(WORKSPACE_ROUTES).toEqual(['/workspace', '/workspace/simulations/new', '/workspace/simulations/:runId', '/workspace/risks', '/workspace/risks/:riskId']);
+    expect(matchesRoute(`/workspace/risks/${ID}`, WORKSPACE_ROUTES)).toBe(true);
+    expect(matchesRoute('/workspace/risks?view=all', WORKSPACE_ROUTES)).toBe(true);
+    expect(workspaceUrl.risk('a b')).toBe('/workspace/risks/a%20b');
+    expect(workspaceUrl.risks()).toBe('/workspace/risks');
+    expect(workspaceUrl.risks('attention')).toBe('/workspace/risks?view=attention');
+    // технический реестр рисков остаётся в консоли
+    expect(ROUTES.risks).toBe('/console/risks');
+    expect(CONSOLE_ROUTES).toContain('/console/risks');
     expect(matchesRoute('/workspace/simulations/new', WORKSPACE_ROUTES)).toBe(true);
     expect(matchesRoute(`/workspace/simulations/${ID}?x=1`, WORKSPACE_ROUTES)).toBe(true);
     expect(contourForPath('/workspace/simulations/new')).toBe('workspace');
