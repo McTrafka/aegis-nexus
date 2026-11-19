@@ -25,8 +25,9 @@ test('2. рабочая панель и консоль: разные layout и �
   await pg.goto('/workspace');
   await expect(shell(pg, 'workspace')).toBeVisible();
   await expect(pg.getByRole('link', { name: 'AEGIS NEXUS — Рабочая панель' })).toBeVisible();
-  await expect(wsNav(pg).getByRole('link')).toHaveCount(2);
+  await expect(wsNav(pg).getByRole('link')).toHaveCount(3);
   await expect(wsNav(pg).getByRole('link', { name: /^Новый запуск/ })).toHaveAttribute('href', '/workspace/simulations/new');
+  await expect(wsNav(pg).getByRole('link', { name: /^Риски\s*—\s*Оценки и меры реагирования$/ })).toHaveAttribute('href', '/workspace/risks');
   await expect(wsNav(pg).getByRole('link', { name: /^Обзор/ })).toHaveAttribute('aria-current', 'page');
   await expect(consoleNav(pg)).toHaveCount(0);
   await expect(crumbs(pg)).toHaveText('Рабочая панель');
@@ -39,9 +40,9 @@ test('2. рабочая панель и консоль: разные layout и �
   await expect(pg.getByRole('link', { name: /Критические риски/ })).toContainText('Открыть в консоли');
   await expect(pg.getByRole('link', { name: /Все запуски/ })).toContainText('Открыть в консоли');
   await expect(pg.locator('.workflow__step').first()).toBeVisible();
-  // ссылки обзора: техническая консоль либо сценарий запуска самой рабочей панели
+  // ссылки обзора: техническая консоль либо страницы самой рабочей панели (запуск, риски, карточка риска)
   for (const link of await pg.locator('#main a[href^="/"]').all()) {
-    expect(await link.getAttribute('href')).toMatch(/^\/console\/|^\/workspace\/simulations\/new$/);
+    expect(await link.getAttribute('href')).toMatch(/^\/console\/|^\/workspace\/simulations\/new$|^\/workspace\/risks(\/[0-9a-f-]+)?$/);
   }
   await expect(pg.locator('#main a[href="/workspace/simulations/new"]').first()).not.toContainText('Открыть в консоли');
 
@@ -212,7 +213,7 @@ for (const vp of [
       expect(overflow, url).toBeLessThanOrEqual(0);
       const nav = url === '/workspace' ? wsNav(pg) : consoleNav(pg);
       const items = [...(await switcher(pg).getByRole('link').all()), ...(await nav.getByRole('link').all())];
-      expect(items.length).toBe(url === '/workspace' ? 4 : 7);
+      expect(items.length).toBe(url === '/workspace' ? 5 : 7);
       for (const l of items) {
         await l.scrollIntoViewIfNeeded();
         await expect(l).toBeInViewport();

@@ -36,10 +36,40 @@ export const MODEL_STATUS_LABEL: Record<string, string> = {
 export const RISK_STATUS_LABEL: Record<string, string> = {
   identified: 'выявлен',
   assessed: 'оценён',
-  treatment_planned: 'запланированы меры',
+  treatment_planned: 'запланировано реагирование',
   accepted: 'принят',
   closed: 'закрыт',
 };
+
+/** Категории риска — только значения из OpenAPI (RiskCreate/RiskUpdate.category и фильтр GET /risks). */
+export const RISK_CATEGORY_LABEL: Record<string, string> = {
+  cyber: 'кибербезопасность',
+  availability: 'доступность',
+  confidentiality: 'конфиденциальность',
+  integrity: 'целостность',
+  third_party: 'третьи стороны',
+  compliance: 'соответствие требованиям',
+  operational: 'операционная деятельность',
+};
+
+/** Тип ответа на риск (ActionCreate.action_type). */
+export const ACTION_TYPE_LABEL: Record<string, string> = {
+  mitigate: 'снизить',
+  transfer: 'передать',
+  accept: 'принять',
+  avoid: 'избежать',
+};
+
+/** Статус меры реагирования (ActionUpdate.status). */
+export const ACTION_STATUS_LABEL: Record<string, string> = {
+  planned: 'запланирована',
+  in_progress: 'выполняется',
+  completed: 'завершена',
+  cancelled: 'отменена',
+};
+
+/** Критичность актива (ComponentRead.criticality) — те же уровни, что у риска. */
+export const CRITICALITY_LABEL: Record<string, string> = BAND_LABEL;
 
 export function label(map: Record<string, string>, value: string | null | undefined): string {
   if (!value) return '—';
@@ -48,4 +78,10 @@ export function label(map: Record<string, string>, value: string | null | undefi
 
 export function roleLabel(role: RoleName): string {
   return ROLE_LABEL[role] ?? role;
+}
+
+/** Подпись с заглавной буквы — для бейджей и заголовков («Высокий», «Выявлен»). */
+export function labelCap(map: Record<string, string>, value: string | null | undefined): string {
+  const t = label(map, value);
+  return t.charAt(0).toLocaleUpperCase('ru-RU') + t.slice(1);
 }

@@ -132,22 +132,76 @@ const result = (impact: number) => ({
 const trace = {
   events: [0, 1, 1, 2, 2, 2, 3, 3, 4].map((step, i) => ({ step, type: i % 3 === 0 ? 'propagation' : 'failure' })),
 };
-// Реестр рисков: критический без мер, высокий с мерами, неоценённый и низкий.
+// Реестр рисков: критический без мер, высокий с мерами (одна просрочена), неоценённый, средний→низкий и принятый.
+// Владельцы: RSK-001 — a.kim (для него «Вы»), RSK-002 — другой пользователь, остальные — без владельца.
+// Активы: RSK-001 — ERP и один ID, которого нет в модели; RSK-002 — AD и почта; RSK-004 — модель на проверке.
 const RID = (n: number) => `e1e1e1e1-e1e1-4e1e-8e1e-e1e1e1e1e1${String(n).padStart(2, '0')}`;
-const risk = (n: number, code: string, title: string, category: string, status: string, inh: [number, string] | null, res: [number, string] | null, actions: [number, number]) =>
+export const RISK = { critical: RID(1), high: RID(2), unassessed: RID(3), lowered: RID(4), accepted: RID(5) } as const;
+export const UNKNOWN_ASSET = 'f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f0f0';
+interface RiskExtra { owner?: string; assets?: string[]; model?: string | null; sourceRun?: string | null; description?: string | null; updated?: string }
+const risk = (n: number, code: string, title: string, category: string, status: string, inh: [number, string] | null, res: [number, string] | null, actions: [number, number], x: RiskExtra = {}) =>
   fx('RiskRead', {
-    id: RID(n), organization_id: ORG, code, title, description: null, category, status, owner_user_id: null, model_id: M, source_run_id: null, version_no: 1, asset_ids: [],
+    id: RID(n), organization_id: ORG, code, title, description: x.description ?? null, category, status, owner_user_id: x.owner ?? null,
+    model_id: x.model === undefined ? M : x.model, source_run_id: x.sourceRun ?? null, version_no: 1, asset_ids: x.assets ?? [],
     latest_inherent_score: inh ? inh[0] : null, latest_inherent_band: inh ? inh[1] : null, latest_residual_score: res ? res[0] : null, latest_residual_band: res ? res[1] : null,
-    assessment_count: inh ? 1 : 0, action_count: actions[0], open_action_count: actions[1], created_by: U, created_at: T0, updated_at: T0,
+    assessment_count: inh ? 1 : 0, action_count: actions[0], open_action_count: actions[1], created_by: U, created_at: T0, updated_at: x.updated ?? T0,
   });
 const risks = [
-  risk(1, 'RSK-001', 'Остановка платежей при шифровании ERP', 'availability', 'assessed', [20, 'critical'], null, [0, 0]),
-  risk(2, 'RSK-002', 'Компрометация учётных записей AD', 'cyber', 'treatment_planned', [16, 'high'], [12, 'high'], [3, 2]),
+  risk(1, 'RSK-001', 'Остановка платежей при шифровании ERP', 'availability', 'assessed', [20, 'critical'], null, [0, 0], {
+    owner: U, assets: [byKey('erp'), UNKNOWN_ASSET], sourceRun: B,
+    description: 'Шифрование ERP и связанных баз данных останавливает приём и обработку платежей на время восстановления.',
+  }),
+  risk(2, 'RSK-002', 'Компрометация учётных записей AD', 'cyber', 'treatment_planned', [16, 'high'], [12, 'high'], [4, 2], {
+    owner: '00000000-0000-4000-8000-0000000000bb', assets: [byKey('ad'), byKey('mail')],
+  }),
   risk(3, 'RSK-003', 'Утечка клиентских данных через почту', 'confidentiality', 'identified', null, null, [0, 0]),
-  risk(4, 'RSK-004', 'Отказ резервного копирования', 'availability', 'treatment_planned', [9, 'medium'], [4, 'low'], [2, 1]),
+  risk(4, 'RSK-004', 'Отказ резервного копирования', 'availability', 'treatment_planned', [9, 'medium'], [4, 'low'], [2, 1], {
+    model: M2, assets: ['22222222-2222-4222-8222-2222222222f1', '22222222-2222-4222-8222-2222222222f2'],
+  }),
+  risk(5, 'RSK-005', 'Задержка отчётности регулятору при сбое шлюза', 'compliance', 'accepted', [4, 'low'], null, [0, 0], { model: null }),
 ];
+// Оценки (у RSK-002 — история из двух, у RSK-001 — без остаточной, у RSK-003 — нет оценок).
+const AID = (n: number) => `e2e2e2e2-e2e2-4e2e-8e2e-e2e2e2e2e2${String(n).padStart(2, '0')}`;
+const assess = (n: number, riskN: number, at: string, l: number, i: number, band: string, res: [number, number, string] | null, rationale: string | null) =>
+  fx('AssessmentRead', {
+    id: AID(n), risk_id: RID(riskN), likelihood: l, impact: i, inherent_score: l * i, inherent_band: band,
+    residual_likelihood: res ? res[0] : null, residual_impact: res ? res[1] : null, residual_score: res ? res[0] * res[1] : null, residual_band: res ? res[2] : null,
+    rationale, method_version: 'risk-5x5-1.0', checksum: 'sha256:' + String(n).repeat(64).slice(0, 64), assessed_by: U, assessed_at: at,
+  });
+const assessments: Record<string, unknown[]> = {
+  [RID(1)]: [assess(1, 1, '2026-11-05T09:00:00Z', 4, 5, 'critical', null, 'По результату моделирования ransomware: остановка ERP на 3 шага')],
+  [RID(2)]: [
+    assess(2, 2, '2026-10-01T09:00:00Z', 4, 5, 'critical', [4, 4, 'high'], 'Первичная оценка до внедрения MFA'),
+    assess(3, 2, '2026-11-03T09:00:00Z', 4, 4, 'high', [3, 4, 'high'], 'Переоценка после частичного внедрения MFA'),
+  ],
+  [RID(3)]: [],
+  [RID(4)]: [assess(4, 4, '2026-11-02T09:00:00Z', 3, 3, 'medium', [2, 2, 'low'], null)],
+  [RID(5)]: [assess(5, 5, '2026-10-20T09:00:00Z', 2, 2, 'low', null, 'Риск принят: альтернативный канал отчётности')],
+};
+// Меры реагирования: открытая, просроченная, завершённая с доказательством и без, отменённая.
+const XID = (n: number) => `e3e3e3e3-e3e3-4e3e-8e3e-e3e3e3e3e3${String(n).padStart(2, '0')}`;
+const act = (n: number, riskN: number, type: string, title: string, status: string, due: string | null, x: { owner?: string; evidence?: string; done?: string } = {}) =>
+  fx('ActionRead', {
+    id: XID(n), risk_id: RID(riskN), action_type: type, title, description: null, owner_user_id: x.owner ?? null, due_date: due, status,
+    evidence: x.evidence ?? null, version_no: 1, created_by: U, created_at: T0, updated_at: x.done ?? T0, completed_at: x.done ?? null,
+  });
+const actions: Record<string, unknown[]> = {
+  [RID(1)]: [],
+  [RID(2)]: [
+    act(1, 2, 'mitigate', 'Включить MFA для администраторов домена', 'in_progress', '2099-12-31', { owner: U }),
+    act(2, 2, 'mitigate', 'Отключить устаревшие протоколы NTLMv1', 'planned', '2020-01-15'),
+    act(3, 2, 'transfer', 'Расширить договор киберстрахования', 'completed', '2026-10-01', { evidence: 'Договор № КС-2026/14 от 28.09.2026', done: '2026-09-28T12:00:00Z' }),
+    act(4, 2, 'avoid', 'Вывести из эксплуатации старый контроллер домена', 'cancelled', '2026-09-01'),
+  ],
+  [RID(3)]: [],
+  [RID(4)]: [
+    act(5, 4, 'mitigate', 'Проверять восстановление из резервной копии ежемесячно', 'planned', '2099-06-30'),
+    act(6, 4, 'mitigate', 'Настроить копирование в отдельный контур', 'completed', '2026-10-15', { done: '2026-10-14T12:00:00Z' }),
+  ],
+  [RID(5)]: [],
+};
 const riskDashboard = fx('RiskDashboard', {
-  total: 4, by_status: { assessed: 1, treatment_planned: 2, identified: 1 }, by_band: { critical: 1, high: 1, low: 1 }, open_actions: 3, overdue_actions: 1,
+  total: 5, by_status: { assessed: 1, treatment_planned: 2, identified: 1, accepted: 1 }, by_band: { critical: 1, high: 1, low: 2 }, open_actions: 3, overdue_actions: 1,
 });
 
 const page = <T,>(schema: string, items: T[]) => fx(schema, { items, total: items.length, limit: 200, offset: 0 });
@@ -172,6 +226,12 @@ export interface MockOptions {
   launchError?: { status: number; code: string; detail: string };
   /** Журнал запусков неполный: total больше числа возвращённых записей (как при > 200 запусках). */
   runsTotal?: number;
+  /** Реестр рисков неполный: total больше числа возвращённых записей (как при > 200 рисках). */
+  risksTotal?: number;
+  /** Реестр рисков пуст. */
+  risksEmpty?: boolean;
+  /** Длинное название риска RSK-002 и его мер — проверка переносов. */
+  longTitles?: string;
 }
 
 export async function mockApi(pg: Page, opts: MockOptions = {}) {
@@ -329,11 +389,32 @@ export async function mockApi(pg: Page, opts: MockOptions = {}) {
     if (p === '/api-contract') return json(route, fx('ApiContractResponse', { version: '1.0', status: 'frozen', openapi_url: '/api/openapi.json' }));
     if (p === '/simulation-capabilities') return json(route, { modes: ['deterministic', 'monte_carlo'], max_iterations: 5000, max_steps: 100 });
     if (p === '/version') return json(route, fx('VersionResponse', { name: 'aegis', version: '0.16.2-working', document_status: 'working', environment: 'test', checked_at: T0 }));
-    if (p === '/risks' && m === 'GET') return json(route, page('RiskPage', risks));
+    const riskItems = (opts.risksEmpty ? [] : risks).map((r) => (opts.longTitles && r.id === RID(2) ? { ...r, title: opts.longTitles } : r));
+    if (p === '/risks' && m === 'GET') return json(route, fx('RiskPage', { ...page('RiskPage', riskItems), total: opts.risksTotal ?? riskItems.length }));
+    const riskPath = /^\/risks\/([0-9a-f-]+)(\/assessments|\/actions)?$/.exec(p);
+    if (riskPath && m === 'GET') {
+      const [, id, sub] = riskPath;
+      const r = riskItems.find((x) => x.id === id);
+      if (!r) return json(route, { status: 404, title: 'Risk not found', code: 'risk.not_found', detail: 'Risk does not exist' }, 404);
+      if (sub === '/assessments') return json(route, fx('AssessmentPage', { items: assessments[id] ?? [], total: (assessments[id] ?? []).length }));
+      const acts = (actions[id] ?? []).map((a) => (opts.longTitles ? { ...(a as object), title: `${(a as { title: string }).title}: ${opts.longTitles}` } : a));
+      if (sub === '/actions') return json(route, fx('ActionPage', { items: acts, total: acts.length }));
+      return json(route, r, 200, { ETag: `"risk-${id.slice(-2)}"` });
+    }
     if (p === '/risk-dashboard') return json(route, riskDashboard);
     if (p === '/models') return json(route, page('aegis_nexus__routers__infrastructure__ModelPage', [model, model2]));
     if (p === `/models/${M}`) return json(route, model, 200, { ETag: '"m-v3"' });
-    if (p === `/models/${M2}`) return json(route, model2, 200, { ETag: '"m2-v1"' });
+    // M2 на проверке (validating): как backend — модель читают роли с draft_model:read, состав — с infrastructure_draft:manage
+    const roles: readonly string[] = USERS[me].roles;
+    const draftRead = roles.some((r) => r === 'Admin' || r === 'Modeler' || r === 'Analyst');
+    const draftManage = roles.some((r) => r === 'Admin' || r === 'Modeler');
+    if (p === `/models/${M2}`) {
+      if (!draftRead) return json(route, { status: 403, title: 'Permission denied', code: 'auth.forbidden', detail: 'The requested action is not permitted' }, 403);
+      return json(route, model2, 200, { ETag: '"m2-v1"' });
+    }
+    if (p === `/models/${M2}/components` && !draftManage) {
+      return json(route, { status: 403, title: 'Permission denied', code: 'auth.forbidden', detail: 'The requested action is not permitted' }, 403);
+    }
     if (p === `/models/${M}/archive`) return json(route, { status: 409, title: 'Conflict', code: 'model.etag_mismatch', detail: 'Model was modified', correlation_id: 'corr-409' }, 409);
     if (p === `/models/${M}/components`) return json(route, page('ComponentPage', components));
     if (p === `/models/${M}/dependencies`) return json(route, page('DependencyPage', dependencies));

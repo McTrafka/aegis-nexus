@@ -12,6 +12,8 @@ import { LoginPage } from './pages/LoginPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { NewSimulationPage } from './pages/NewSimulationPage';
 import { SimulationRunPage } from './pages/SimulationRunPage';
+import { WorkspaceRisksPage } from './pages/WorkspaceRisksPage';
+import { WorkspaceRiskPage } from './pages/WorkspaceRiskPage';
 import { ConsoleHomePage } from './pages/ConsoleHomePage';
 import { INFRA_NAV, InfrastructurePage } from './pages/InfrastructurePage';
 import { ModelsPage } from './pages/ModelsPage';
@@ -92,6 +94,8 @@ const router = createBrowserRouter([
               { path: ROUTES.workspace, element: <OverviewPage /> },
               { path: ROUTES.workspaceNewRun, element: <NewSimulationPage /> },
               { path: ROUTES.workspaceRun, element: <SimulationRunPage /> },
+              { path: ROUTES.workspaceRisks, element: <WorkspaceRisksPage /> },
+              { path: ROUTES.workspaceRisk, element: <WorkspaceRiskPage /> },
               // будущие сценарии рабочей панели; пока — честное «нет такой страницы»
               { path: `${ROUTES.workspace}/*`, element: <NotFoundPage /> },
               { path: '*', element: <NotFoundPage /> },

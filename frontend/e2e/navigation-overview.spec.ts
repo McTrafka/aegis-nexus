@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
-import { B, M, mockApi } from './mockApi';
+import { B, M, mockApi, RISK } from './mockApi';
 
 // Presentation & UX Readiness: навигация консоли (назначение разделов, роли, старые адреса)
 // и обзор рабочей панели (только серверные данные, внимание, рабочий путь, ошибки и пустота).
@@ -82,9 +82,12 @@ test('обзор: серверные данные, внимание и рабо�
   await expect(attention).toContainText('Моделирование завершилось ошибкой: Ransomware · v2');
   await expect(attention).toContainText('RSK-003 · Утечка клиентских данных через почту');
   await expect(attention).toContainText('Модель ждёт решения о публикации: Филиальная сеть · v1');
-  await expect(rows.first()).toContainText('Открыть в консоли');
+  // риск открывается в карточке Рабочей панели (не в консоли)
+  await expect(rows.first()).not.toContainText('Открыть в консоли');
+  await expect(rows.first()).toHaveAttribute('href', `/workspace/risks/${RISK.critical}`);
   await rows.first().click();
-  await expect(pg).toHaveURL(/\/console\/risks$/);
+  await expect(pg).toHaveURL(new RegExp(`/workspace/risks/${RISK.critical}$`));
+  await expect(pg.getByRole('heading', { level: 1, name: 'RSK-001 · Остановка платежей при шифровании ERP' })).toBeVisible();
   await pg.goBack();
 
   // рабочий путь: 5 шагов, все подтверждены данными сервера
@@ -92,7 +95,7 @@ test('обзор: серверные данные, внимание и рабо�
   await expect(steps).toHaveCount(5);
   await expect(pg.locator('.workflow__step--done')).toHaveCount(5);
   await expect(steps.nth(2)).toContainText('Завершено: 2 запуска');
-  await expect(steps.nth(4)).toContainText('В реестре: 4 риска · открытых мер: 3');
+  await expect(steps.nth(4)).toContainText('В реестре: 5 рисков · открытых мер: 3');
 
   // уровни рисков и последние запуски
   await expect(pg.getByRole('list', { name: 'Распределение рисков по текущему уровню' })).toContainText('не оценены');
@@ -126,7 +129,9 @@ test('обзор для роли моделирования: нет запрос
   await pg.goto('/workspace');
   await expect(pg.getByRole('heading', { level: 1, name: 'Обзор' })).toBeVisible();
   await pg.waitForLoadState('networkidle');
-  await expect(sidebar(pg).getByRole('link')).toHaveCount(1);
+  // обзор и риски (чтение реестра рисков разрешено), без нового запуска
+  await expect(sidebar(pg).getByRole('link')).toHaveCount(2);
+  await expect(sidebar(pg).getByRole('link', { name: /^Риски/ })).toBeVisible();
   await expect(pg.getByRole('heading', { name: 'Последние запуски' })).toHaveCount(0);
   await expect(pg.getByRole('link', { name: /Запуски моделирования/ })).toHaveCount(0);
   for (const op of ['GET /api/v1/simulation-runs', 'GET /api/v1/scenarios', 'GET /api/v1/control-sets']) expect(seen).not.toContain(op);
@@ -219,8 +224,8 @@ for (const vp of [
     // e2e компилируется без DOM-типов — выражение передаётся строкой
     const overflow = Number(await pg.evaluate('document.documentElement.scrollWidth - document.documentElement.clientWidth'));
     expect(overflow).toBeLessThanOrEqual(0);
-    // рабочая панель администратора: обзор и новый запуск, переключатель контуров
-    await expect(sidebar(pg).getByRole('link')).toHaveCount(2);
+    // рабочая панель администратора: обзор, новый запуск и риски, переключатель контуров
+    await expect(sidebar(pg).getByRole('link')).toHaveCount(3);
     await expect(pg.getByRole('navigation', { name: 'Переключение контура' }).getByRole('link')).toHaveCount(2);
   });
 }

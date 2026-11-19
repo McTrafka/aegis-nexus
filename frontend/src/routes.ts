@@ -14,6 +14,8 @@ export const ROUTES = {
   workspace: '/workspace',
   workspaceNewRun: '/workspace/simulations/new',
   workspaceRun: '/workspace/simulations/:runId',
+  workspaceRisks: '/workspace/risks',
+  workspaceRisk: '/workspace/risks/:riskId',
   console: '/console',
   infrastructure: '/console/infrastructure',
   models: '/console/infrastructure/models',
@@ -32,12 +34,20 @@ export const ROUTES = {
 } as const;
 
 /** Шаблоны, которые обслуживает Рабочая панель (только работающие страницы). */
-export const WORKSPACE_ROUTES: readonly string[] = [ROUTES.workspace, ROUTES.workspaceNewRun, ROUTES.workspaceRun];
+export const WORKSPACE_ROUTES: readonly string[] = [
+  ROUTES.workspace,
+  ROUTES.workspaceNewRun,
+  ROUTES.workspaceRun,
+  ROUTES.workspaceRisks,
+  ROUTES.workspaceRisk,
+];
 
 /** Конкретные адреса Рабочей панели с параметрами. */
 export const workspaceUrl = {
   newRun: (params?: URLSearchParams) => (params && [...params.keys()].length ? `${ROUTES.workspaceNewRun}?${params}` : ROUTES.workspaceNewRun),
   run: (id: string) => `/workspace/simulations/${encodeURIComponent(id)}`,
+  risks: (view?: string) => (view ? `${ROUTES.workspaceRisks}?${new URLSearchParams({ view })}` : ROUTES.workspaceRisks),
+  risk: (id: string) => `/workspace/risks/${encodeURIComponent(id)}`,
 };
 
 /** Шаблоны технической консоли. */

@@ -108,7 +108,7 @@ export function OverviewPage() {
     risks: risks.data?.items,
     dashboard: dashboard.data,
   };
-  const attention = attentionItems(data, scenarioName);
+  const attention = attentionItems(data, scenarioName, { riskCard: can('GET /api/v1/risks/{risk_id}') });
 
   const modelItems = models.data?.items ?? [];
   const publishedModels = modelItems.filter((m) => m.status === 'published').length;
@@ -230,7 +230,7 @@ export function OverviewPage() {
                           <span className={`attention__sev attention__sev--${sev.tone}`}>{sev.text}</span> · {a.meta}
                         </span>
                       </span>
-                      <ToConsole />
+                      {a.console && <ToConsole />}
                       <Icon name="chevronRight" />
                     </Link>
                   </li>
@@ -255,7 +255,16 @@ export function OverviewPage() {
 
       <div className="grid-2">
         {canDashboard && (
-          <Card title="Риски по уровню" actions={<Link to={ROUTES.risks} className="btn btn--sm btn--ghost">Реестр рисков <ToConsole /></Link>}>
+          <Card
+            title="Риски по уровню"
+            actions={
+              canRisks ? (
+                <Link to={ROUTES.workspaceRisks} className="btn btn--sm btn--ghost">Все риски</Link>
+              ) : (
+                <Link to={ROUTES.risks} className="btn btn--sm btn--ghost">Реестр рисков <ToConsole /></Link>
+              )
+            }
+          >
             {dashboard.error ? (
               <ErrorPanel error={dashboard.error} compact onRetry={() => dashboard.refetch()} />
             ) : dashboard.isLoading ? (
