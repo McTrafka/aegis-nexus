@@ -17,12 +17,13 @@ import { Icon } from '../components/Icon';
 import { Card, DateTime, EmptyState, Notice, PageHeader, Spinner, StatusBadge } from '../components/ui';
 import { useToast } from '../components/Toast';
 import { normalizeCascade } from '../lib/result';
+import { controlSetsFor, isLaunchableScenario, iterationLimit, iterationsError, parameterSetsFor, seedError } from '../lib/simulationLaunch';
 
 /** Подразделы «Моделирование атак» — из общей навигации (src/navigation.ts). */
 export const SIM_NAV = section('simulation').items ?? [];
 
-// RunCreate: master_seed ≥ 0 (UI — до Number.MAX_SAFE_INTEGER), iterations 1…5000
-const MAX_ITER = 5000;
+// Правила совместимости входов и ограничения seed/iterations — общие с Рабочей панелью
+// (src/lib/simulationLaunch.ts, повторяют проверки backend create_run).
 
 function Chain({ run }: { run: RunRead | undefined }) {
   const trace = useCascadeTrace(run?.id ?? '', !!run);
@@ -69,11 +70,11 @@ export function SimulationPage() {
   const navigate = useNavigate();
   const idem = useRef(newIdempotencyKey());
 
-  const published = (scenarios.data?.items ?? []).filter((s) => s.status === 'published');
+  const published = (scenarios.data?.items ?? []).filter((s) => isLaunchableScenario(s));
   const scenarioId = params.get('scenario') ?? published[0]?.version_id ?? '';
   const scenario = published.find((s) => s.version_id === scenarioId);
-  const psOptions = (paramSets.data?.items ?? []).filter((p) => p.status === 'published' && (!scenario || p.model_id === scenario.model_id));
-  const csOptions = (controls.data?.items ?? []).filter((c) => c.status === 'published' && (!scenario || c.model_id === scenario.model_id));
+  const psOptions = parameterSetsFor(scenario, paramSets.data?.items ?? []);
+  const csOptions = controlSetsFor(scenario, controls.data?.items ?? []);
 
   const [psId, setPsId] = useState('');
   const [csId, setCsId] = useState('');
@@ -98,19 +99,18 @@ export function SimulationPage() {
 
   const launch = async () => {
     const e: Record<string, string> = {};
-    const seedN = Number(seed);
+    const seedN = Number(seed.trim());
     if (!scenario) e.scenario = 'Выберите опубликованный сценарий';
     if (!ps) e.ps = 'Нет опубликованного parameter set для модели сценария';
-    if (seed.trim() === '' || !Number.isInteger(seedN) || seedN < 0 || seedN > Number.MAX_SAFE_INTEGER) e.seed = 'Целое число ≥ 0';
-    if (iter.trim() !== '') {
-      const it = Number(iter);
-      if (!Number.isInteger(it) || it < 1 || it > MAX_ITER) e.iter = `Целое число от 1 до ${MAX_ITER}`;
-    }
+    const se = seedError(seed);
+    if (se) e.seed = se;
+    const ie = iterationsError(iter, ps);
+    if (ie) e.iter = ie;
     setErrors(e);
     if (Object.keys(e).length || !scenario || !ps) return;
     const body: RunCreate = { scenario_version_id: scenario.version_id, parameter_set_version_id: ps.id, master_seed: seedN, include_trace: true };
     if (csId) body.control_set_id = csId;
-    if (iter.trim() !== '') body.iterations = Number(iter);
+    if (iter.trim() !== '' && ps.mode === 'monte_carlo') body.iterations = Number(iter.trim());
     const accepted = await create.mutateAsync({ body, idempotencyKey: idem.current }).catch(() => null);
     if (accepted) {
       idem.current = newIdempotencyKey();
@@ -200,7 +200,7 @@ export function SimulationPage() {
             {errors.seed && <div className="field__error">{errors.seed}</div>}
             <div className="param-row">
               <Icon name="history" />
-              <label htmlFor="sim-iter">Итерации (1…5000)</label>
+              <label htmlFor="sim-iter">Итерации (1…{iterationLimit(ps) ?? '—'})</label>
               <input id="sim-iter" inputMode="numeric" value={iter} placeholder={ps?.monte_carlo_iterations ? `из parameter set: ${ps.monte_carlo_iterations}` : 'по умолчанию'} onChange={(e) => setIter(e.target.value)} aria-invalid={!!errors.iter} />
             </div>
             {errors.iter && <div className="field__error">{errors.iter}</div>}

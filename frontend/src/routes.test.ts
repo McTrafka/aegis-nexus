@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CONSOLE_ROUTES, consoleUrl, contourForPath, LEGACY_ROUTE_PATTERNS, legacyRedirect, matchesRoute, ROUTES, WORKSPACE_ROUTES } from './routes';
+import { CONSOLE_ROUTES, consoleUrl, contourForPath, LEGACY_ROUTE_PATTERNS, legacyRedirect, matchesRoute, ROUTES, WORKSPACE_ROUTES, workspaceUrl } from './routes';
 
 const ID = '44444444-4444-4444-8444-444444444441';
 
@@ -78,11 +78,18 @@ describe('старые адреса → консоль', () => {
 });
 
 describe('канонические маршруты', () => {
-  it('рабочая панель обслуживает только обзор; консоль — технические страницы', () => {
-    expect(WORKSPACE_ROUTES).toEqual(['/workspace']);
+  it('рабочая панель: обзор и сценарий запуска моделирования; консоль — технические страницы', () => {
+    expect(WORKSPACE_ROUTES).toEqual(['/workspace', '/workspace/simulations/new', '/workspace/simulations/:runId']);
+    expect(matchesRoute('/workspace/simulations/new', WORKSPACE_ROUTES)).toBe(true);
+    expect(matchesRoute(`/workspace/simulations/${ID}?x=1`, WORKSPACE_ROUTES)).toBe(true);
+    expect(contourForPath('/workspace/simulations/new')).toBe('workspace');
+    expect(workspaceUrl.run('a b')).toBe('/workspace/simulations/a%20b');
+    expect(workspaceUrl.newRun()).toBe('/workspace/simulations/new');
+    expect(workspaceUrl.newRun(new URLSearchParams({ kind: 'treated' }))).toBe('/workspace/simulations/new?kind=treated');
+    expect(legacyRedirect('/workspace/simulations/new')).toBeNull();
     expect(CONSOLE_ROUTES).toContain('/console');
     for (const p of CONSOLE_ROUTES) expect(p.startsWith('/console')).toBe(true);
-    expect(CONSOLE_ROUTES).toHaveLength(Object.keys(ROUTES).length - 1);
+    expect(CONSOLE_ROUTES).toHaveLength(Object.keys(ROUTES).length - WORKSPACE_ROUTES.length);
   });
 
   it('адреса с параметрами строятся по шаблонам консоли', () => {

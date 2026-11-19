@@ -23,8 +23,8 @@ const ids = (role: Role) => visibleSections(CONSOLE_NAV, canAs(role)).map((s) =>
 const moduleIds = (role: Role) => visibleModules(canAs(role)).map((m) => m.id);
 
 describe('две независимые навигации', () => {
-  it('рабочая панель: только обзор, без будущих и пустых разделов', () => {
-    expect(WORKSPACE_NAV.map((s) => s.label)).toEqual(['Обзор']);
+  it('рабочая панель: обзор и новый запуск моделирования, без будущих и пустых разделов', () => {
+    expect(WORKSPACE_NAV.map((s) => s.label)).toEqual(['Обзор', 'Новый запуск']);
     expect(WORKSPACE_NAV.every((s) => !s.items?.length)).toBe(true);
   });
 
@@ -64,7 +64,13 @@ describe('фильтрация по правам (матрица backend чер�
     expect(visibleSections(CONSOLE_NAV, c)).toHaveLength(CONSOLE_NAV.length);
     for (const s of CONSOLE_NAV) expect(visibleItems(s, c)).toHaveLength(s.items?.length ?? 0);
     expect(moduleIds('Admin')).toEqual(['assets', 'simulation', 'risks', 'data', 'system']);
-    expect(visibleSections(WORKSPACE_NAV, c)).toHaveLength(1);
+    expect(visibleSections(WORKSPACE_NAV, c).map((s) => s.id)).toEqual(['overview', 'new-run']);
+  });
+
+  it('рабочая панель: «Новый запуск» — только ролям с правом POST /simulation-runs', () => {
+    expect(visibleSections(WORKSPACE_NAV, canAs('Analyst')).map((s) => s.id)).toEqual(['overview', 'new-run']);
+    expect(visibleSections(WORKSPACE_NAV, canAs('Viewer')).map((s) => s.id)).toEqual(['overview']);
+    expect(visibleSections(WORKSPACE_NAV, canAs('Modeler')).map((s) => s.id)).toEqual(['overview']);
   });
 
   it('роль моделирования: инфраструктура, риски, система; без моделирования атак и данных ML', () => {
@@ -117,6 +123,8 @@ describe('раздел и хлебные крошки по адресу', () => 
 
   it('учитывают контур, раздел и подраздел', () => {
     expect(breadcrumbs('/workspace')).toEqual([{ label: 'Рабочая панель' }]);
+    expect(breadcrumbs('/workspace/simulations/new')).toEqual([{ label: 'Рабочая панель', to: '/workspace' }, { label: 'Новый запуск' }]);
+    expect(breadcrumbs('/workspace/simulations/abc')).toEqual([{ label: 'Рабочая панель', to: '/workspace' }]);
     expect(breadcrumbs('/console')).toEqual([{ label: 'Техническая консоль' }]);
     expect(breadcrumbs('/console/simulation')).toEqual([{ label: 'Техническая консоль', to: '/console' }, { label: 'Моделирование' }]);
     expect(breadcrumbs('/console/simulation/runs')).toEqual([

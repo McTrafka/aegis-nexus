@@ -59,6 +59,7 @@ export const USERS = {
   // роли без административных прав — для проверок навигации и обзора по ролям
   'viewer-only': fx('UserSummary', { id: '00000000-0000-4000-8000-0000000000dd', username: 'viewer-only', roles: ['Viewer'] }),
   'modeler-only': fx('UserSummary', { id: '00000000-0000-4000-8000-0000000000ee', username: 'modeler-only', roles: ['Modeler'] }),
+  'analyst-only': fx('UserSummary', { id: '00000000-0000-4000-8000-0000000000ab', username: 'analyst-only', roles: ['Analyst'] }),
   // пользователь без ролей (нет ни одного разрешения) — проверка, что его не запирает в консоли
   'roleless-user': fx('UserSummary', { id: '00000000-0000-4000-8000-0000000000ff', username: 'roleless-user', roles: [] }),
 } as const;
@@ -157,7 +158,21 @@ const mlModel = (status: 'draft' | 'published') =>
 const json = (route: Route, body: unknown, status = 200, headers: Record<string, string> = {}) =>
   route.fulfill({ status, contentType: status >= 400 ? 'application/problem+json' : 'application/json', body: JSON.stringify(body), headers });
 
-export async function mockApi(pg: Page, opts: { loggedIn?: boolean; as?: MockUser; dataset?: 'fresh' | 'ready'; scenarioTarget?: string | null } = {}) {
+/**
+ * Новый запуск (POST /simulation-runs → NEW_RUN): `complete` — два ответа «выполняется», затем «завершён»;
+ * `running` — остаётся выполняющимся; `fail` — после первого ответа завершается ошибкой.
+ * `launchError` — POST /simulation-runs отвечает problem+json с этим статусом и кодом.
+ */
+export interface MockOptions {
+  loggedIn?: boolean;
+  as?: MockUser;
+  dataset?: 'fresh' | 'ready';
+  scenarioTarget?: string | null;
+  newRun?: 'complete' | 'running' | 'fail';
+  launchError?: { status: number; code: string; detail: string };
+}
+
+export async function mockApi(pg: Page, opts: MockOptions = {}) {
   // V14.6a.1: версия датасета сценариев, утверждённая без target (как на сервере до перепрофилирования).
   const scenarioTarget = opts.scenarioTarget === undefined ? 'impact_score' : opts.scenarioTarget;
   let reprofileJob: Record<string, unknown> | null = null;
@@ -257,6 +272,24 @@ export async function mockApi(pg: Page, opts: { loggedIn?: boolean; as?: MockUse
   };
   const violations: string[] = [];
   const seen: string[] = [];
+  // новый запуск: тело POST и число опросов GET /simulation-runs/{NEW_RUN}
+  let created: { scenario_version_id: string; control_set_id?: string | null; master_seed: number; iterations?: number | null } | null = null;
+  let newRunPolls = 0;
+  const runBodies: unknown[] = [];
+  const newRunState = () => {
+    const mode = opts.newRun ?? 'complete';
+    const status = mode === 'running' ? 'running' : mode === 'fail' ? (newRunPolls > 1 ? 'failed' : 'running') : newRunPolls > 2 ? 'completed' : 'running';
+    const base = run(NEW_RUN, created?.control_set_id ?? CS, status, created?.scenario_version_id ?? SV, '2026-11-07T10:00:00Z');
+    const iterations = created?.iterations ?? 200;
+    return fx('RunRead', {
+      ...base,
+      master_seed: created?.master_seed ?? 9090,
+      iteration_count: iterations,
+      iterations_completed: status === 'completed' ? iterations : Math.round(iterations * 0.4),
+      phase: status === 'running' ? 'simulating' : base.phase,
+      error: status === 'failed' ? { code: 'simulation.worker_failed', detail: 'Расчёт прерван: превышено время выполнения' } : null,
+    });
+  };
   if (loggedIn) await pg.context().addCookies([{ name: 'aegis_csrf', value: 'csrf-1', url: 'http://localhost:4173' }]);
 
   await pg.route('**/api/v1/**', async (route) => {
@@ -335,9 +368,22 @@ export async function mockApi(pg: Page, opts: { loggedIn?: boolean; as?: MockUse
       return json(route, fx('ControlSetRead', { id: CS_NEW, organization_id: ORG, model_id: M, name: 'EDR set', version_no: 1, status: 'published', checksum: 'cs1', effect_count: 1, created_at: T0, published_at: T0 }), 200, { ETag: '"cs-pub"' });
     }
     if (p === '/control-sets') return json(route, page('ControlSetPage', [cset]));
-    if (p === '/simulation-runs' && m === 'POST') return json(route, fx('RunAccepted', { run_id: NEW_RUN, status: 'queued', status_url: `/api/v1/simulation-runs/${NEW_RUN}`, result_url: `/api/v1/simulation-runs/${NEW_RUN}/result`, correlation_id: 'c-run' }), 202);
-    if (p === '/simulation-runs') return json(route, page('RunPage', runs));
-    if (p === `/simulation-runs/${NEW_RUN}`) return json(route, { ...run(NEW_RUN, CS, 'running'), phase: 'simulating' });
+    if (p === '/simulation-runs' && m === 'POST') {
+      runBodies.push(body);
+      if (opts.launchError) {
+        const e = opts.launchError;
+        return route.fulfill({ status: e.status, contentType: 'application/problem+json', body: JSON.stringify({ status: e.status, title: 'Rejected', code: e.code, detail: e.detail, correlation_id: 'corr-launch' }) });
+      }
+      created = body;
+      newRunPolls = 0;
+      return json(route, fx('RunAccepted', { run_id: NEW_RUN, status: 'queued', status_url: `/api/v1/simulation-runs/${NEW_RUN}`, result_url: `/api/v1/simulation-runs/${NEW_RUN}/result`, correlation_id: 'c-run' }), 202);
+    }
+    if (p === '/simulation-runs') return json(route, page('RunPage', created ? [newRunState(), ...runs] : runs));
+    if (p === `/simulation-runs/${NEW_RUN}`) {
+      newRunPolls++;
+      return json(route, newRunState());
+    }
+    if (p === `/simulation-runs/${NEW_RUN}/result`) return json(route, result(70));
     for (const r of runs) if (p === `/simulation-runs/${r.id}`) return json(route, r);
     if (p === `/simulation-runs/${B}/result`) return json(route, result(80));
     if (p === `/simulation-runs/${T}/result`) return json(route, result(60));
@@ -486,5 +532,5 @@ export async function mockApi(pg: Page, opts: { loggedIn?: boolean; as?: MockUse
   });
   /** Сменить текущего пользователя (/auth/me); затем перезагрузить страницу. */
   const as = (u: MockUser) => { me = u; };
-  return { violations, seen, as };
+  return { violations, seen, as, runBodies, newRunPolls: () => newRunPolls };
 }

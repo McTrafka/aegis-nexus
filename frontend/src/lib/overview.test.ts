@@ -243,6 +243,19 @@ describe('ссылки обзора ведут в техническую кон�
     }
   });
 
+  it('шаг «Запустить моделирование» ведёт в сценарий Рабочей панели только при праве на запуск', () => {
+    const data = { models: [model(1, 'published')], scenarios: [scenario('published')], runs: [] };
+    const withCreate = workflowSteps(data, { ...all, runCreate: true }).find((s) => s.id === 'run')!;
+    expect(withCreate.to).toBe('/workspace/simulations/new');
+    expect(withCreate.cta).toBe('Новый запуск');
+    expect(withCreate.console).toBe(false);
+    const readOnly = workflowSteps(data, all).find((s) => s.id === 'run')!;
+    expect(readOnly.to).toBe('/console/simulation/runs');
+    expect(readOnly.console).toBe(true);
+    // остальные шаги — технические ссылки, помеченные «Открыть в консоли»
+    for (const s of workflowSteps(data, { ...all, runCreate: true }).filter((x) => x.id !== 'run')) expect(s.console, s.id).toBe(true);
+  });
+
   it('страница обзора не содержит жёстко заданных адресов — только константы маршрутов', () => {
     const src = readFileSync(fileURLToPath(new URL('../pages/OverviewPage.tsx', import.meta.url)), 'utf8');
     expect(src).not.toMatch(/to=["'`{]+\/(?!\/)/);

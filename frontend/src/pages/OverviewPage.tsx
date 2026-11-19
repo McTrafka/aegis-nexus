@@ -67,7 +67,7 @@ function Workflow({ steps, onRetry }: { steps: WorkflowStep[]; onRetry: (sources
                   </span>
                 )}
                 <Link to={s.to} className={`btn btn--sm ${s.state === 'next' ? 'btn--accent' : 'btn--ghost'}`}>
-                  {s.cta} <ToConsole /> <Icon name="chevronRight" size={16} />
+                  {s.cta} {s.console && <ToConsole />} <Icon name="chevronRight" size={16} />
                 </Link>
               </div>
             )}
@@ -137,6 +137,7 @@ export function OverviewPage() {
     contour: can('GET /api/v1/models'),
     scenario: canScenarios,
     run: canRuns,
+    runCreate: can('POST /api/v1/simulation-runs'),
     compare: can('POST /api/v1/simulation-comparisons'),
     risk: canRisks,
   });
@@ -149,6 +150,13 @@ export function OverviewPage() {
     <>
       <PageHeader
         title="Обзор"
+        actions={
+          can('POST /api/v1/simulation-runs') ? (
+            <Link to={ROUTES.workspaceNewRun} className="btn btn--accent">
+              <Icon name="play" size={16} /> Новый запуск
+            </Link>
+          ) : undefined
+        }
         subtitle="AEGIS NEXUS моделирует кибератаки на цифровой модели вашей инфраструктуры и показывает, какие меры защиты снижают риск. Рабочие системы при этом не затрагиваются."
       />
 
@@ -298,7 +306,7 @@ export function OverviewPage() {
               </ul>
             ) : (
               <EmptyState>
-                Запусков пока нет. {can('POST /api/v1/simulation-runs') && <Link to={ROUTES.simulation}>Запустить первое моделирование <ToConsole /></Link>}
+                Запусков пока нет. {can('POST /api/v1/simulation-runs') && <Link to={ROUTES.workspaceNewRun}>Запустить первое моделирование</Link>}
               </EmptyState>
             )}
           </Card>

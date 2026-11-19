@@ -12,6 +12,8 @@ import { matchPath } from 'react-router';
 
 export const ROUTES = {
   workspace: '/workspace',
+  workspaceNewRun: '/workspace/simulations/new',
+  workspaceRun: '/workspace/simulations/:runId',
   console: '/console',
   infrastructure: '/console/infrastructure',
   models: '/console/infrastructure/models',
@@ -30,7 +32,13 @@ export const ROUTES = {
 } as const;
 
 /** Шаблоны, которые обслуживает Рабочая панель (только работающие страницы). */
-export const WORKSPACE_ROUTES: readonly string[] = [ROUTES.workspace];
+export const WORKSPACE_ROUTES: readonly string[] = [ROUTES.workspace, ROUTES.workspaceNewRun, ROUTES.workspaceRun];
+
+/** Конкретные адреса Рабочей панели с параметрами. */
+export const workspaceUrl = {
+  newRun: (params?: URLSearchParams) => (params && [...params.keys()].length ? `${ROUTES.workspaceNewRun}?${params}` : ROUTES.workspaceNewRun),
+  run: (id: string) => `/workspace/simulations/${encodeURIComponent(id)}`,
+};
 
 /** Шаблоны технической консоли. */
 export const CONSOLE_ROUTES: readonly string[] = Object.values(ROUTES).filter((p) => p === ROUTES.console || p.startsWith(`${ROUTES.console}/`));
