@@ -2,6 +2,7 @@
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { config } from '../config';
+import { pollInterval } from '../lib/runOutcome';
 import { api, type ExportFormat, type ExternalDatasetListQuery, type FeatureMappingListQuery } from './client';
 import type {
   ComparisonCreate,
@@ -172,8 +173,8 @@ export function useDependencyMutations(modelId: string) {
 /** `enabled: false` — роль не может читать данные (обзор не делает заведомо запрещённых запросов). */
 export const useScenarios = (enabled = true) =>
   useQuery({ queryKey: qk.scenarios, queryFn: ({ signal }) => api.scenarios.list({ limit: PAGE_MAX }, signal), enabled });
-export const useParameterSets = () =>
-  useQuery({ queryKey: qk.parameterSets, queryFn: ({ signal }) => api.parameterSets.list({ limit: PAGE_MAX }, signal) });
+export const useParameterSets = (enabled = true) =>
+  useQuery({ queryKey: qk.parameterSets, queryFn: ({ signal }) => api.parameterSets.list({ limit: PAGE_MAX }, signal), enabled });
 export const useControlSets = (enabled = true) =>
   useQuery({ queryKey: qk.controlSets, queryFn: ({ signal }) => api.controlSets.list({ limit: PAGE_MAX }, signal), enabled });
 
@@ -187,12 +188,22 @@ export function useRuns(offset = 0, enabled = true) {
   });
 }
 
-export function useRun(id: string) {
+/**
+ * Состояние запуска. Пока запуск активен — опрос; `backoff` (Рабочая панель) — опрос реже по мере
+ * ожидания (src/lib/runOutcome.ts, pollInterval), без опроса в фоне и после завершения.
+ */
+export function useRun(id: string, opts: { enabled?: boolean; backoff?: boolean } = {}) {
+  const { enabled = true, backoff = false } = opts;
   return useQuery({
     queryKey: qk.run(id),
     queryFn: ({ signal }) => api.runs.get(id, signal),
-    enabled: !!id,
-    refetchInterval: (q) => (isRunActive(q.state.data?.status) ? config.runPollIntervalMs : false),
+    enabled: !!id && enabled,
+    refetchInterval: (q) =>
+      backoff
+        ? pollInterval(isRunActive(q.state.data?.status), q.state.dataUpdateCount, config.runPollIntervalMs)
+        : isRunActive(q.state.data?.status)
+          ? config.runPollIntervalMs
+          : false,
   });
 }
 

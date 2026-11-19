@@ -1,0 +1,473 @@
+// Рабочая панель: «Новый запуск моделирования» (/workspace/simulations/new).
+//
+// Пошаговый мастер поверх тех же операций, что и техническая форма консоли:
+// GET /models, GET /scenarios, GET /parameter-sets, GET /control-sets, POST /simulation-runs.
+// Правила совместимости и тело запроса — общая чистая логика src/lib/simulationLaunch.ts.
+
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router';
+import { newIdempotencyKey } from '../api/http';
+import { isApiError } from '../api/problem';
+import { useControlSets, useCreateRun, useModels, useParameterSets, useScenarios } from '../api/queries';
+import type { ControlSetRead, ModelRead, ParameterSetRead, ScenarioVersionRead } from '../api/types';
+import { useAuth } from '../auth/AuthProvider';
+import { rolesAllowed } from '../auth/rbac';
+import { ErrorPanel } from '../components/ErrorPanel';
+import { Icon } from '../components/Icon';
+import { Card, EmptyState, KeyValue, Notice, PageHeader, Spinner } from '../components/ui';
+import { useToast } from '../components/Toast';
+import { roleLabel } from '../lib/labels';
+import { TO_CONSOLE } from '../lib/overview';
+import {
+  bodyFingerprint,
+  buildRunCreate,
+  controlSetsFor,
+  draftFromParams,
+  emptyDraft,
+  hasPrefill,
+  iterationLimit,
+  launchErrorInfo,
+  modelBlocker,
+  parameterSetsFor,
+  scenariosFor,
+  validateDraft,
+  type LaunchCatalog,
+  type LaunchDraft,
+  type LaunchField,
+  type RunKind,
+} from '../lib/simulationLaunch';
+import { ROUTES, workspaceUrl } from '../routes';
+
+type StepId = 'model' | 'scenario' | 'parameters' | 'measures' | 'confirm';
+
+const STEPS: Array<{ id: StepId; title: string; question: string; fields: LaunchField[] }> = [
+  { id: 'model', title: 'Модель инфраструктуры', question: 'Где моделируем атаку', fields: ['model'] },
+  { id: 'scenario', title: 'Сценарий атаки', question: 'Что проверяем', fields: ['scenario'] },
+  { id: 'parameters', title: 'Параметры расчёта', question: 'Как считаем', fields: ['parameterSet', 'seed', 'iterations'] },
+  { id: 'measures', title: 'Меры защиты', question: 'Без мер или с мерами', fields: ['controlSet'] },
+  { id: 'confirm', title: 'Проверка и запуск', question: 'Всё ли верно', fields: ['model', 'scenario', 'parameterSet', 'controlSet', 'seed', 'iterations'] },
+];
+
+const MODE_TEXT: Record<string, { title: string; text: string }> = {
+  deterministic: { title: 'Детерминированный расчёт', text: 'Один расчёт по фиксированным вероятностям: удобно для наглядной цепочки последствий.' },
+  monte_carlo: { title: 'Monte Carlo', text: 'Многократный расчёт со случайными отклонениями: показывает разброс возможных исходов.' },
+};
+
+const SAFE_NOTE =
+  'Моделирование выполняется только на цифровой модели инфраструктуры. Реальные атаки не выполняются, рабочие системы и сети не затрагиваются.';
+
+const ToConsole = () => <span className="to-console">{TO_CONSOLE}</span>;
+
+function Choice({ pressed, disabled, onClick, title, meta, note, testId }: {
+  pressed: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+  title: ReactNode;
+  meta?: ReactNode;
+  note?: ReactNode;
+  testId?: string;
+}) {
+  return (
+    <button type="button" className="choice" aria-pressed={pressed} disabled={disabled} onClick={onClick} data-testid={testId}>
+      <span className="choice__mark" aria-hidden="true">{pressed ? <Icon name="check" size={16} /> : null}</span>
+      <span className="choice__body">
+        <span className="choice__title">{title}</span>
+        {meta && <span className="choice__meta">{meta}</span>}
+        {note && <span className="choice__note">{note}</span>}
+      </span>
+    </button>
+  );
+}
+
+function SourceError({ name, error, onRetry }: { name: string; error: unknown; onRetry: () => void }) {
+  return (
+    <div className="source-error" role="alert">
+      <strong>Не удалось загрузить: {name}.</strong>
+      <ErrorPanel error={error} compact />
+      <button type="button" className="btn btn--sm" onClick={onRetry}>Повторить</button>
+    </div>
+  );
+}
+
+function NoLaunchAccess() {
+  const roles = rolesAllowed('POST /api/v1/simulation-runs').map(roleLabel).join(', ');
+  return (
+    <>
+      <PageHeader title="Новый запуск моделирования" subtitle="Проверка последствий атаки на цифровой модели инфраструктуры." />
+      <Card>
+        <Notice tone="warn">
+          У вашей роли нет права запускать моделирование. Запуск выполняют: {roles || '—'}.
+        </Notice>
+        <p className="small muted">{SAFE_NOTE}</p>
+        <Link to={ROUTES.workspace} className="btn">Вернуться к обзору</Link>
+      </Card>
+    </>
+  );
+}
+
+export function NewSimulationPage() {
+  const { can } = useAuth();
+  if (!can('POST /api/v1/simulation-runs')) return <NoLaunchAccess />;
+  return <LaunchWizard />;
+}
+
+function LaunchWizard() {
+  const [params] = useSearchParams();
+  const navigate = useNavigate();
+  const toast = useToast();
+  const models = useModels();
+  const scenarios = useScenarios();
+  const parameterSets = useParameterSets();
+  const controlSets = useControlSets();
+  const create = useCreateRun();
+
+  const [draft, setDraft] = useState<LaunchDraft>(() => (hasPrefill(params) ? draftFromParams(params) : emptyDraft()));
+  const [step, setStep] = useState<StepId>('model');
+  const [touched, setTouched] = useState(false);
+  const idem = useRef<{ fp: string; key: string } | null>(null);
+  const prefillApplied = useRef(false);
+
+  const loaded = !!(models.data && scenarios.data && parameterSets.data && controlSets.data);
+  const catalog: LaunchCatalog = useMemo(
+    () => ({
+      models: models.data?.items ?? [],
+      scenarios: scenarios.data?.items ?? [],
+      parameterSets: parameterSets.data?.items ?? [],
+      controlSets: controlSets.data?.items ?? [],
+    }),
+    [models.data, scenarios.data, parameterSets.data, controlSets.data],
+  );
+  const issues = useMemo(() => (loaded ? validateDraft(draft, catalog) : {}), [loaded, draft, catalog]);
+
+  // Предзаполнение (повтор или сопоставимый запуск): сразу к первому шагу с проблемой или к проверке
+  useEffect(() => {
+    if (!loaded || prefillApplied.current || !hasPrefill(params)) return;
+    prefillApplied.current = true;
+    const first = STEPS.find((s) => s.id !== 'confirm' && s.fields.some((f) => issues[f]));
+    setStep(first ? first.id : 'confirm');
+    setTouched(true);
+  }, [loaded, params, issues]);
+
+  const model = catalog.models.find((m) => m.id === draft.modelId);
+  const scenario = catalog.scenarios.find((s) => s.version_id === draft.scenarioVersionId);
+  const parameterSet = catalog.parameterSets.find((p) => p.id === draft.parameterSetId);
+  const controlSet = catalog.controlSets.find((c) => c.id === draft.controlSetId);
+  const scenarioOptions = scenariosFor(draft.modelId, catalog.scenarios, catalog.models);
+  const psOptions = parameterSetsFor(scenario, catalog.parameterSets);
+  const csOptions = controlSetsFor(scenario, catalog.controlSets);
+  const limit = iterationLimit(parameterSet);
+
+  const update = (patch: Partial<LaunchDraft>) => setDraft((d) => ({ ...d, ...patch }));
+  const chooseModel = (m: ModelRead) => {
+    if (m.id === draft.modelId) return;
+    const sc = scenariosFor(m.id, catalog.scenarios, catalog.models);
+    update({ modelId: m.id, scenarioVersionId: sc.length === 1 ? sc[0].version_id : '', parameterSetId: '', controlSetId: '', iterations: '' });
+  };
+  const chooseScenario = (s: ScenarioVersionRead) => {
+    if (s.version_id === draft.scenarioVersionId) return;
+    const ps = parameterSetsFor(s, catalog.parameterSets);
+    const cs = controlSetsFor(s, catalog.controlSets);
+    update({
+      scenarioVersionId: s.version_id,
+      parameterSetId: ps.some((p) => p.id === draft.parameterSetId) ? draft.parameterSetId : ps.length === 1 ? ps[0].id : '',
+      controlSetId: cs.some((c) => c.id === draft.controlSetId) ? draft.controlSetId : '',
+    });
+  };
+  const chooseParameterSet = (p: ParameterSetRead) => update({ parameterSetId: p.id, iterations: p.mode === 'monte_carlo' ? draft.iterations : '' });
+  const chooseKind = (kind: RunKind) => update({ kind, controlSetId: kind === 'treated' ? (draft.controlSetId || (csOptions.length === 1 ? csOptions[0].id : '')) : '' });
+  const chooseControlSet = (c: ControlSetRead) => update({ kind: 'treated', controlSetId: c.id });
+
+  const stepIndex = STEPS.findIndex((s) => s.id === step);
+  const stepDef = STEPS[stepIndex];
+  const stepIssues = stepDef.fields.filter((f) => issues[f]);
+  const stepOk = loaded && stepIssues.length === 0;
+  const reachable = (i: number) => i <= stepIndex || STEPS.slice(0, i).every((s) => s.fields.every((f) => !issues[f]));
+  const go = (id: StepId) => {
+    setTouched(false);
+    setStep(id);
+    window.scrollTo?.({ top: 0 });
+  };
+  const next = () => {
+    if (!stepOk) {
+      setTouched(true);
+      return;
+    }
+    go(STEPS[stepIndex + 1].id);
+  };
+
+  const body = loaded ? buildRunCreate(draft, catalog) : null;
+  const launch = async () => {
+    if (!body) {
+      setTouched(true);
+      return;
+    }
+    const fp = bodyFingerprint(body);
+    if (!idem.current || idem.current.fp !== fp) idem.current = { fp, key: newIdempotencyKey() };
+    try {
+      const accepted = await create.mutateAsync({ body, idempotencyKey: idem.current.key });
+      idem.current = null;
+      toast('Запуск создан: расчёт выполняется на модели');
+      navigate(workspaceUrl.run(accepted.run_id));
+    } catch (e) {
+      // ключ уже использован для другого тела — следующий запуск получит новый
+      if (isApiError(e) && e.code === 'idempotency.conflict') idem.current = null;
+    }
+  };
+  const refetchAll = () => {
+    models.refetch();
+    scenarios.refetch();
+    parameterSets.refetch();
+    controlSets.refetch();
+  };
+
+  const sources = [
+    { name: 'модели инфраструктуры', q: models },
+    { name: 'сценарии', q: scenarios },
+    { name: 'наборы параметров', q: parameterSets },
+    { name: 'наборы мер защиты', q: controlSets },
+  ];
+  const failedSources = sources.filter((s) => s.q.error && !s.q.data);
+  const loading = sources.some((s) => s.q.isLoading);
+  const err = create.error;
+  const errInfo = err ? (isApiError(err) ? launchErrorInfo(err.status, err.code) : launchErrorInfo(0)) : null;
+  const show = (f: LaunchField) => (touched ? issues[f] : undefined);
+
+  return (
+    <>
+      <PageHeader
+        title="Новый запуск моделирования"
+        subtitle="Проверим, как выбранная атака повлияет на активы и бизнес-сервисы вашей модели инфраструктуры, — без мер защиты или с опубликованным набором мер."
+      />
+      <Notice tone="ok">
+        <strong>Безопасно.</strong> {SAFE_NOTE}
+      </Notice>
+
+      <ol className="stepper" aria-label="Шаги запуска">
+        {STEPS.map((s, i) => {
+          const state = i === stepIndex ? 'current' : i < stepIndex ? 'done' : 'todo';
+          return (
+            <li key={s.id} className={`stepper__item stepper__item--${state}`} aria-current={state === 'current' ? 'step' : undefined}>
+              <button
+                type="button"
+                className="stepper__btn"
+                aria-label={`Шаг ${i + 1}: ${s.title}`}
+                disabled={i === stepIndex || !reachable(i) || !loaded}
+                onClick={() => go(s.id)}
+              >
+                <span className="stepper__num" aria-hidden="true">{state === 'done' ? <Icon name="check" size={14} /> : i + 1}</span>
+                <span className="stepper__text">
+                  <span className="stepper__title">{s.title}</span>
+                  <span className="stepper__q">{s.question}</span>
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+
+      {failedSources.map((s) => (
+        <SourceError key={s.name} name={s.name} error={s.q.error} onRetry={() => s.q.refetch()} />
+      ))}
+
+      <Card title={`Шаг ${stepIndex + 1} из ${STEPS.length}. ${stepDef.title}`} className="wizard">
+        {loading && !loaded ? (
+          <Spinner label="Загрузка опубликованных моделей, сценариев и наборов…" />
+        ) : !loaded ? (
+          <EmptyState>Без этих данных запуск подготовить нельзя — повторите загрузку выше.</EmptyState>
+        ) : step === 'model' ? (
+          <section aria-label="Выбор модели">
+            <p className="wizard__lead">Модель — цифровое описание активов и связей между ними. Запуск возможен только на опубликованной модели.</p>
+            {catalog.models.length ? (
+              <div className="choices">
+                {catalog.models.map((m) => {
+                  const blocker = modelBlocker(m, catalog.scenarios, catalog.models);
+                  return (
+                    <Choice
+                      key={m.id}
+                      pressed={m.id === draft.modelId}
+                      disabled={!!blocker}
+                      onClick={() => chooseModel(m)}
+                      title={`${m.name} · v${m.version_no}`}
+                      meta={m.description ?? undefined}
+                      note={blocker ?? `Сценариев к запуску: ${scenariosFor(m.id, catalog.scenarios, catalog.models).length}`}
+                    />
+                  );
+                })}
+              </div>
+            ) : (
+              <EmptyState>
+                Моделей инфраструктуры пока нет. <Link to={ROUTES.models}>Модели инфраструктуры <ToConsole /></Link>
+              </EmptyState>
+            )}
+            {show('model') && <div className="field__error">{issues.model}</div>}
+          </section>
+        ) : step === 'scenario' ? (
+          <section aria-label="Выбор сценария">
+            <p className="wizard__lead">Сценарий описывает атаку: с каких активов она начинается и как распространяется по связям модели «{model?.name}».</p>
+            {scenarioOptions.length ? (
+              <div className="choices">
+                {scenarioOptions.map((s) => (
+                  <Choice key={s.version_id} pressed={s.version_id === draft.scenarioVersionId} onClick={() => chooseScenario(s)} title={`${s.name} · v${s.version_no}`} meta={s.description ?? undefined} />
+                ))}
+              </div>
+            ) : (
+              <EmptyState>Для модели нет опубликованных проверенных сценариев.</EmptyState>
+            )}
+            {show('scenario') && <div className="field__error">{issues.scenario}</div>}
+          </section>
+        ) : step === 'parameters' ? (
+          <section aria-label="Параметры расчёта">
+            <p className="wizard__lead">Набор параметров задаёт способ расчёта: число шагов распространения и режим.</p>
+            {psOptions.length ? (
+              <div className="choices">
+                {psOptions.map((p) => {
+                  const mt = MODE_TEXT[p.mode];
+                  return (
+                    <Choice
+                      key={p.id}
+                      pressed={p.id === draft.parameterSetId}
+                      onClick={() => chooseParameterSet(p)}
+                      title={`${p.name} · v${p.version_no}`}
+                      meta={`${mt?.title ?? p.mode} · шагов: ${p.max_steps} · шаг: ${p.step_duration_minutes} мин${p.mode === 'monte_carlo' && p.monte_carlo_iterations ? ` · повторов: ${p.monte_carlo_iterations}` : ''}`}
+                      note={mt?.text}
+                    />
+                  );
+                })}
+              </div>
+            ) : (
+              <EmptyState>Для модели сценария нет опубликованных наборов параметров.</EmptyState>
+            )}
+            {show('parameterSet') && <div className="field__error">{issues.parameterSet}</div>}
+
+            <div className="wizard__fields">
+              <div className={`field ${show('seed') ? 'field--error' : ''}`}>
+                <label htmlFor="ws-seed">Master seed</label>
+                <input id="ws-seed" inputMode="numeric" value={draft.seed} onChange={(e) => update({ seed: e.target.value })} aria-invalid={!!show('seed')} aria-describedby="ws-seed-hint" />
+                <span id="ws-seed-hint" className="field__hint">
+                  Начальное число генератора случайных событий. Одинаковый seed при тех же входах даёт тот же результат — так запуски без мер и с мерами можно честно сравнить.
+                </span>
+                {show('seed') && <span className="field__error">{issues.seed}</span>}
+              </div>
+              {parameterSet?.mode === 'monte_carlo' && (
+                <div className={`field ${show('iterations') ? 'field--error' : ''}`}>
+                  <label htmlFor="ws-iter">Число повторов (iterations)</label>
+                  <input
+                    id="ws-iter"
+                    inputMode="numeric"
+                    value={draft.iterations}
+                    placeholder={parameterSet.monte_carlo_iterations ? `как в наборе: ${parameterSet.monte_carlo_iterations}` : 'как в наборе'}
+                    onChange={(e) => update({ iterations: e.target.value })}
+                    aria-invalid={!!show('iterations')}
+                    aria-describedby="ws-iter-hint"
+                  />
+                  <span id="ws-iter-hint" className="field__hint">
+                    Сколько раз повторить расчёт со случайными отклонениями: больше повторов — устойчивее оценка, но дольше расчёт. От 1 до {limit}; пусто — как в наборе параметров.
+                  </span>
+                  {show('iterations') && <span className="field__error">{issues.iterations}</span>}
+                </div>
+              )}
+              <p className="small muted">
+                Трасса событий (trace) сохраняется: на странице результата будет видна цепочка распространения атаки по шагам.
+              </p>
+            </div>
+          </section>
+        ) : step === 'measures' ? (
+          <section aria-label="Меры защиты">
+            <p className="wizard__lead">
+              Чтобы понять пользу мер защиты, нужны два сопоставимых запуска одного сценария: <strong>без мер</strong> (baseline — исходный уровень) и{' '}
+              <strong>с мерами</strong> (treated — тот же расчёт с опубликованным набором мер). Один запуск сам по себе эффективность мер не доказывает.
+            </p>
+            <div className="choices choices--two">
+              <Choice
+                pressed={draft.kind === 'baseline'}
+                onClick={() => chooseKind('baseline')}
+                title="Без мер защиты (baseline)"
+                note="Исходный уровень последствий — точка отсчёта для сравнения."
+                testId="kind-baseline"
+              />
+              <Choice
+                pressed={draft.kind === 'treated'}
+                disabled={!csOptions.length}
+                onClick={() => chooseKind('treated')}
+                title="С опубликованным набором мер (treated)"
+                note={csOptions.length ? 'Тот же расчёт с учётом действия мер защиты.' : 'Для модели сценария нет опубликованных наборов мер.'}
+                testId="kind-treated"
+              />
+            </div>
+            {draft.kind === 'treated' && (
+              <>
+                <h3 className="wizard__sub">Набор мер защиты</h3>
+                <div className="choices">
+                  {csOptions.map((c) => (
+                    <Choice key={c.id} pressed={c.id === draft.controlSetId} onClick={() => chooseControlSet(c)} title={`${c.name} · v${c.version_no}`} meta={`Мер в наборе: ${c.effect_count}`} />
+                  ))}
+                </div>
+              </>
+            )}
+            {show('controlSet') && <div className="field__error">{issues.controlSet}</div>}
+          </section>
+        ) : (
+          <section aria-label="Проверка перед запуском">
+            <p className="wizard__lead">Проверьте выбор. После запуска расчёт выполняется на сервере; результат откроется автоматически.</p>
+            <KeyValue
+              items={[
+                ['Модель инфраструктуры', model ? `${model.name} · v${model.version_no}` : '—'],
+                ['Сценарий атаки', scenario ? `${scenario.name} · v${scenario.version_no}` : '—'],
+                ['Набор параметров', parameterSet ? `${parameterSet.name} · v${parameterSet.version_no} · ${MODE_TEXT[parameterSet.mode]?.title ?? parameterSet.mode}` : '—'],
+                ['Меры защиты', draft.kind === 'treated' ? (controlSet ? `С мерами (treated): ${controlSet.name} · v${controlSet.version_no}` : '—') : 'Без мер защиты (baseline)'],
+                ['Master seed', <span className="mono">{draft.seed.trim()}</span>],
+                ...(parameterSet?.mode === 'monte_carlo'
+                  ? [['Число повторов', draft.iterations.trim() || `как в наборе (${parameterSet.monte_carlo_iterations ?? '—'})`] as [ReactNode, ReactNode]]
+                  : []),
+              ]}
+            />
+            {Object.keys(issues).length > 0 && (
+              <Notice tone="warn">
+                Перед запуском исправьте:
+                <ul>{Object.values(issues).map((m, i) => <li key={i}>{m}</li>)}</ul>
+              </Notice>
+            )}
+            <Notice tone="info">{SAFE_NOTE} Результат — расчётная оценка на модели, а не данные реального инцидента.</Notice>
+            {body && (
+              <details className="tech-details">
+                <summary>Что будет отправлено на сервер</summary>
+                <pre className="mono small">{JSON.stringify(body, null, 2)}</pre>
+              </details>
+            )}
+            {errInfo && (
+              <div className="launch-error" role="alert">
+                <Notice tone="error">
+                  <strong>{errInfo.title}.</strong> {errInfo.advice}
+                </Notice>
+                <ErrorPanel error={err} compact />
+                {!errInfo.retryable && (isApiError(err) && (err.status === 404 || err.status === 409)) && (
+                  <button type="button" className="btn btn--sm" onClick={refetchAll}>Обновить данные</button>
+                )}
+              </div>
+            )}
+          </section>
+        )}
+
+        {loaded && (
+          <div className="wizard__nav">
+            {stepIndex > 0 && (
+              <button type="button" className="btn" onClick={() => go(STEPS[stepIndex - 1].id)} disabled={create.isPending}>
+                Назад
+              </button>
+            )}
+            {step !== 'confirm' ? (
+              <button type="button" className="btn btn--primary" onClick={next}>
+                Далее <Icon name="chevronRight" size={16} />
+              </button>
+            ) : (
+              <button type="button" className="btn btn--primary" onClick={launch} disabled={!body || create.isPending}>
+                {create.isPending ? <Spinner inline label="Создание запуска…" /> : <><Icon name="play" /> Запустить моделирование</>}
+              </button>
+            )}
+          </div>
+        )}
+        {touched && !stepOk && loaded && step !== 'confirm' && <p className="small muted" role="status">Выберите вариант, чтобы продолжить.</p>}
+      </Card>
+    </>
+  );
+}

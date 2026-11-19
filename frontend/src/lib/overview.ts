@@ -142,6 +142,8 @@ export interface WorkflowStep {
   state: StepState;
   to: string;
   cta: string;
+  /** Ссылка ведёт в техническую консоль (помечается «Открыть в консоли»). */
+  console: boolean;
   /** Источники шага, которые не загрузились (для сообщения и повторной попытки). */
   failed: SourceId[];
 }
@@ -150,6 +152,8 @@ export interface StepAccess {
   contour: boolean;
   scenario: boolean;
   run: boolean;
+  /** Право создать запуск: тогда шаг ведёт в сценарий Рабочей панели, иначе — к списку запусков в консоли. */
+  runCreate?: boolean;
   compare: boolean;
   risk: boolean;
 }
@@ -231,6 +235,7 @@ export function workflowSteps(d: OverviewData, access: StepAccess): WorkflowStep
       fact: models === undefined ? null : models.length === 0 ? 'Моделей пока нет' : `Опубликовано: ${published} из ${count(models.length, 'версии', 'версий', 'версий')}`,
       to: ROUTES.models,
       cta: 'Модели инфраструктуры',
+      console: true,
     },
     {
       id: 'scenario',
@@ -242,6 +247,7 @@ export function workflowSteps(d: OverviewData, access: StepAccess): WorkflowStep
       fact: scenarios === undefined ? null : scenarios ? `Готово к запуску: ${count(scenarios, 'сценарий', 'сценария', 'сценариев')}` : 'Опубликованных сценариев нет',
       to: ROUTES.scenarios,
       cta: 'Сценарии',
+      console: true,
     },
     {
       id: 'run',
@@ -251,8 +257,9 @@ export function workflowSteps(d: OverviewData, access: StepAccess): WorkflowStep
       sources: ['runs'],
       done: completed === undefined ? undefined : completed.length > 0,
       fact: completed === undefined ? null : completed.length ? `Завершено: ${count(completed.length, 'запуск', 'запуска', 'запусков')}` : 'Завершённых запусков нет',
-      to: ROUTES.simulation,
-      cta: 'Новый запуск',
+      to: access.runCreate ? ROUTES.workspaceNewRun : ROUTES.runs,
+      cta: access.runCreate ? 'Новый запуск' : 'Запуски',
+      console: !access.runCreate,
     },
     {
       id: 'compare',
@@ -264,6 +271,7 @@ export function workflowSteps(d: OverviewData, access: StepAccess): WorkflowStep
       fact: compareFact,
       to: consoleUrl.compare(pair ? { baseline: pair.baseline.id, treated: pair.treated.id } : undefined),
       cta: pair ? 'Открыть сравнение' : 'Выбрать запуски для сравнения',
+      console: true,
     },
     {
       id: 'risk',
@@ -280,6 +288,7 @@ export function workflowSteps(d: OverviewData, access: StepAccess): WorkflowStep
             : 'Реестр рисков пуст',
       to: ROUTES.risks,
       cta: 'Реестр рисков',
+      console: true,
     },
   ];
 

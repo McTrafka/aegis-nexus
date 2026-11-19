@@ -30,7 +30,7 @@ export interface NavSection {
   items?: NavItem[];
 }
 
-/** Рабочая панель: только реально работающие страницы, без будущих разделов. */
+/** Рабочая панель: только реально работающие страницы, без будущих разделов (обзор и запуск моделирования). */
 export const WORKSPACE_NAV: NavSection[] = [
   {
     id: 'overview',
@@ -39,6 +39,16 @@ export const WORKSPACE_NAV: NavSection[] = [
     description: 'Состояние и приоритеты',
     icon: 'home',
     end: true,
+  },
+  {
+    id: 'new-run',
+    to: ROUTES.workspaceNewRun,
+    label: 'Новый запуск',
+    description: 'Безопасное моделирование атаки',
+    icon: 'play',
+    end: true,
+    // раздел — мастер запуска; без права на запуск ссылка не показывается (страница объясняет почему)
+    requires: ['POST /api/v1/simulation-runs'],
   },
 ];
 
