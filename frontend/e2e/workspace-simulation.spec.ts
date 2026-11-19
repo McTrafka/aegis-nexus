@@ -229,8 +229,9 @@ test('результат показывает названия активов и
   await pg.screenshot({ path: `${DIR}/ws-run-assets-1440.png`, fullPage: true });
 
   await pg.setViewportSize({ width: 390, height: 900 });
-  await expect(assets).toBeVisible();
-  expect(await overflow(pg)).toBe(0);
+  await pg.reload();
+  await expect(assets).toContainText('Межсетевой экран');
+  await expect.poll(() => overflow(pg)).toBe(0);
   await pg.screenshot({ path: `${DIR}/ws-run-assets-390.png`, fullPage: true });
 
   expect(requests.filter((request) => /^(POST|PUT|PATCH|DELETE) /.test(request))).toEqual([]);
