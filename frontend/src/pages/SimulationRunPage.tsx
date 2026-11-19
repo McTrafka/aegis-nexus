@@ -20,16 +20,17 @@ import { label, roleLabel, RUN_STATUS_LABEL } from '../lib/labels';
 import { TO_CONSOLE } from '../lib/overview';
 import { normalizeCascade, normalizeResult } from '../lib/result';
 import {
-  affectedComponents,
   availableMetrics,
-  counterpartFor,
+  componentStates,
   isStageActive,
   outcomeSummary,
+  pairCheck,
   runErrorText,
   runProgress,
   runStage,
   servicesWithData,
   STAGE_TEXT,
+  type PairCheck,
 } from '../lib/runOutcome';
 import { draftParamsFromRun } from '../lib/simulationLaunch';
 import { consoleUrl, ROUTES, workspaceUrl } from '../routes';
@@ -102,17 +103,10 @@ function RunView({ runId }: { runId: string }) {
   const scenarioName = scenario ? `${scenario.name} · v${scenario.version_no}` : `сценарий ${r.scenario_version_id.slice(0, 8)}`;
   const csName = r.control_set_id ? (cs ? `${cs.name} · v${cs.version_no}` : `набор ${r.control_set_id.slice(0, 8)}`) : null;
   const treated = r.control_set_id !== null;
-  const pair = completed && runs.data ? counterpartFor(r, runs.data.items) : null;
+  const check = completed ? pairCheck(r, { allowed: canList, isLoading: runs.isLoading, error: runs.error, data: runs.data }) : null;
   const errorText = stage === 'failed' ? runErrorText(r) : null;
 
   const actions: ReactNode[] = [];
-  if (completed && pair && canCompare) {
-    actions.push(
-      <Link key="cmp" className="btn btn--accent" to={consoleUrl.compare({ baseline: pair.baseline.id, treated: pair.treated.id })}>
-        Сравнить без мер и с мерами <ToConsole />
-      </Link>,
-    );
-  }
   if (completed && canCreate) {
     const opposite = treated ? 'baseline' : 'treated';
     actions.push(
@@ -182,14 +176,7 @@ function RunView({ runId }: { runId: string }) {
 
       {completed && <Outcome canResult={canResult} result={result} normalized={normalized} trace={trace} steps={steps} scenarioName={scenarioName} csName={csName} run={r} />}
 
-      {completed && treated && !pair && (
-        <Notice tone="info">
-          Эффективность мер ещё не оценена: для сравнения нужен завершённый запуск того же сценария без мер, с тем же набором параметров, seed и числом повторов.
-        </Notice>
-      )}
-      {completed && !treated && !pair && (
-        <Notice tone="info">Чтобы оценить пользу мер защиты, выполните сопоставимый запуск с опубликованным набором мер.</Notice>
-      )}
+      {check && <PairSection check={check} treated={treated} canCompare={canCompare} onRetry={() => runs.refetch()} />}
 
       <Card title="Действия">
         <div className="actions-row">{actions}</div>
@@ -226,7 +213,8 @@ function Outcome({ canResult, result, normalized, trace, steps, scenarioName, cs
   }
   const summary = outcomeSummary(normalized, run, { scenario: scenarioName, controlSet: csName }, fmt);
   const metrics = availableMetrics(normalized);
-  const affected = affectedComponents(normalized);
+  const states = componentStates(normalized);
+  const affected = states.affected;
   const services = servicesWithData(normalized);
 
   return (
@@ -257,10 +245,17 @@ function Outcome({ canResult, result, normalized, trace, steps, scenarioName, cs
                 </li>
               ))}
             </ul>
-          ) : normalized.components.length ? (
+          ) : states.total === 0 || states.unknown === states.total ? (
+            <EmptyState>Сервер не передал состояния активов.</EmptyState>
+          ) : states.unknown === 0 ? (
             <EmptyState>По результату расчёта ни один актив не перешёл в нерабочее состояние.</EmptyState>
           ) : (
-            <EmptyState>Сервер не передал состояния активов.</EmptyState>
+            <EmptyState>Среди активов с переданным состоянием затронутых нет.</EmptyState>
+          )}
+          {states.unknown > 0 && states.unknown < states.total && (
+            <p className="small muted" data-testid="unknown-states">
+              Состояние {states.unknown} из {states.total} активов сервером не передано — они не считаются ни рабочими, ни затронутыми.
+            </p>
           )}
         </Card>
         <Card title="Бизнес-сервисы">
@@ -286,13 +281,20 @@ function Outcome({ canResult, result, normalized, trace, steps, scenarioName, cs
       <Card title="Цепочка распространения атаки">
         {trace.isLoading ? (
           <Spinner />
+        ) : trace.error ? (
+          <div className="source-error" role="alert">
+            <strong>Не удалось загрузить цепочку распространения.</strong>
+            <span className="small muted">Источник: трасса каскада запуска (cascade-trace). Остальные показатели результата это не затрагивает.</span>
+            <ErrorPanel error={trace.error} compact />
+            <button type="button" className="btn btn--sm" onClick={() => trace.refetch()}>Повторить</button>
+          </div>
         ) : steps.length ? (
           <>
             <CascadeChart steps={steps} />
             <p className="small muted">Число событий и отказов на каждом шаге расчёта — по сохранённой трассе запуска.</p>
           </>
         ) : (
-          <EmptyState>Трасса каскада для этого запуска недоступна.</EmptyState>
+          <EmptyState>Трасса каскада для этого запуска пуста: сервер не передал шагов распространения.</EmptyState>
         )}
       </Card>
 
@@ -304,4 +306,61 @@ function Outcome({ canResult, result, normalized, trace, steps, scenarioName, cs
       )}
     </>
   );
+}
+
+function PairSection({ check, treated, canCompare, onRetry }: { check: PairCheck; treated: boolean; canCompare: boolean; onRetry: () => void }) {
+  const need = treated
+    ? 'завершённый запуск того же сценария без мер, с тем же набором параметров, seed и числом повторов'
+    : 'завершённый запуск того же сценария с опубликованным набором мер, с тем же набором параметров, seed и числом повторов';
+  let body: ReactNode;
+  switch (check.state) {
+    case 'unavailable':
+      body = <p className="muted">Наличие сопоставимой пары проверить нельзя: вашей роли недоступен журнал запусков моделирования.</p>;
+      break;
+    case 'loading':
+      body = <Spinner inline label="Проверяем журнал запусков…" />;
+      break;
+    case 'error':
+      body = (
+        <div className="source-error" role="alert">
+          <strong>Не удалось загрузить: журнал запусков моделирования.</strong>
+          <span className="small muted">Пока журнал не загружен, нельзя сказать, есть ли сопоставимая пара.</span>
+          <button type="button" className="btn btn--sm" onClick={onRetry}>Повторить</button>
+        </div>
+      );
+      break;
+    case 'pair-found':
+      body = (
+        <>
+          <p>Найдена сопоставимая пара: запуск без мер и запуск с мерами с одинаковыми моделью, сценарием, параметрами, seed и числом повторов.</p>
+          {canCompare && check.pair ? (
+            <Link className="btn btn--accent" to={consoleUrl.compare({ baseline: check.pair.baseline.id, treated: check.pair.treated.id })}>
+              Сравнить без мер и с мерами <ToConsole />
+            </Link>
+          ) : (
+            <p className="small muted">Сравнение выполняют: {rolesAllowed('POST /api/v1/simulation-comparisons').map(roleLabel).join(', ')}.</p>
+          )}
+        </>
+      );
+      break;
+    default:
+      body =
+        check.coverage === 'checked-partial' ? (
+          <>
+            <p data-testid="pair-partial">
+              Среди последних {check.checked} из {check.total} запусков сопоставимая пара не найдена. Более ранние запуски не проверялись — пара может
+              существовать среди них.
+            </p>
+            <p className="small muted">Для оценки мер нужен {need}. Его можно создать или выбрать пару вручную в консоли.</p>
+            <Link className="btn btn--sm btn--ghost" to={ROUTES.runs}>
+              Все запуски <ToConsole />
+            </Link>
+          </>
+        ) : (
+          <p data-testid="pair-absent">
+            Сопоставимой пары нет среди всех {check.checked} запусков. {treated ? 'Эффективность мер ещё не оценена' : 'Чтобы оценить пользу мер защиты'}: нужен {need}.
+          </p>
+        );
+  }
+  return <Card title="Сравнение без мер и с мерами">{body}</Card>;
 }

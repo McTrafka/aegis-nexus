@@ -170,6 +170,8 @@ export interface MockOptions {
   scenarioTarget?: string | null;
   newRun?: 'complete' | 'running' | 'fail';
   launchError?: { status: number; code: string; detail: string };
+  /** Журнал запусков неполный: total больше числа возвращённых записей (как при > 200 запусках). */
+  runsTotal?: number;
 }
 
 export async function mockApi(pg: Page, opts: MockOptions = {}) {
@@ -378,7 +380,10 @@ export async function mockApi(pg: Page, opts: MockOptions = {}) {
       newRunPolls = 0;
       return json(route, fx('RunAccepted', { run_id: NEW_RUN, status: 'queued', status_url: `/api/v1/simulation-runs/${NEW_RUN}`, result_url: `/api/v1/simulation-runs/${NEW_RUN}/result`, correlation_id: 'c-run' }), 202);
     }
-    if (p === '/simulation-runs') return json(route, page('RunPage', created ? [newRunState(), ...runs] : runs));
+    if (p === '/simulation-runs') {
+      const items = created ? [newRunState(), ...runs] : runs;
+      return json(route, fx('RunPage', { ...page('RunPage', items), total: opts.runsTotal ?? items.length }));
+    }
     if (p === `/simulation-runs/${NEW_RUN}`) {
       newRunPolls++;
       return json(route, newRunState());

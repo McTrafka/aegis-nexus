@@ -11,6 +11,14 @@ import type { RunRead } from '../api/types';
 import { isComparablePair } from './overview';
 import type { NormalizedResult } from './result';
 
+const plural = (n: number, one: string, few: string, many: string) => {
+  const n10 = n % 10;
+  const n100 = n % 100;
+  if (n10 === 1 && n100 !== 11) return one;
+  if (n10 >= 2 && n10 <= 4 && (n100 < 12 || n100 > 14)) return few;
+  return many;
+};
+
 export type RunStage = 'preparing' | 'running' | 'cancelling' | 'completed' | 'failed' | 'cancelled' | 'unknown';
 
 export function runStage(status: string | null | undefined): RunStage {
@@ -75,7 +83,8 @@ export function pollInterval(active: boolean, updates: number, baseMs: number, m
 
 // ---------- результат ----------
 
-const OK_STATES = new Set(['ok', 'operational', 'up', 'healthy', 'normal', 'available', 'running', 'active', 'nominal']);
+/** Подтверждённый набор рабочих состояний компонента. Всё остальное известное — «затронут». */
+export const OK_STATES: ReadonlySet<string> = new Set(['ok', 'operational', 'up', 'healthy', 'normal', 'available', 'running', 'active', 'nominal']);
 
 export interface AffectedComponent {
   id: string;
@@ -83,11 +92,56 @@ export interface AffectedComponent {
   state: string;
 }
 
-/** Компоненты, состояние которых в результате отличается от рабочего (по полю state ответа). */
+/** Состояние известно, только если сервер передал непустое значение (нормализатор подставляет «—»). */
+export const isKnownState = (state: string | null | undefined): state is string => !!state && state.trim() !== '' && state.trim() !== '—';
+
+export interface ComponentStates {
+  /** Компоненты с переданным состоянием вне рабочего набора. */
+  affected: AffectedComponent[];
+  /** С подтверждённым рабочим состоянием. */
+  operational: number;
+  /** Без переданного состояния — не считаются ни рабочими, ни затронутыми. */
+  unknown: number;
+  total: number;
+}
+
+export function componentStates(r: NormalizedResult): ComponentStates {
+  const out: ComponentStates = { affected: [], operational: 0, unknown: 0, total: r.components.length };
+  for (const c of r.components) {
+    if (!isKnownState(c.state)) out.unknown++;
+    else if (OK_STATES.has(c.state.trim().toLowerCase())) out.operational++;
+    else out.affected.push({ id: c.id, name: c.name, state: c.state });
+  }
+  return out;
+}
+
+/** Компоненты, состояние которых в результате передано и отличается от рабочего. */
 export function affectedComponents(r: NormalizedResult): AffectedComponent[] {
-  return r.components
-    .filter((c) => c.state && c.state !== '—' && !OK_STATES.has(c.state.toLowerCase()))
-    .map((c) => ({ id: c.id, name: c.name, state: c.state }));
+  return componentStates(r).affected;
+}
+
+/**
+ * Утверждения о состоянии активов — только по переданным состояниям:
+ *  - «ни один актив не перешёл…» — только если состояния переданы для всех компонентов и все рабочие;
+ *  - если состояний нет ни у одного компонента — так и сказано;
+ *  - если часть неизвестна — подтверждённые затронутые активы и отдельное указание на неизвестные.
+ */
+export function assetStatements(r: NormalizedResult): string[] {
+  const st = componentStates(r);
+  if (st.total === 0) return [];
+  if (st.unknown === st.total) return ['Сервер не передал состояния активов модели.'];
+  const lines: string[] = [];
+  if (st.affected.length) {
+    const head = st.affected.slice(0, 3).map((a) => a.name).join(', ');
+    const n = st.affected.length;
+    lines.push(`Затронуто ${n} ${plural(n, 'актив', 'актива', 'активов')} модели: ${head}${n > 3 ? ` и ещё ${n - 3}` : ''}.`);
+  } else if (st.unknown === 0) {
+    lines.push('По данным расчёта ни один актив модели не перешёл в нерабочее состояние.');
+  } else {
+    lines.push('Среди активов с переданным состоянием затронутых нет.');
+  }
+  if (st.unknown > 0) lines.push(`Состояние ${st.unknown} ${plural(st.unknown, 'актива', 'активов', 'активов')} сервером не передано.`);
+  return lines;
 }
 
 export interface ServiceLine {
@@ -133,13 +187,6 @@ export interface OutcomeSummary {
   synthetic: string;
 }
 
-const plural = (n: number, one: string, few: string, many: string) => {
-  const n10 = n % 10;
-  const n100 = n % 100;
-  if (n10 === 1 && n100 !== 11) return one;
-  if (n10 >= 2 && n10 <= 4 && (n100 < 12 || n100 > 14)) return few;
-  return many;
-};
 
 /**
  * Краткий человеческий вывод. Утверждения строятся только из переданных значений; если данных нет,
@@ -152,20 +199,12 @@ export function outcomeSummary(
   fmt: (v: number) => string,
 ): OutcomeSummary {
   const lines: string[] = [];
-  const affected = affectedComponents(r);
   const services = servicesWithData(r);
   if (r.impactScore !== null) lines.push(`Сценарий «${names.scenario}» на модели даёт показатель последствий ${fmt(r.impactScore)} (impact score).`);
   const p50 = r.quantiles?.p50 ?? null;
   const p90 = r.quantiles?.p90 ?? null;
   if (p50 !== null && p90 !== null) lines.push(`Разброс исходов: типичный ${fmt(p50)}, неблагоприятный (p90) ${fmt(p90)}.`);
-  if (affected.length) {
-    const head = affected.slice(0, 3).map((a) => a.name).join(', ');
-    lines.push(
-      `Затронуто ${affected.length} ${plural(affected.length, 'актив', 'актива', 'активов')} модели: ${head}${affected.length > 3 ? ` и ещё ${affected.length - 3}` : ''}.`,
-    );
-  } else if (r.components.length) {
-    lines.push('По данным расчёта ни один актив модели не перешёл в нерабочее состояние.');
-  }
+  lines.push(...assetStatements(r));
   if (services.length) lines.push(`Последствия рассчитаны для ${services.length} ${plural(services.length, 'бизнес-сервиса', 'бизнес-сервисов', 'бизнес-сервисов')}.`);
   if (!lines.length) lines.push('Сервер не передал показателей для краткого вывода — подробности доступны в технической консоли.');
 
@@ -187,4 +226,37 @@ export function counterpartFor(run: RunRead, runs: readonly RunRead[]): { baseli
   }
   const b = others.find((x) => isComparablePair(x, run));
   return b ? { baseline: b, treated: run } : null;
+}
+
+/**
+ * Проверка сопоставимой пары по журналу запусков (GET /simulation-runs, последние 200).
+ * Отсутствие пары утверждается только по фактически проверенной выборке:
+ *  - unavailable — роль не может читать журнал (запрос не выполняется), вывода о паре нет;
+ *  - loading / error — вывода о паре нет; при ошибке источник называется и предлагается повтор;
+ *  - pair-found — пара найдена (даже если журнал неполный);
+ *  - pair-not-found — с охватом checked-complete (проверены все запуски) или checked-partial
+ *    (total > items.length: проверены только последние, более ранние — нет).
+ */
+export type PairCheckState = 'unavailable' | 'loading' | 'error' | 'pair-found' | 'pair-not-found';
+export type PairCoverage = 'checked-complete' | 'checked-partial';
+
+export interface PairCheck {
+  state: PairCheckState;
+  coverage: PairCoverage | null;
+  pair: { baseline: RunRead; treated: RunRead } | null;
+  checked: number;
+  total: number | null;
+}
+
+export function pairCheck(
+  run: RunRead,
+  source: { allowed: boolean; isLoading: boolean; error: unknown; data?: { items: RunRead[]; total: number } },
+): PairCheck {
+  const none = { pair: null, checked: 0, total: null, coverage: null };
+  if (!source.allowed) return { state: 'unavailable', ...none };
+  if (!source.data) return { state: source.error ? 'error' : 'loading', ...none };
+  const { items, total } = source.data;
+  const coverage: PairCoverage = total > items.length ? 'checked-partial' : 'checked-complete';
+  const pair = counterpartFor(run, items);
+  return { state: pair ? 'pair-found' : 'pair-not-found', coverage, pair, checked: items.length, total };
 }

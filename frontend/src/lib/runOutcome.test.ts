@@ -3,10 +3,13 @@ import type { RunRead } from '../api/types';
 import { normalizeResult } from './result';
 import {
   affectedComponents,
+  assetStatements,
   availableMetrics,
+  componentStates,
   counterpartFor,
   isStageActive,
   outcomeSummary,
+  pairCheck,
   pollInterval,
   runErrorText,
   runProgress,
@@ -136,5 +139,88 @@ describe('сопоставимая пара для сравнения', () => {
     expect(counterpartFor(base, [base, run(2, { control_set_id: ID(70), status: 'running' })])).toBeNull();
     expect(counterpartFor(base, [base, run(2, { control_set_id: ID(70), scenario_version_id: ID(51) })])).toBeNull();
     expect(counterpartFor(base, [base, run(2, { control_set_id: ID(70), iteration_count: 100 })])).toBeNull();
+  });
+});
+
+describe('состояния активов: неизвестное не считается рабочим', () => {
+  const res = (states: Array<string | undefined>) =>
+    normalizeResult({ components: states.map((state, i) => ({ id: `c${i}`, name: `Актив ${i}`, ...(state === undefined ? {} : { state }) })) });
+  const NONE = 'По данным расчёта ни один актив модели не перешёл в нерабочее состояние.';
+
+  it('все компоненты operational → допустим вывод «ни один актив…»', () => {
+    const r = res(['operational', 'ok', 'Healthy']);
+    expect(componentStates(r)).toMatchObject({ operational: 3, unknown: 0, total: 3, affected: [] });
+    expect(assetStatements(r)).toEqual([NONE]);
+  });
+
+  it('все компоненты без state → только «сервер не передал состояния»', () => {
+    for (const r of [res([undefined, undefined]), res(['', '—', '  '])]) {
+      expect(componentStates(r).unknown).toBe(componentStates(r).total);
+      expect(assetStatements(r)).toEqual(['Сервер не передал состояния активов модели.']);
+      const s = outcomeSummary(r, { control_set_id: null }, { scenario: 'S' }, fmt);
+      expect(s.lines.join(' ')).not.toContain('ни один актив');
+    }
+  });
+
+  it('смесь operational и «—» → нет утверждения «ни один актив…»', () => {
+    const r = res(['operational', undefined, 'ok']);
+    const lines = assetStatements(r);
+    expect(lines).not.toContain(NONE);
+    expect(lines.join(' ')).not.toMatch(/ни один актив/);
+    expect(lines).toEqual(['Среди активов с переданным состоянием затронутых нет.', 'Состояние 1 актива сервером не передано.']);
+  });
+
+  it('смесь failed и «—» → failed отображается, неизвестные отмечаются отдельно', () => {
+    const r = res(['failed', undefined, '—']);
+    expect(affectedComponents(r)).toEqual([{ id: 'c0', name: 'Актив 0', state: 'failed' }]);
+    expect(assetStatements(r)).toEqual(['Затронуто 1 актив модели: Актив 0.', 'Состояние 2 активов сервером не передано.']);
+  });
+
+  it('нет компонентов — нет утверждений об активах', () => {
+    expect(assetStatements(normalizeResult({}))).toEqual([]);
+  });
+});
+
+describe('проверка сопоставимой пары — честные состояния', () => {
+  const base = run(1);
+  const treated = run(2, { control_set_id: ID(70) });
+  const other = run(3, { control_set_id: ID(70), master_seed: 5 });
+  const page = (items: RunRead[], total = items.length) => ({ items, total });
+
+  it('pair found (полная выборка)', () => {
+    const c = pairCheck(base, { allowed: true, isLoading: false, error: null, data: page([base, treated]) });
+    expect(c).toMatchObject({ state: 'pair-found', coverage: 'checked-complete', checked: 2, total: 2 });
+    expect(c.pair).toEqual({ baseline: base, treated });
+  });
+
+  it('полная выборка, пары нет', () => {
+    expect(pairCheck(base, { allowed: true, isLoading: false, error: null, data: page([base, other]) })).toMatchObject({
+      state: 'pair-not-found', coverage: 'checked-complete', pair: null,
+    });
+  });
+
+  it('total > 200, пары нет — только «среди последних»', () => {
+    const items = [base, other];
+    expect(pairCheck(base, { allowed: true, isLoading: false, error: null, data: page(items, 500) })).toMatchObject({
+      state: 'pair-not-found', coverage: 'checked-partial', checked: 2, total: 500,
+    });
+  });
+
+  it('total > 200, пара найдена — не скрывается', () => {
+    const c = pairCheck(treated, { allowed: true, isLoading: false, error: null, data: page([treated, base], 500) });
+    expect(c).toMatchObject({ state: 'pair-found', coverage: 'checked-partial' });
+    expect(c.pair).toEqual({ baseline: base, treated });
+  });
+
+  it('загрузка, ошибка и недоступный журнал — без вывода о паре', () => {
+    expect(pairCheck(base, { allowed: true, isLoading: true, error: null })).toMatchObject({ state: 'loading', pair: null, coverage: null });
+    expect(pairCheck(base, { allowed: true, isLoading: false, error: new Error('500') })).toMatchObject({ state: 'error', pair: null, coverage: null });
+    expect(pairCheck(base, { allowed: false, isLoading: false, error: null })).toMatchObject({ state: 'unavailable', pair: null, coverage: null });
+    // недоступный журнал: даже переданные данные не используются
+    expect(pairCheck(base, { allowed: false, isLoading: false, error: null, data: page([base, treated]) }).state).toBe('unavailable');
+  });
+
+  it('ошибка повторного запроса при уже загруженном журнале — вывод по загруженным данным', () => {
+    expect(pairCheck(base, { allowed: true, isLoading: false, error: new Error('x'), data: page([base, treated]) }).state).toBe('pair-found');
   });
 });

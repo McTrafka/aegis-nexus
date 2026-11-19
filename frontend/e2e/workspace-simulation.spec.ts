@@ -202,6 +202,117 @@ test('прямые адреса и обновление страницы; пов
   expect(violations.filter((v) => !v.includes('000000000999'))).toEqual([]);
 });
 
+async function launchBaseline(pg: Page, seed: string) {
+  await pg.goto(`/workspace/simulations/new?model=${M}&scenario=${SV}&parameters=${PV}&kind=baseline&seed=${seed}`);
+  await expect(wizardTitle(pg)).toHaveText('Шаг 5 из 5. Проверка и запуск');
+  await pg.getByRole('button', { name: 'Запустить моделирование' }).click();
+  await expect(pg.locator('.run-stage')).toHaveAttribute('data-stage', 'completed', { timeout: 20_000 });
+}
+const pairCard = (pg: Page) => pg.locator('.card').filter({ has: pg.getByRole('heading', { name: 'Сравнение без мер и с мерами' }) });
+const compareLink = (pg: Page) => pg.getByRole('link', { name: /Сравнить без мер и с мерами/ });
+
+test.describe('сопоставимая пара: вывод только по проверенной выборке', () => {
+  test('пара найдена — кнопка сравнения', async ({ page: pg }) => {
+    await mockApi(pg, { loggedIn: true });
+    await pg.goto(`/workspace/simulations/${B}`);
+    await expect(pairCard(pg)).toContainText('Найдена сопоставимая пара');
+    await expect(compareLink(pg)).toHaveAttribute('href', `/console/simulation/compare?baseline=${B}&treated=${T}`);
+  });
+
+  test('полная выборка, пары нет — можно предложить сопоставимый запуск', async ({ page: pg }) => {
+    await mockApi(pg, { loggedIn: true });
+    await launchBaseline(pg, '7');
+    await expect(pg.getByTestId('pair-absent')).toContainText('Сопоставимой пары нет среди всех 4 запусков');
+    await expect(compareLink(pg)).toHaveCount(0);
+    await expect(pg.getByRole('link', { name: 'Сопоставимый запуск с мерами защиты' })).toBeVisible();
+  });
+
+  test('total > 200, пары нет — «среди последних», ссылка в консоль, сопоставимый запуск остаётся', async ({ page: pg }) => {
+    await pg.setViewportSize({ width: 1440, height: 900 });
+    await mockApi(pg, { loggedIn: true, runsTotal: 500 });
+    await launchBaseline(pg, '7');
+    const note = pg.getByTestId('pair-partial');
+    await expect(note).toContainText('Среди последних 4 из 500 запусков сопоставимая пара не найдена');
+    await expect(note).toContainText('Более ранние запуски не проверялись');
+    await expect(pg.getByTestId('pair-absent')).toHaveCount(0);
+    await expect(pairCard(pg).getByRole('link', { name: /Все запуски/ })).toHaveAttribute('href', '/console/simulation/runs');
+    await expect(pairCard(pg).getByRole('link', { name: /Все запуски/ })).toContainText('Открыть в консоли');
+    await expect(compareLink(pg)).toHaveCount(0);
+    await expect(pg.getByRole('link', { name: 'Сопоставимый запуск с мерами защиты' })).toBeVisible();
+    await pg.screenshot({ path: `${DIR}/ws-run-pair-partial-1440.png`, fullPage: true });
+  });
+
+  test('total > 200, пара найдена — не скрывается', async ({ page: pg }) => {
+    await mockApi(pg, { loggedIn: true, runsTotal: 500 });
+    await pg.goto(`/workspace/simulations/${T}`);
+    await expect(compareLink(pg)).toHaveAttribute('href', `/console/simulation/compare?baseline=${B}&treated=${T}`);
+    await expect(pg.getByTestId('pair-partial')).toHaveCount(0);
+  });
+
+  test('журнал запусков не загрузился — источник назван, вывода нет; «Повторить» загружает', async ({ page: pg }) => {
+    await pg.setViewportSize({ width: 1440, height: 900 });
+    await mockApi(pg, { loggedIn: true });
+    let fail = true;
+    await pg.route((u) => u.pathname === '/api/v1/simulation-runs', (r) =>
+      fail && r.request().method() === 'GET'
+        ? r.fulfill({ status: 500, contentType: 'application/problem+json', body: JSON.stringify({ status: 500, title: 'Internal error', correlation_id: 'c-runs' }) })
+        : r.fallback(),
+    );
+    await pg.goto(`/workspace/simulations/${B}`);
+    await expect(pairCard(pg)).toContainText('Не удалось загрузить: журнал запусков моделирования.', { timeout: 15_000 });
+    await expect(pg.getByTestId('pair-absent')).toHaveCount(0);
+    await expect(pg.getByTestId('pair-partial')).toHaveCount(0);
+    await expect(compareLink(pg)).toHaveCount(0);
+    // остальной результат на месте
+    await expect(pg.getByRole('heading', { name: 'Краткий вывод' })).toBeVisible();
+    await pg.screenshot({ path: `${DIR}/ws-run-pair-error-1440.png`, fullPage: true });
+    fail = false;
+    await pairCard(pg).getByRole('button', { name: 'Повторить' }).click();
+    await expect(compareLink(pg)).toBeVisible();
+  });
+
+  test('журнал запусков запрещён сервером (403) — без ложного вывода об отсутствии пары', async ({ page: pg }) => {
+    await mockApi(pg, { loggedIn: true });
+    await pg.route((u) => u.pathname === '/api/v1/simulation-runs', (r) =>
+      r.request().method() === 'GET'
+        ? r.fulfill({ status: 403, contentType: 'application/problem+json', body: JSON.stringify({ status: 403, title: 'Forbidden', detail: 'Missing permission run:read' }) })
+        : r.fallback(),
+    );
+    await pg.goto(`/workspace/simulations/${B}`);
+    await expect(pairCard(pg)).toContainText('Не удалось загрузить: журнал запусков моделирования.');
+    await expect(pg.getByTestId('pair-absent')).toHaveCount(0);
+    await expect(pairCard(pg)).not.toContainText('нужен');
+  });
+});
+
+test('ошибка cascade-trace: результат виден, ошибка трассы названа, «Повторить» загружает график', async ({ page: pg }) => {
+  await pg.setViewportSize({ width: 1440, height: 900 });
+  await mockApi(pg, { loggedIn: true });
+  let fail = true;
+  let traceCalls = 0;
+  await pg.route((u) => u.pathname.endsWith('/cascade-trace'), (r) => {
+    traceCalls++;
+    return fail
+      ? r.fulfill({ status: 503, contentType: 'application/problem+json', body: JSON.stringify({ status: 503, title: 'Service unavailable', correlation_id: 'c-trace' }) })
+      : r.fallback();
+  });
+  await pg.goto(`/workspace/simulations/${B}`);
+  const traceCard = pg.locator('.card').filter({ has: pg.getByRole('heading', { name: 'Цепочка распространения атаки' }) });
+  await expect(traceCard).toContainText('Не удалось загрузить цепочку распространения.');
+  await expect(traceCard).toContainText('Источник: трасса каскада запуска');
+  await expect(traceCard).not.toContainText('пуста');
+  // остальные показатели результата
+  await expect(pg.getByRole('heading', { name: 'Краткий вывод' })).toBeVisible();
+  await expect(pg.getByText('Показатель последствий (impact score)')).toBeVisible();
+  await expect(pg.locator('.affected-list').first()).toContainText('Межсетевой экран');
+  await pg.screenshot({ path: `${DIR}/ws-run-trace-error-1440.png`, fullPage: true });
+  fail = false;
+  await traceCard.getByRole('button', { name: 'Повторить' }).click();
+  await expect(traceCard.getByRole('figure', { name: 'Каскад событий по шагам' })).toBeVisible();
+  await expect(traceCard).not.toContainText('Не удалось загрузить');
+  expect(traceCalls).toBe(2);
+});
+
 test('техническая консоль и старые адреса не изменились', async ({ page: pg }) => {
   await mockApi(pg, { loggedIn: true });
   await pg.goto('/console/simulation');
