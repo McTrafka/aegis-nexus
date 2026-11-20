@@ -56,16 +56,272 @@ def test_0011_keeps_initial_idempotency_and_limits_active_jobs() -> None:
     assert "target column is not a profiled column of the base version" in sql
 
 
-def test_earlier_migrations_are_untouched_by_this_release() -> None:
-    if shutil.which("git") is None or not (ROOT / ".git").exists():
-        pytest.skip("git history is not available (release tree / image)")
-    changed = subprocess.run(
-        ["git", "-C", str(ROOT), "diff", "--name-only", "1fd92ac2e8b43863e4a8f4aef5bfba425b1c90c0", "--", "migrations"],
+# ------------------------------------------- applied migrations are never rewritten
+#
+# Every migration file that exists in the base revision of the change under test is
+# immutable: it may not be modified, deleted, renamed, have its type or mode changed.
+# Only new regular files may be added (forward-only migrations).
+#
+# Base revision:
+#   * AEGIS_MIGRATION_BASE_SHA, when set and not all zeros — CI sets it to the PR base
+#     SHA (pull_request) or to the previous SHA of the push (push);
+#   * in CI without it (workflow_dispatch, first push of a branch): the first parent
+#     of HEAD;
+#   * locally without it: the merge-base of HEAD and origin/main.
+# In CI a missing Git repository, base commit or history is a failure, never a skip.
+# Outside CI the check is skipped only when there is no Git repository at all (a
+# release tree or an image).
+
+MIGRATION_BASE_ENV = "AEGIS_MIGRATION_BASE_SHA"
+_REGULAR_FILE_MODES = {"100644", "100755"}
+
+
+class MigrationGuardFailure(AssertionError):
+    """The immutability of existing migrations could not be proven."""
+
+
+def _in_ci(env: dict[str, str]) -> bool:
+    return env.get("GITHUB_ACTIONS", "").lower() == "true" or env.get("CI", "").lower() in {"true", "1"}
+
+
+def _git(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["git", "-C", str(root), "-c", "core.quotepath=false", *args],
         capture_output=True, text=True, check=False,
     )
-    if changed.returncode != 0:
-        pytest.skip("git history is not available")
-    assert changed.stdout.split() in ([], ["migrations/0011_external_dataset_reprofiling.sql"])
+
+
+def _no_git_repository(root: Path) -> str | None:
+    if shutil.which("git") is None:
+        return "git is not installed"
+    if not (root / ".git").exists():
+        return f"{root} is not a Git repository (release tree / image)"
+    if _git(root, "rev-parse", "--is-inside-work-tree").stdout.strip() != "true":
+        return f"{root} is not a Git work tree"
+    return None
+
+
+def resolve_migration_base(root: Path, env: dict[str, str]) -> str:
+    explicit = env.get(MIGRATION_BASE_ENV, "").strip()
+    if explicit and not re.fullmatch(r"0+", explicit):
+        candidate, source = explicit, MIGRATION_BASE_ENV
+    elif _in_ci(env):
+        candidate, source = "HEAD^1", "first parent of HEAD"
+    else:
+        if _git(root, "rev-parse", "--verify", "-q", "refs/remotes/origin/main^{commit}").returncode != 0:
+            raise MigrationGuardFailure(
+                f"origin/main is not available: run `git fetch origin main` or set {MIGRATION_BASE_ENV}")
+        merge_base = _git(root, "merge-base", "HEAD", "refs/remotes/origin/main")
+        if merge_base.returncode != 0:
+            raise MigrationGuardFailure(
+                "HEAD and origin/main have no merge-base in this clone (shallow history?): "
+                f"fetch more history or set {MIGRATION_BASE_ENV}")
+        candidate, source = merge_base.stdout.strip(), "merge-base of HEAD and origin/main"
+    resolved = _git(root, "rev-parse", "--verify", "-q", f"{candidate}^{{commit}}")
+    if resolved.returncode != 0:
+        raise MigrationGuardFailure(
+            f"base revision {candidate} ({source}) is not available in this clone: "
+            "the checkout needs the Git history of the change (fetch-depth: 0)")
+    base = resolved.stdout.strip()
+    if _git(root, "merge-base", "--is-ancestor", base, "HEAD").returncode != 0:
+        raise MigrationGuardFailure(f"base revision {base} ({source}) is not an ancestor of HEAD")
+    return base
+
+
+def migration_violations(root: Path, base: str) -> list[str]:
+    """Changes to `migrations/` since `base` other than added regular files.
+
+    Checks both the committed state (base..HEAD) and the work tree, renames are not
+    detected on purpose (a rename is a deletion of an existing migration).
+    """
+    violations: set[str] = set()
+    for revisions in ((base, "HEAD"), (base,)):
+        diff = _git(root, "diff", "--raw", "-z", "--no-renames", "--no-ext-diff", "--no-textconv",
+                    *revisions, "--", "migrations")
+        if diff.returncode != 0:
+            raise MigrationGuardFailure(f"git diff {' '.join(revisions)} failed: {diff.stderr.strip()}")
+        fields = diff.stdout.split("\0")
+        for meta, path in zip(fields[0::2], fields[1::2]):
+            old_mode, new_mode, _old, _new, status = meta.lstrip(":").split()
+            if status == "A" and new_mode in _REGULAR_FILE_MODES:
+                continue
+            violations.add(f"{status} {path} (mode {old_mode} -> {new_mode})")
+    return sorted(violations)
+
+
+def check_existing_migrations(root: Path, env: dict[str, str]) -> tuple[str, str]:
+    """("skip", reason) or ("pass", base); raises MigrationGuardFailure otherwise."""
+    missing = _no_git_repository(root)
+    if missing:
+        if _in_ci(env):
+            raise MigrationGuardFailure(f"{missing}: in CI the migration immutability check must run")
+        return "skip", missing
+    base = resolve_migration_base(root, env)
+    violations = migration_violations(root, base)
+    if violations:
+        raise MigrationGuardFailure(
+            f"existing migrations changed since {base}; add a new forward-only migration instead:\n  "
+            + "\n  ".join(violations))
+    return "pass", base
+
+
+def test_existing_migrations_are_never_rewritten() -> None:
+    outcome, detail = check_existing_migrations(ROOT, dict(os.environ))
+    if outcome == "skip":
+        pytest.skip(detail)
+
+
+def _repo(tmp_path: Path) -> Path:
+    """A throw-away repository: base commit with 0001/0002, origin/main at the base."""
+    repo = tmp_path / "repo"
+    (repo / "migrations").mkdir(parents=True)
+    _run_git(repo, "init", "-q", "-b", "main")
+    (repo / "migrations" / "0001_init.sql").write_text("BEGIN;\nSELECT 1;\nCOMMIT;\n", encoding="utf-8")
+    (repo / "migrations" / "0002_next.sql").write_text("BEGIN;\nSELECT 2;\nCOMMIT;\n", encoding="utf-8")
+    (repo / "README.md").write_text("synthetic\n", encoding="utf-8")
+    _commit(repo, "base")
+    _run_git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    _run_git(repo, "switch", "-q", "-c", "change")
+    return repo
+
+
+def _run_git(repo: Path, *args: str) -> str:
+    done = subprocess.run(
+        ["git", "-C", str(repo), "-c", "user.name=ci", "-c", "user.email=ci@example.invalid",
+         "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", *args],
+        capture_output=True, text=True, check=True,
+    )
+    return done.stdout.strip()
+
+
+def _commit(repo: Path, message: str) -> str:
+    _run_git(repo, "add", "-A")
+    _run_git(repo, "commit", "-q", "--allow-empty", "-m", message)
+    return _run_git(repo, "rev-parse", "HEAD")
+
+
+def _base(repo: Path) -> str:
+    return _run_git(repo, "rev-parse", "refs/remotes/origin/main")
+
+
+LOCAL: dict[str, str] = {}
+CI_PUSH: dict[str, str] = {"GITHUB_ACTIONS": "true"}
+
+requires_git = pytest.mark.skipif(shutil.which("git") is None, reason="git is not installed")
+
+
+@requires_git
+def test_guard_passes_when_migrations_are_unchanged(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    (repo / "README.md").write_text("changed outside migrations\n", encoding="utf-8")
+    _commit(repo, "docs only")
+    assert check_existing_migrations(repo, LOCAL) == ("pass", _base(repo))
+    assert check_existing_migrations(repo, {**CI_PUSH, MIGRATION_BASE_ENV: _base(repo)}) == ("pass", _base(repo))
+
+
+@requires_git
+def test_guard_passes_for_a_new_migration(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    (repo / "migrations" / "0003_new.sql").write_text("BEGIN;\nSELECT 3;\nCOMMIT;\n", encoding="utf-8")
+    _commit(repo, "add 0003")
+    # pull_request / push: the explicit base SHA; workflow_dispatch: the first parent of HEAD
+    assert check_existing_migrations(repo, {**CI_PUSH, MIGRATION_BASE_ENV: _base(repo)})[0] == "pass"
+    assert check_existing_migrations(repo, {**CI_PUSH, MIGRATION_BASE_ENV: "0" * 40})[0] == "pass"
+    assert check_existing_migrations(repo, CI_PUSH)[0] == "pass"
+    assert check_existing_migrations(repo, LOCAL)[0] == "pass"
+
+
+@requires_git
+def test_guard_fails_when_an_existing_migration_is_modified(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    (repo / "migrations" / "0002_next.sql").write_text("BEGIN;\nSELECT 22;\nCOMMIT;\n", encoding="utf-8")
+    _commit(repo, "rewrite 0002")
+    with pytest.raises(MigrationGuardFailure, match=r"M migrations/0002_next\.sql"):
+        check_existing_migrations(repo, {**CI_PUSH, MIGRATION_BASE_ENV: _base(repo)})
+
+
+@requires_git
+def test_guard_fails_when_an_existing_migration_is_deleted(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    (repo / "migrations" / "0001_init.sql").unlink()
+    _commit(repo, "delete 0001")
+    with pytest.raises(MigrationGuardFailure, match=r"D migrations/0001_init\.sql"):
+        check_existing_migrations(repo, LOCAL)
+
+
+@requires_git
+def test_guard_fails_when_an_existing_migration_is_renamed(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    _run_git(repo, "mv", "migrations/0002_next.sql", "migrations/0003_next.sql")
+    _commit(repo, "rename 0002 -> 0003")
+    with pytest.raises(MigrationGuardFailure, match=r"D migrations/0002_next\.sql"):
+        check_existing_migrations(repo, {**CI_PUSH, MIGRATION_BASE_ENV: _base(repo)})
+
+
+@requires_git
+def test_guard_fails_on_type_or_mode_change_and_on_uncommitted_rewrites(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    target = repo / "migrations" / "0002_next.sql"
+    target.unlink()
+    target.symlink_to("0001_init.sql")
+    _commit(repo, "0002 becomes a symlink")
+    with pytest.raises(MigrationGuardFailure, match=r"T migrations/0002_next\.sql"):
+        check_existing_migrations(repo, LOCAL)
+
+    repo = _repo(tmp_path / "mode")
+    (repo / "migrations" / "0001_init.sql").chmod(0o755)
+    _commit(repo, "0001 becomes executable")
+    with pytest.raises(MigrationGuardFailure, match=r"0001_init\.sql \(mode 100644 -> 100755\)"):
+        check_existing_migrations(repo, LOCAL)
+
+    repo = _repo(tmp_path / "worktree")
+    (repo / "migrations" / "0001_init.sql").write_text("-- edited, not committed\n", encoding="utf-8")
+    with pytest.raises(MigrationGuardFailure, match=r"M migrations/0001_init\.sql"):
+        check_existing_migrations(repo, LOCAL)
+
+
+@requires_git
+def test_guard_fails_in_ci_when_the_base_commit_is_unavailable(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    _commit(repo, "change")
+    with pytest.raises(MigrationGuardFailure, match="is not available in this clone"):
+        check_existing_migrations(repo, {**CI_PUSH, MIGRATION_BASE_ENV: "1" * 40})
+    # a shallow clone without the parent: the first-parent fallback cannot be resolved
+    shallow = tmp_path / "shallow"
+    subprocess.run(["git", "clone", "-q", "--depth", "1", "--no-local", "--branch", "change",
+                    repo.as_uri(), str(shallow)], capture_output=True, text=True, check=True)
+    with pytest.raises(MigrationGuardFailure, match="is not available in this clone"):
+        check_existing_migrations(shallow, CI_PUSH)
+    with pytest.raises(MigrationGuardFailure, match="is not available in this clone"):
+        check_existing_migrations(shallow, {**CI_PUSH, MIGRATION_BASE_ENV: _base(repo)})
+    # an unrelated commit is not a base
+    other = _repo(tmp_path / "other")
+    (other / "README.md").write_text("another history\n", encoding="utf-8")
+    _run_git(other, "commit", "-q", "--amend", "-a", "-m", "unrelated root")
+    _run_git(other, "branch", "-f", "main", "HEAD")
+    _run_git(repo, "fetch", "-q", other.as_uri(), "main")
+    with pytest.raises(MigrationGuardFailure, match="not an ancestor of HEAD"):
+        check_existing_migrations(repo, {**CI_PUSH, MIGRATION_BASE_ENV: _run_git(repo, "rev-parse", "FETCH_HEAD")})
+
+
+@requires_git
+def test_guard_requires_a_repository_in_ci_and_skips_only_outside_ci(tmp_path: Path) -> None:
+    tree = tmp_path / "release-tree"
+    (tree / "migrations").mkdir(parents=True)
+    outcome, reason = check_existing_migrations(tree, LOCAL)
+    assert outcome == "skip" and "not a Git repository" in reason
+    with pytest.raises(MigrationGuardFailure, match="must run"):
+        check_existing_migrations(tree, CI_PUSH)
+    with pytest.raises(MigrationGuardFailure, match="must run"):
+        check_existing_migrations(tree, {"CI": "true"})
+
+
+@requires_git
+def test_guard_fails_locally_without_origin_main(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    _run_git(repo, "update-ref", "-d", "refs/remotes/origin/main")
+    with pytest.raises(MigrationGuardFailure, match="origin/main is not available"):
+        check_existing_migrations(repo, LOCAL)
 
 
 # ------------------------------------------------------------------------ API code

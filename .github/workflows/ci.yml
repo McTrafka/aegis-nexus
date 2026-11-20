@@ -42,7 +42,11 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     steps:
+      # Full history: the migration immutability check (tests/test_v14_6a1_reprofiling.py)
+      # diffs migrations/ against the base revision of this change and fails without it.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-python@v5
         with:
@@ -61,7 +65,11 @@ jobs:
         env:
           PYTHONPATH: src
           AEGIS_TEST_PG_DSN: host=localhost port=5432 user=postgres dbname=postgres
-        run: python -m pytest -q -p no:cacheprovider tests
+          # Base revision for the migration immutability check: the PR base SHA, or the
+          # previous SHA of the push; empty (workflow_dispatch) or all zeros falls back to
+          # the first parent of HEAD.
+          AEGIS_MIGRATION_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: python -m pytest -q -rs -p no:cacheprovider tests
 
       - name: Frozen OpenAPI v1.0 compatibility
         working-directory: .
