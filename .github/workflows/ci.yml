@@ -179,6 +179,27 @@ jobs:
           path: frontend/test-results/
           retention-days: 7
 
+  e2e-real:
+    # Browser E2E of the external-dataset approval workflow against a REAL stack
+    # (PostgreSQL 17 + uvicorn + production frontend, nothing mocked). Synthetic data only.
+    name: E2E · approval workflow on real backend
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    needs: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run real-stack E2E
+        run: bash scripts/run_e2e_real_stack.sh
+
+      - name: Upload Playwright results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-real-results
+          path: .e2e-work/results/
+          retention-days: 7
+
   release-smoke:
     name: Release · V14 external dataset smoke
     runs-on: ubuntu-latest

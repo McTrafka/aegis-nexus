@@ -1,0 +1,16 @@
+PostgreSQL 17.11
+WARNING: Running pip as the 'root' user can result in broken permissions and conflicting behaviour with the system package manager, possibly rendering your system unusable. It is recommended to use a virtual environment instead: https://pip.pypa.io/warnings/venv. Use the --root-user-action option if you know what you are doing and want to suppress this warning.
+
+[notice] A new release of pip is available: 26.2.2 -> 26.3
+[notice] To update, run: pip install --upgrade pip
+registered migrations: 0001,0002,0002-ml-foundation,0003-risk-response,0004,0005,0006,0007,0008,0009,0010,0011,0012,0013,0014
+API ready: {"status":"ready","database":"available"}
+
+curl: (7) Failed to connect to 127.0.0.1 port 4173 after 0 ms: Couldn't connect to server
+
+Running 1 test using 1 worker
+
+training-eligibility: {"eligible":true,"blockers":[],"rule_version":"v14.6a-1","training_enabled":false}
+  ✓  1 [chromium] › e2e-real/dataset-approval.spec.ts:34:1 › approval workflow with two independent admins on the real backend (6.9s)
+
+  1 passed (13.2s)
