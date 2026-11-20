@@ -1,85 +1,85 @@
 # AEGIS NEXUS
 
-On-premises platform for modelling cascading cyber risk, paired baseline/treated simulations, risk assessment and response planning.
+Локальная платформа для моделирования каскадных киберрисков, парного сравнения базовых и защищённых сценариев, оценки рисков и планирования мер реагирования.
 
-> **Project boundary:** AEGIS NEXUS models risk. It does not execute real attacks or modify customer infrastructure. Current ML is local, experimental and synthetic-only; it is not trained on real banking data and must not be used for production decisions.
+> **Границы продукта:** AEGIS NEXUS моделирует риски. Платформа не выполняет реальные атаки и не изменяет инфраструктуру заказчика. Текущий модуль машинного обучения работает локально, использует только синтетические данные и имеет экспериментальный статус. Он не обучен на реальных банковских данных и не предназначен для принятия производственных решений.
 
-## Repository and deployment status
+## Состояние репозитория и развёртывания
 
-| Area | State on `main` | Deployment status |
+| Область | Состояние в `main` | Состояние развёртывания |
 |---|---|---|
-| Backend/API | `0.16.2-working` | deployed release line; document status remains **IN REVIEW** |
-| OpenAPI contract | `0.16.0-working` — `backend/src/aegis_nexus/openapi-v1.7.json` | operations and schemas are unchanged by the 0.16.1/0.16.2 database-security patches |
-| Frontend | `0.8.0-working` | prepared for deployment; the documented installed baseline is `0.7.0-working` |
-| Database | migrations `0001`–`0014` | forward-only |
-| External-data worker | preparation only, disabled by default | activation requires a separate Project Lead decision; no external model training is enabled |
+| Backend/API | `0.16.2-working` | развёрнутая линия релиза; статус документа остаётся `IN REVIEW` |
+| Контракт OpenAPI | `0.16.0-working` — `backend/src/aegis_nexus/openapi-v1.7.json` | операции и схемы не изменялись исправлениями безопасности БД 0.16.1/0.16.2 |
+| Frontend | `0.8.0-working` | подготовлен к развёртыванию; документированная установленная базовая версия — `0.7.0-working` |
+| База данных | миграции `0001`–`0014` | только прямые миграции без отката |
+| Обработчик внешних данных | только подготовка данных, по умолчанию отключён | активация требует отдельного решения руководителя проекта; обучение на внешних данных не включено |
 
-The current release documentation is:
+Актуальная документация релизов:
 
-- backend/security: [README_RELEASE_V14_6B2.md](README_RELEASE_V14_6B2.md);
+- backend и безопасность: [README_RELEASE_V14_6B2.md](README_RELEASE_V14_6B2.md);
 - frontend: [README_RELEASE_FRONTEND_0_8_0.md](README_RELEASE_FRONTEND_0_8_0.md);
-- privilege audit: [V14_6B2_PRIVILEGE_AUDIT.md](V14_6B2_PRIVILEGE_AUDIT.md);
-- release history: `CHANGELOG_*.md` and [frontend/CHANGELOG.md](frontend/CHANGELOG.md).
+- аудит привилегий: [V14_6B2_PRIVILEGE_AUDIT.md](V14_6B2_PRIVILEGE_AUDIT.md);
+- история релизов: `CHANGELOG_*.md` и [frontend/CHANGELOG.md](frontend/CHANGELOG.md).
 
-A merge into `main` is not a deployment. Every installation or worker activation requires an explicit Project Lead decision and the corresponding release procedure.
+Слияние изменений с `main` не является развёртыванием. Любая установка или активация обработчика требует явного решения руководителя проекта и выполнения соответствующей релизной процедуры.
 
-## Capabilities
+## Возможности
 
-- infrastructure models, components, dependencies, provenance and validated imports;
-- deterministic and Monte Carlo simulations;
-- executable controls, paired baseline/treated comparison and exports;
-- risk register with 5×5 assessments and response actions;
-- governed external datasets with quarantine, validation, profiling, privacy/quality findings, provenance and two-person approval;
-- approved feature mappings and external-dataset **preparation** jobs;
-- a typed React interface split into a business-facing Workspace and a Technical Console;
-- local synthetic-only experimental ML.
+- модели инфраструктуры, компоненты, зависимости, происхождение данных и проверяемый импорт;
+- детерминированное моделирование и метод Монте-Карло;
+- исполняемые меры защиты, парное сравнение базового и защищённого сценариев, экспорт результатов;
+- реестр рисков с оценкой по матрице 5×5 и мерами реагирования;
+- управляемые внешние наборы данных с карантином, проверкой, профилированием, фиксацией проблем приватности и качества, учётом происхождения и двухэтапным одобрением;
+- одобренные схемы признаков и задачи **подготовки** внешних наборов данных;
+- типизированный интерфейс React, разделённый на пользовательскую Рабочую панель и Техническую консоль;
+- локальное экспериментальное машинное обучение только на синтетических данных.
 
-External dataset ingestion and preparation do not enable training. External training, inference and publication remain disabled, and the `ml_training_run` database guard remains in place.
+Загрузка и подготовка внешних наборов данных не включают обучение. Обучение на внешних данных, вывод модели и публикация остаются отключёнными. Защитное ограничение таблицы `ml_training_run` продолжает действовать.
 
-## Architecture
+## Архитектура
 
-| Component | Location | Purpose |
+| Компонент | Расположение | Назначение |
 |---|---|---|
-| FastAPI backend | `backend/src/aegis_nexus/` | API, authentication/RBAC, simulation, risk and dataset-governance services |
-| OpenAPI source | `backend/src/aegis_nexus/openapi-v1.7.json` | checked-in runtime contract |
-| React frontend | `frontend/` | Workspace and Technical Console |
-| Frontend contract copy | `frontend/contract/openapi-0.16.0-working.json` | input to generated TypeScript types |
-| PostgreSQL migrations | `migrations/` | immutable, forward-only schema history |
-| Runtime composition | `compose.yaml`, `compose.backend.yaml`, `compose.worker.yaml` | database, API, frontend and optional preparation worker |
-| Release tooling | `install_*.sh`, `scripts/` | preflight, installation, smoke, backup and restore verification |
+| Backend на FastAPI | `backend/src/aegis_nexus/` | API, аутентификация и RBAC, моделирование, риски и управление наборами данных |
+| Исходный OpenAPI | `backend/src/aegis_nexus/openapi-v1.7.json` | зафиксированный контракт среды выполнения |
+| Frontend на React | `frontend/` | Рабочая панель и Техническая консоль |
+| Копия контракта для frontend | `frontend/contract/openapi-0.16.0-working.json` | источник для генерации типов TypeScript |
+| Миграции PostgreSQL | `migrations/` | неизменяемая история прямых миграций |
+| Конфигурация среды выполнения | `compose.yaml`, `compose.backend.yaml`, `compose.worker.yaml` | база данных, API, frontend и необязательный обработчик подготовки данных |
+| Релизные инструменты | `install_*.sh`, `scripts/` | предварительные проверки, установка, smoke-тесты, резервное копирование и проверка восстановления |
 
-The backend OpenAPI file, frontend contract copy, generated TypeScript types and contract tests must be updated together. Do not add routes or request fields that are absent from the checked-in OpenAPI contract.
+Файл OpenAPI backend, его копия во frontend, сгенерированные типы TypeScript и контрактные тесты должны обновляться одновременно. Нельзя добавлять маршруты или поля запросов, которых нет в зафиксированном контракте OpenAPI.
 
-## Database migrations
+## Миграции базы данных
 
-Applied migrations are immutable. Add a new forward-only migration with the next unused numeric prefix.
+Применённые миграции неизменяемы. Новая функциональность добавляется отдельной прямой миграцией со следующим свободным числовым префиксом.
 
-- `0001`–`0004`: core organization/RBAC, infrastructure, simulation, historical ML and risk-response foundations, plus registry repair.
-- `0005`–`0008`: governed external datasets, validation, privacy/quality/provenance and four-eyes approval.
-- `0009`–`0011`: feature mappings, continuous targets and dataset re-profiling.
-- `0012`: external-training preparation queue and isolated worker functions; preparation only.
-- `0013`: SECURITY DEFINER `search_path` hardening and TEMP/CREATE privilege revocation.
-- `0014`: least-privilege `aegis_function_owner` for the ten SECURITY DEFINER functions.
+- `0001`–`0004`: организация и RBAC, инфраструктура, моделирование, историческая основа ML и реагирования на риски, восстановление реестра миграций.
+- `0005`–`0008`: управляемые внешние наборы данных, проверка, приватность, качество, происхождение и одобрение по принципу четырёх глаз.
+- `0009`–`0011`: схемы признаков, непрерывные целевые показатели и повторное профилирование наборов данных.
+- `0012`: очередь подготовки внешних данных и изолированные функции обработчика; без обучения.
+- `0013`: защита `search_path` функций SECURITY DEFINER и отзыв привилегий TEMP/CREATE.
+- `0014`: роль `aegis_function_owner` с минимальными привилегиями для десяти функций SECURITY DEFINER.
 
-The next feature migration prefix is `0015`.
+Следующий префикс функциональной миграции — `0015`.
 
-## Development and verification
+## Разработка и проверка
 
-1. Create a task branch from `main`; never push feature work directly to `main`.
-2. Keep the API contract, generated frontend types, permissions and contract tests synchronized.
-3. Run the relevant backend, frontend, contract, installer and smoke tests.
-4. Open a pull request and require a green CI run before merge.
-5. Deploy only a reviewed commit using its documented installer.
-6. After deployment, run the release smoke test, create the database/Git backup and verify restore.
+1. Создайте рабочую ветку от `main`; никогда не отправляйте функциональные изменения напрямую в `main`.
+2. Синхронно обновляйте контракт API, сгенерированные типы frontend, разрешения и контрактные тесты.
+3. Запускайте соответствующие тесты backend, frontend, контракта, установщиков и smoke-проверок.
+4. Открывайте запрос на слияние и дожидайтесь успешного завершения всех проверок CI.
+5. Развёртывайте только проверенный коммит с помощью документированного установщика.
+6. После развёртывания запустите релизный smoke-тест, создайте резервные копии базы данных и Git, затем проверьте восстановление.
 
-Typical repository checks:
+Основные проверки репозитория:
 
 ```bash
-# Backend and contract suites
+# Тесты backend и контракта
 python -m pip install -r backend/requirements-resolved.txt -r backend/requirements-dev.txt
 PYTHONPATH=backend/src python -m pytest -q backend/tests
 
-# Frontend unit tests, types and production build
+# Модульные тесты frontend, проверка типов и производственная сборка
 cd frontend
 npm ci
 npm run test
@@ -87,30 +87,30 @@ npm run typecheck
 npm run build
 npm run check:dist
 
-# Browser acceptance (requires Playwright dependencies)
+# Приёмочные тесты в браузере (требуются зависимости Playwright)
 npm run e2e
 ```
 
-CI additionally builds both container images, runs release-compatibility suites, scans for secrets and checks that a new `main` head is associated with a merged pull request.
+CI также собирает оба контейнерных образа, запускает тесты совместимости релизов, проверяет репозиторий на наличие секретов и удостоверяется, что новый коммит в `main` связан со слитым запросом на слияние.
 
-## Release and security notes
+## Релиз и безопасность
 
-- The repository is private on GitHub Free, so `main` is not technically branch-protected. The `Governance · main via merged PR` CI job detects direct or forced pushes after the fact; see [.github/BRANCH_PROTECTION.md](.github/BRANCH_PROTECTION.md).
-- Secrets, `.env` files, database contents, imports, exports, ML artifacts, dumps and backups must not be committed.
-- The preparation worker is off by default, has no published ports and must not be activated before the documented infrastructure and approval gates are satisfied.
-- Migration `0014` moves SECURITY DEFINER execution away from the bootstrap superuser, but the bootstrap database owner remains a superuser for migrations, backup and restore.
-- A plain `pg_dump --no-owner --no-acl` is not sufficient for disaster recovery of post-`0014` ownership and grants. Use the owner/ACL dump and role-first restore procedure in [README_RELEASE_V14_6B2.md](README_RELEASE_V14_6B2.md), then run both security check scripts.
-- The release remains **IN REVIEW / not production-certified**. TLS, worker activation and any move toward external-data training are separate governed decisions.
+- Репозиторий закрытый и размещён на бесплатном тарифе GitHub, поэтому ветка `main` технически не защищена. Задача CI `Governance · main via merged PR` обнаруживает прямую или принудительную отправку изменений постфактум; подробности — в [.github/BRANCH_PROTECTION.md](.github/BRANCH_PROTECTION.md).
+- Секреты, файлы `.env`, содержимое базы данных, импортированные и экспортированные данные, артефакты ML, дампы и резервные копии нельзя добавлять в Git.
+- Обработчик подготовки данных по умолчанию отключён, не публикует порты и не должен активироваться до выполнения документированных инфраструктурных проверок и получения необходимых согласований.
+- Миграция `0014` убирает выполнение функций SECURITY DEFINER от имени начального суперпользователя, однако владелец базы данных остаётся суперпользователем для миграций, резервного копирования и восстановления.
+- Обычного дампа `pg_dump --no-owner --no-acl` недостаточно для аварийного восстановления владельцев и разрешений после `0014`. Используйте дамп с владельцами и ACL и порядок восстановления «сначала роли» из [README_RELEASE_V14_6B2.md](README_RELEASE_V14_6B2.md), затем запустите оба сценария проверки безопасности.
+- Релиз остаётся в статусе **НА РАССМОТРЕНИИ / не сертифицирован для промышленной эксплуатации**. TLS, активация обработчика и любое движение к обучению на внешних данных требуют отдельных управляемых решений.
 
-## Administration
+## Администрирование
 
-`bootstrap_admin` creates only the first administrator. Additional administrators—required for two-person approval—are managed locally inside the API container, not through the HTTP API:
+`bootstrap_admin` создаёт только первого администратора. Дополнительные администраторы, необходимые для двухэтапного одобрения, создаются локальной командой внутри контейнера API, а не через HTTP API:
 
 ```bash
 docker exec aegis-api python -m aegis_nexus.cli.create_admin --list
 docker exec -it aegis-api python -m aegis_nexus.cli.create_admin --actor aegisadmin --username admin2
 ```
 
-The password is prompted interactively, and the action is recorded as `users.create_admin` in the audit log.
+Пароль запрашивается интерактивно, а действие записывается в журнал аудита как `users.create_admin`.
 
-See [AGENTS.md](AGENTS.md) for mandatory contribution and release rules.
+Обязательные правила разработки и выпуска описаны в [AGENTS.md](AGENTS.md).
