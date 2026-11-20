@@ -77,6 +77,16 @@ class Settings(BaseSettings):
     # receives the key itself. The worker compares it with the ID of its key at start.
     ml_split_key_id: str | None = None
 
+    # Experimental LLM draft of an import batch (text -> graph draft). Disabled by default.
+    # Only a locally deployed model server is allowed (see llm_draft.assert_local_endpoint):
+    # no external API, no data leaves the perimeter. The draft is never persisted by this
+    # feature; a human reviews it and uploads it through the regular import workflow.
+    llm_draft_enabled: bool = False
+    llm_base_url: str = "http://ollama:11434"
+    llm_model: str = "qwen2.5:7b-instruct"
+    llm_timeout_seconds: int = Field(default=180, ge=5, le=600)
+    llm_max_input_chars: int = Field(default=12000, ge=500, le=50000)
+
     def ml_split_key_id_value(self) -> str | None:
         """The configured split key ID when it is exactly 64 lowercase hex characters, else None."""
         from aegis_nexus.ml_prepare.split import is_split_key_id
