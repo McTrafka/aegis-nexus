@@ -79,6 +79,15 @@ export const ACTION_STATUS_LABEL: Record<string, string> = {
 /** Критичность актива (ComponentRead.criticality) — те же уровни, что у риска. */
 export const CRITICALITY_LABEL: Record<string, string> = BAND_LABEL;
 
+/** Вид связи между активами (DependencyRead.dependency_type). */
+export const DEPENDENCY_TYPE_LABEL: Record<string, string> = {
+  hard: 'без него не работает',
+  soft: 'работает с ограничениями',
+  data: 'получает данные',
+  control: 'управление и доступ',
+  capacity: 'зависит по мощности',
+};
+
 export function label(map: Record<string, string>, value: string | null | undefined): string {
   if (!value) return '—';
   return map[value] ?? value;

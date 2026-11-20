@@ -79,7 +79,11 @@ describe('старые адреса → консоль', () => {
 
 describe('канонические маршруты', () => {
   it('рабочая панель: обзор, сценарий запуска моделирования и риски; консоль — технические страницы', () => {
-    expect(WORKSPACE_ROUTES).toEqual(['/workspace', '/workspace/simulations/new', '/workspace/simulations/:runId', '/workspace/risks', '/workspace/risks/:riskId']);
+    expect(WORKSPACE_ROUTES).toEqual(['/workspace', '/workspace/infrastructure', '/workspace/simulations/new', '/workspace/simulations/:runId', '/workspace/risks', '/workspace/risks/:riskId']);
+    expect(matchesRoute('/workspace/infrastructure?model=m&asset=a', WORKSPACE_ROUTES)).toBe(true);
+    expect(workspaceUrl.infrastructure()).toBe('/workspace/infrastructure');
+    expect(workspaceUrl.infrastructure('a b')).toBe('/workspace/infrastructure?model=a+b');
+    expect(legacyRedirect('/workspace/infrastructure')).toBeNull();
     expect(matchesRoute(`/workspace/risks/${ID}`, WORKSPACE_ROUTES)).toBe(true);
     expect(matchesRoute('/workspace/risks?view=all', WORKSPACE_ROUTES)).toBe(true);
     expect(workspaceUrl.risk('a b')).toBe('/workspace/risks/a%20b');

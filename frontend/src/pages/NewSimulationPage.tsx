@@ -22,9 +22,8 @@ import {
   bodyFingerprint,
   buildRunCreate,
   controlSetsFor,
-  draftFromParams,
-  emptyDraft,
   hasPrefill,
+  initialDraft,
   iterationLimit,
   launchErrorInfo,
   modelBlocker,
@@ -121,7 +120,7 @@ function LaunchWizard() {
   const controlSets = useControlSets();
   const create = useCreateRun();
 
-  const [draft, setDraft] = useState<LaunchDraft>(() => (hasPrefill(params) ? draftFromParams(params) : emptyDraft()));
+  const [draft, setDraft] = useState<LaunchDraft>(() => initialDraft(params));
   const [step, setStep] = useState<StepId>('model');
   const [touched, setTouched] = useState(false);
   const idem = useRef<{ fp: string; key: string } | null>(null);

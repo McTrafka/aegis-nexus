@@ -2,64 +2,115 @@
 
 On-premises platform for modelling cascading cyber risk, paired baseline/treated simulations, risk assessment and response planning.
 
-## Current release
+> **Project boundary:** AEGIS NEXUS models risk. It does not execute real attacks or modify customer infrastructure. Current ML is local, experimental and synthetic-only; it is not trained on real banking data and must not be used for production decisions.
 
-- Backend/API: `0.15.1-working` (V14.6a.1, in review; deployed on the server: V14.6a `0.15.0-working`)
-- Frontend: `0.4.1-working` (contract `0.15.1-working`)
-- Runtime OpenAPI: `backend/src/aegis_nexus/openapi-v1.6.json` (frontend copy `frontend/contract/openapi-0.15.1-working.json`); V14.6a snapshot `openapi-v1.5.json`, V14 snapshot `openapi-v1.4.json`, frozen v1.0 `openapi-v1.0.json`
-- Installers: `install_v14_6a1.sh` (0.15.0 → 0.15.1, migration `0011`, see `README_RELEASE_V14_6A1.md`), `install_v14_6a.sh` (0.14.x → 0.15.0, `README_RELEASE_V14_6A.md`), `install_v14.sh` (V14 0.14.0); release smoke `scripts/run_v14_6a_release_smoke.sh`
-- Release status: **IN REVIEW / not production-certified**
+## Repository and deployment status
 
-Implemented areas include infrastructure models, deterministic and Monte Carlo simulation, executable controls, paired comparison, exports, a typed web interface, local synthetic-only ML, the V13 risk register with 5×5 assessments and response actions, and V14 governed external datasets (quarantine, validation and profiling, privacy/quality findings, provenance and two-person approval). V14.6a adds external training eligibility and two-person-approved feature mappings (`/api/v1/ml/external-training`, see `V14_6A_IMPLEMENTATION_NOTES.md`). External datasets are not used for training: external training, inference and publication are disabled and the synthetic-only ML engine is unchanged.
+| Area | State on `main` | Deployment status |
+|---|---|---|
+| Backend/API | `0.16.2-working` | deployed release line; document status remains **IN REVIEW** |
+| OpenAPI contract | `0.16.0-working` — `backend/src/aegis_nexus/openapi-v1.7.json` | operations and schemas are unchanged by the 0.16.1/0.16.2 database-security patches |
+| Frontend | `0.8.0-working` | prepared for deployment; the documented installed baseline is `0.7.0-working` |
+| Database | migrations `0001`–`0014` | forward-only |
+| External-data worker | preparation only, disabled by default | activation requires a separate Project Lead decision; no external model training is enabled |
 
-The platform does not perform real cyberattacks and does not modify customer infrastructure.
+The current release documentation is:
+
+- backend/security: [README_RELEASE_V14_6B2.md](README_RELEASE_V14_6B2.md);
+- frontend: [README_RELEASE_FRONTEND_0_8_0.md](README_RELEASE_FRONTEND_0_8_0.md);
+- privilege audit: [V14_6B2_PRIVILEGE_AUDIT.md](V14_6B2_PRIVILEGE_AUDIT.md);
+- release history: `CHANGELOG_*.md` and [frontend/CHANGELOG.md](frontend/CHANGELOG.md).
+
+A merge into `main` is not a deployment. Every installation or worker activation requires an explicit Project Lead decision and the corresponding release procedure.
+
+## Capabilities
+
+- infrastructure models, components, dependencies, provenance and validated imports;
+- deterministic and Monte Carlo simulations;
+- executable controls, paired baseline/treated comparison and exports;
+- risk register with 5×5 assessments and response actions;
+- governed external datasets with quarantine, validation, profiling, privacy/quality findings, provenance and two-person approval;
+- approved feature mappings and external-dataset **preparation** jobs;
+- a typed React interface split into a business-facing Workspace and a Technical Console;
+- local synthetic-only experimental ML.
+
+External dataset ingestion and preparation do not enable training. External training, inference and publication remain disabled, and the `ml_training_run` database guard remains in place.
+
+## Architecture
+
+| Component | Location | Purpose |
+|---|---|---|
+| FastAPI backend | `backend/src/aegis_nexus/` | API, authentication/RBAC, simulation, risk and dataset-governance services |
+| OpenAPI source | `backend/src/aegis_nexus/openapi-v1.7.json` | checked-in runtime contract |
+| React frontend | `frontend/` | Workspace and Technical Console |
+| Frontend contract copy | `frontend/contract/openapi-0.16.0-working.json` | input to generated TypeScript types |
+| PostgreSQL migrations | `migrations/` | immutable, forward-only schema history |
+| Runtime composition | `compose.yaml`, `compose.backend.yaml`, `compose.worker.yaml` | database, API, frontend and optional preparation worker |
+| Release tooling | `install_*.sh`, `scripts/` | preflight, installation, smoke, backup and restore verification |
+
+The backend OpenAPI file, frontend contract copy, generated TypeScript types and contract tests must be updated together. Do not add routes or request fields that are absent from the checked-in OpenAPI contract.
 
 ## Database migrations
 
-Migration files are forward-only after deployment. Never rename or rewrite an applied migration.
+Applied migrations are immutable. Add a new forward-only migration with the next unused numeric prefix.
 
-- `0001`: organization, users, RBAC storage, infrastructure models, components, dependencies, provenance, imports and audit.
-- `0002_simulation`: scenarios, recovery, controls, simulation runs, traces and results.
-- `0002_ml_foundation.sql`: historical V11 ML migration. Its filename is retained for compatibility.
-- `0003_risk_response.sql`: risk register, assessments and response actions.
-- `0004_migration_registry_repair.sql`: records the historical ML and risk migrations and establishes the forward-only sequence.
-- `0005_external_ml_dataset_foundation.sql`: governed external-dataset assets, profiling, findings, provenance, approvals and training runs.
-- `0006_external_dataset_validation_jobs.sql`: validation jobs, asset state-transition guard, approval and training guards, finding location restriction.
-- `0007_dataset_privacy_quality_provenance.sql`: finding resolutions, provenance validation, approval blocking policy (`ml_dataset_version_blockers`), two-person approval guard.
-- `0008_external_dataset_approval.sql`: governed review submissions and four-eyes dataset approval.
-- `0009_external_training_mapping.sql`: training blocker policy (`ml_external_training_blockers`), versioned feature mappings with two-person approval, administrative revocation, `ml_training_run` closed for the application.
-- `0010_external_mapping_continuous_target.sql`: continuous (numeric score) mapping targets.
-- `0011_external_dataset_reprofiling.sql`: re-profiling an existing dataset file into a new version with a target column (job lineage `based_on_version_id`, one active job per file).
+- `0001`–`0004`: core organization/RBAC, infrastructure, simulation, historical ML and risk-response foundations, plus registry repair.
+- `0005`–`0008`: governed external datasets, validation, privacy/quality/provenance and four-eyes approval.
+- `0009`–`0011`: feature mappings, continuous targets and dataset re-profiling.
+- `0012`: external-training preparation queue and isolated worker functions; preparation only.
+- `0013`: SECURITY DEFINER `search_path` hardening and TEMP/CREATE privilege revocation.
+- `0014`: least-privilege `aegis_function_owner` for the ten SECURITY DEFINER functions.
 
-New migrations must use the next unused numeric prefix; the next feature migration is `0012`.
+The next feature migration prefix is `0015`.
 
-## ML boundary
+## Development and verification
 
-Current ML is **local, synthetic-only and experimental**. It must not be presented as training on real banking data or as suitable for production decisions. A governed external-dataset persistence foundation is defined in migration `0005`. V14.2 provides quarantined streaming upload for CSV, JSON/NDJSON, Parquet and controlled XLSX. External files remain ineligible for training until validation, profiling and approval are complete and an immutable dataset version is approved.
+1. Create a task branch from `main`; never push feature work directly to `main`.
+2. Keep the API contract, generated frontend types, permissions and contract tests synchronized.
+3. Run the relevant backend, frontend, contract, installer and smoke tests.
+4. Open a pull request and require a green CI run before merge.
+5. Deploy only a reviewed commit using its documented installer.
+6. After deployment, run the release smoke test, create the database/Git backup and verify restore.
 
-## Development workflow
+Typical repository checks:
 
-1. Create a task branch from `main`.
-2. Keep OpenAPI, generated frontend types and contract tests synchronized.
-3. Open a pull request and wait for all CI jobs to pass.
-4. Merge through GitHub; do not develop directly on the server.
-5. Deploy the reviewed commit to the server, run the release smoke test, then create a backup and restore verification.
+```bash
+# Backend and contract suites
+python -m pip install -r backend/requirements-resolved.txt -r backend/requirements-dev.txt
+PYTHONPATH=backend/src python -m pytest -q backend/tests
 
-See `AGENTS.md` for mandatory rules.
+# Frontend unit tests, types and production build
+cd frontend
+npm ci
+npm run test
+npm run typecheck
+npm run build
+npm run check:dist
 
-## Administrators
+# Browser acceptance (requires Playwright dependencies)
+npm run e2e
+```
 
-`bootstrap_admin` creates only the first administrator. Additional administrators
-(two-person approval steps need at least two other active Admins) are managed with a
-local CLI inside the API container, not through the HTTP API:
+CI additionally builds both container images, runs release-compatibility suites, scans for secrets and checks that a new `main` head is associated with a merged pull request.
+
+## Release and security notes
+
+- The repository is private on GitHub Free, so `main` is not technically branch-protected. The `Governance · main via merged PR` CI job detects direct or forced pushes after the fact; see [.github/BRANCH_PROTECTION.md](.github/BRANCH_PROTECTION.md).
+- Secrets, `.env` files, database contents, imports, exports, ML artifacts, dumps and backups must not be committed.
+- The preparation worker is off by default, has no published ports and must not be activated before the documented infrastructure and approval gates are satisfied.
+- Migration `0014` moves SECURITY DEFINER execution away from the bootstrap superuser, but the bootstrap database owner remains a superuser for migrations, backup and restore.
+- A plain `pg_dump --no-owner --no-acl` is not sufficient for disaster recovery of post-`0014` ownership and grants. Use the owner/ACL dump and role-first restore procedure in [README_RELEASE_V14_6B2.md](README_RELEASE_V14_6B2.md), then run both security check scripts.
+- The release remains **IN REVIEW / not production-certified**. TLS, worker activation and any move toward external-data training are separate governed decisions.
+
+## Administration
+
+`bootstrap_admin` creates only the first administrator. Additional administrators—required for two-person approval—are managed locally inside the API container, not through the HTTP API:
 
 ```bash
 docker exec aegis-api python -m aegis_nexus.cli.create_admin --list
 docker exec -it aegis-api python -m aegis_nexus.cli.create_admin --actor aegisadmin --username admin2
 ```
 
-The password is prompted interactively; the action is recorded as `users.create_admin` in the audit log.
+The password is prompted interactively, and the action is recorded as `users.create_admin` in the audit log.
 
-## Security
-
-Secrets, environment files, database contents, imports, exports, ML artifacts and backups must not be committed to Git.
+See [AGENTS.md](AGENTS.md) for mandatory contribution and release rules.

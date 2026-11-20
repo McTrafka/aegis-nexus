@@ -129,8 +129,9 @@ test('обзор для роли моделирования: нет запрос
   await pg.goto('/workspace');
   await expect(pg.getByRole('heading', { level: 1, name: 'Обзор' })).toBeVisible();
   await pg.waitForLoadState('networkidle');
-  // обзор и риски (чтение реестра рисков разрешено), без нового запуска
-  await expect(sidebar(pg).getByRole('link')).toHaveCount(2);
+  // обзор, инфраструктура и риски (чтение моделей и реестра рисков разрешено), без нового запуска
+  await expect(sidebar(pg).getByRole('link')).toHaveCount(3);
+  await expect(sidebar(pg).getByRole('link', { name: /^Инфраструктура/ })).toBeVisible();
   await expect(sidebar(pg).getByRole('link', { name: /^Риски/ })).toBeVisible();
   await expect(pg.getByRole('heading', { name: 'Последние запуски' })).toHaveCount(0);
   await expect(pg.getByRole('link', { name: /Запуски моделирования/ })).toHaveCount(0);
@@ -224,8 +225,8 @@ for (const vp of [
     // e2e компилируется без DOM-типов — выражение передаётся строкой
     const overflow = Number(await pg.evaluate('document.documentElement.scrollWidth - document.documentElement.clientWidth'));
     expect(overflow).toBeLessThanOrEqual(0);
-    // рабочая панель администратора: обзор, новый запуск и риски, переключатель контуров
-    await expect(sidebar(pg).getByRole('link')).toHaveCount(3);
+    // рабочая панель администратора: обзор, инфраструктура, новый запуск и риски, переключатель контуров
+    await expect(sidebar(pg).getByRole('link')).toHaveCount(4);
     await expect(pg.getByRole('navigation', { name: 'Переключение контура' }).getByRole('link')).toHaveCount(2);
   });
 }
