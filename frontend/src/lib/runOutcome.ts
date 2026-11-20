@@ -11,6 +11,34 @@ import type { RunRead } from '../api/types';
 import { isComparablePair } from './overview';
 import type { NormalizedResult } from './result';
 
+export const ASSET_NAME_UNAVAILABLE = 'Название актива недоступно';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function readableAssetName(name: string | undefined, id: string): string | undefined {
+  const value = name?.trim();
+  return value && value !== id.trim() && !UUID.test(value) ? value : undefined;
+}
+
+/**
+ * Выбирает понятное название из состава модели или из результата, отбрасывая идентификаторы.
+ */
+export function withComponentNames(
+  result: NormalizedResult,
+  components: readonly { id: string; name: string }[] | undefined,
+): NormalizedResult {
+  const names = new Map(components?.map((component) => [component.id, component.name]));
+  return {
+    ...result,
+    components: result.components.map((component) => {
+      const name = readableAssetName(names.get(component.id), component.id)
+        ?? readableAssetName(component.name, component.id)
+        ?? ASSET_NAME_UNAVAILABLE;
+      return { ...component, name };
+    }),
+  };
+}
+
 const plural = (n: number, one: string, few: string, many: string) => {
   const n10 = n % 10;
   const n100 = n % 100;

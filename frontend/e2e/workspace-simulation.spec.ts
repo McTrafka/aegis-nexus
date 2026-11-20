@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { B, CS, M, mockApi, NEW_RUN, PV, SV, T, type MockOptions } from './mockApi';
+import { B, CS, M, M2, mockApi, NEW_RUN, PV, SV, T, UNKNOWN_RUN_ASSET, type MockOptions } from './mockApi';
 
 // Рабочая панель: «Новый запуск моделирования → понятный результат».
 // Полный путь выбор → подтверждение → создание → выполнение → результат, ошибки запуска,
@@ -12,6 +12,7 @@ const choice = (pg: Page, name: RegExp | string) => pg.locator('.wizard').getByR
 const next = (pg: Page) => pg.getByRole('button', { name: /^Далее/ });
 const count = (seen: string[], op: string) => seen.filter((s) => s === op).length;
 const overflow = async (pg: Page) => Number(await pg.evaluate('document.documentElement.scrollWidth - document.documentElement.clientWidth'));
+const resultAssets = (pg: Page) => pg.locator('section.card', { has: pg.getByRole('heading', { level: 2, name: 'Затронутые активы' }) });
 
 async function start(pg: Page, opts: MockOptions = {}) {
   const mock = await mockApi(pg, { loggedIn: true, ...opts });
@@ -200,6 +201,83 @@ test('прямые адреса и обновление страницы; пов
   await pg.goto('/workspace/simulations/00000000-0000-4000-8000-000000000999');
   await expect(pg.getByText('Запуск не найден')).toBeVisible();
   expect(violations.filter((v) => !v.includes('000000000999'))).toEqual([]);
+});
+
+test('результат показывает названия активов и русские состояния без изменяющих запросов', async ({ page: pg }) => {
+  await pg.setViewportSize({ width: 1440, height: 900 });
+  const { violations } = await mockApi(pg, { loggedIn: true, runResultWithRecovering: true });
+  const requests: string[] = [];
+  pg.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.pathname.startsWith('/api/')) requests.push(`${request.method()} ${url.pathname}`);
+  });
+
+  await pg.goto(`/workspace/simulations/${B}`);
+  const assets = resultAssets(pg);
+  await expect(assets).toContainText('Межсетевой экран');
+  await expect(assets).toContainText('VPN-шлюз');
+  await expect(assets).toContainText('состояние: отказ');
+  await expect(assets).toContainText('состояние: восстановлен');
+  await expect(assets).toContainText('состояние: работает с ограничениями');
+  await expect(assets).toContainText('состояние: восстанавливается');
+  await expect(assets).toContainText('Название актива недоступно');
+  const uuid = /\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/i;
+  await expect(assets).not.toContainText(uuid);
+  await expect(assets).not.toContainText(/состояние:\s*(failed|recovered|degraded|recovering)\b/i);
+  await expect(pg.locator('.summary-list')).toContainText('Межсетевой экран');
+  await expect(pg.locator('.summary-list')).not.toContainText(uuid);
+  await pg.screenshot({ path: `${DIR}/ws-run-assets-1440.png`, fullPage: true });
+
+  await pg.setViewportSize({ width: 390, height: 900 });
+  await pg.reload();
+  await expect(assets).toContainText('Межсетевой экран');
+  await expect.poll(() => overflow(pg)).toBe(0);
+  await pg.screenshot({ path: `${DIR}/ws-run-assets-390.png`, fullPage: true });
+
+  expect(requests.filter((request) => /^(POST|PUT|PATCH|DELETE) /.test(request))).toEqual([]);
+  expect(violations).toEqual([]);
+});
+
+test('ошибка загрузки компонентов не ломает результат и исправляется повтором', async ({ page: pg }) => {
+  await mockApi(pg, { loggedIn: true });
+  let failComponents = true;
+  await pg.route((url) => url.pathname === `/api/v1/models/${M}/components`, (route) =>
+    failComponents
+      ? route.fulfill({ status: 503, contentType: 'application/problem+json', body: JSON.stringify({ status: 503, title: 'Service Unavailable', code: 'service.unavailable' }) })
+      : route.fallback(),
+  );
+
+  await pg.goto(`/workspace/simulations/${B}`);
+  await expect(pg.getByRole('heading', { name: 'Краткий вывод' })).toBeVisible();
+  const assets = resultAssets(pg);
+  await expect(assets.locator('.source-error')).toContainText('Не удалось загрузить названия активов.', { timeout: 15_000 });
+  await expect(assets).toContainText('Название актива недоступно');
+  await expect(pg.getByRole('heading', { name: 'Бизнес-сервисы' })).toBeVisible();
+
+  failComponents = false;
+  await assets.getByRole('button', { name: 'Повторить' }).click();
+  await expect(assets.locator('.source-error')).toHaveCount(0);
+  await expect(assets).toContainText('Межсетевой экран');
+});
+
+test('роль без доступа к составу модели не запрашивает компоненты и не видит UUID', async ({ page: pg }) => {
+  const { violations } = await mockApi(pg, { loggedIn: true, as: 'analyst-only', runModelId: M2 });
+  const requests: string[] = [];
+  pg.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.pathname.startsWith('/api/')) requests.push(`${request.method()} ${url.pathname}`);
+  });
+
+  await pg.goto(`/workspace/simulations/${B}`);
+  const assets = resultAssets(pg);
+  await expect(assets).toContainText('Названия активов недоступны вашей роли.');
+  await expect(assets).toContainText('Название актива недоступно');
+  await expect(assets).not.toContainText(UNKNOWN_RUN_ASSET);
+  await pg.waitForLoadState('networkidle');
+  expect(requests).toContain(`GET /api/v1/models/${M2}`);
+  expect(requests).not.toContain(`GET /api/v1/models/${M2}/components`);
+  expect(requests.filter((request) => /^(POST|PUT|PATCH|DELETE) /.test(request))).toEqual([]);
+  expect(violations).toEqual([]);
 });
 
 async function launchBaseline(pg: Page, seed: string) {

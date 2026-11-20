@@ -19,6 +19,7 @@ export const B = '44444444-4444-4444-8444-444444444441';
 export const T = '44444444-4444-4444-8444-444444444442';
 export const F = '44444444-4444-4444-8444-444444444444';
 export const NEW_RUN = '44444444-4444-4444-8444-444444444443';
+export const UNKNOWN_RUN_ASSET = '3570d0ad-8564-48e6-bceb-88bc3f4f87c5';
 const svid = (n: number) => `55555555-5555-4555-8555-5555555555${String(n).padStart(2, '0')}`;
 export const SV = svid(1);
 export const PV = '66666666-6666-4666-8666-666666666666';
@@ -117,11 +118,21 @@ const runs = [
   run(T, CS, 'completed', SV, '2026-11-05T11:05:00Z'),
   run(F, null, 'failed', svid(2), '2026-11-06T16:40:00Z'),
 ];
-const result = (impact: number) => ({
+const result = (impact: number, includeRecovering = false) => ({
   impact_score: impact,
   quantiles: { p50: impact - 5, p90: impact + 10, p95: impact + 15 },
   confidence_interval: { level: 0.95, lower: impact - 1, upper: impact + 1 },
-  components: components.slice(0, 5).map((c, i) => ({ id: c.id, name: c.name, state: i < 2 ? 'failed' : 'degraded', risk_contribution: (impact / 100) * (1 - i * 0.15) })),
+  components: [
+    ...components.slice(0, 4).map((c, i) => ({
+      id: c.id,
+      name: c.id,
+      ...(includeRecovering
+        ? { final_state: ['failed', 'recovered', 'degraded', 'recovering'][i] }
+        : { state: ['failed', 'recovered', 'degraded', 'degraded'][i] }),
+      risk_contribution: (impact / 100) * (1 - i * 0.15),
+    })),
+    { id: UNKNOWN_RUN_ASSET, name: UNKNOWN_RUN_ASSET, state: 'failed', risk_contribution: impact / 500 },
+  ],
   business_services: [{ id: 'pay', name: 'Платежи', availability: 0.991, impact: impact / 2 }, { id: 'cards', name: 'Карты', availability: 0.997, impact: impact / 3 }],
   samples: Array.from({ length: 200 }, (_, i) => impact - 20 + ((i * 7) % 40)),
   trace_event_count: 321,
@@ -232,6 +243,10 @@ export interface MockOptions {
   risksEmpty?: boolean;
   /** Длинное название риска RSK-002 и его мер — проверка переносов. */
   longTitles?: string;
+  /** Модель существующих запусков — для проверки объектных прав чтения состава модели. */
+  runModelId?: typeof M | typeof M2;
+  /** Результат baseline с четырьмя значениями final_state для проверки подписей. */
+  runResultWithRecovering?: boolean;
 }
 
 export async function mockApi(pg: Page, opts: MockOptions = {}) {
@@ -338,6 +353,7 @@ export async function mockApi(pg: Page, opts: MockOptions = {}) {
   let created: { scenario_version_id: string; control_set_id?: string | null; master_seed: number; iterations?: number | null } | null = null;
   let newRunPolls = 0;
   const runBodies: unknown[] = [];
+  const runResponse = (value: ReturnType<typeof run>) => opts.runModelId ? { ...value, model_id: opts.runModelId } : value;
   const newRunState = () => {
     const mode = opts.newRun ?? 'complete';
     const status = mode === 'running' ? 'running' : mode === 'fail' ? (newRunPolls > 1 ? 'failed' : 'running') : newRunPolls > 2 ? 'completed' : 'running';
@@ -463,7 +479,7 @@ export async function mockApi(pg: Page, opts: MockOptions = {}) {
       return json(route, fx('RunAccepted', { run_id: NEW_RUN, status: 'queued', status_url: `/api/v1/simulation-runs/${NEW_RUN}`, result_url: `/api/v1/simulation-runs/${NEW_RUN}/result`, correlation_id: 'c-run' }), 202);
     }
     if (p === '/simulation-runs') {
-      const items = created ? [newRunState(), ...runs] : runs;
+      const items = created ? [newRunState(), ...runs.map(runResponse)] : runs.map(runResponse);
       return json(route, fx('RunPage', { ...page('RunPage', items), total: opts.runsTotal ?? items.length }));
     }
     if (p === `/simulation-runs/${NEW_RUN}`) {
@@ -471,8 +487,8 @@ export async function mockApi(pg: Page, opts: MockOptions = {}) {
       return json(route, newRunState());
     }
     if (p === `/simulation-runs/${NEW_RUN}/result`) return json(route, result(70));
-    for (const r of runs) if (p === `/simulation-runs/${r.id}`) return json(route, r);
-    if (p === `/simulation-runs/${B}/result`) return json(route, result(80));
+    for (const r of runs) if (p === `/simulation-runs/${r.id}`) return json(route, runResponse(r));
+    if (p === `/simulation-runs/${B}/result`) return json(route, result(80, opts.runResultWithRecovering));
     if (p === `/simulation-runs/${T}/result`) return json(route, result(60));
     if (p.endsWith('/cascade-trace')) return json(route, trace);
     if (p === `/simulation-runs/${B}/export`) return route.fulfill({ status: 200, contentType: 'text/csv', body: 'a,b\r\n1,2\r\n', headers: { 'Content-Disposition': `attachment; filename="run-${B}.csv"` } });

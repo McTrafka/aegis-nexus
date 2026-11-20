@@ -2,21 +2,22 @@
 //
 // Источники: GET /simulation-runs/{id} (состояние, прогресс), GET /simulation-runs/{id}/result и
 // /cascade-trace (после завершения), GET /simulation-runs (поиск сопоставимой пары для сравнения),
-// каталоги сценариев, наборов параметров и мер — только для названий. Каждое значение на странице
-// берётся из этих ответов (src/lib/runOutcome.ts); отсутствующие показатели не показываются.
+// каталоги сценариев, наборов параметров, мер, модели и её компонентов — только для названий.
+// Каждое значение на странице берётся из этих ответов (src/lib/runOutcome.ts); отсутствующие
+// показатели не показываются.
 
 import { useMemo, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
-import { useCascadeTrace, useControlSets, useParameterSets, useRun, useRunResult, useRuns, useScenarios } from '../api/queries';
+import { useAllComponents, useCascadeTrace, useControlSets, useModelInfo, useParameterSets, useRun, useRunResult, useRuns, useScenarios } from '../api/queries';
 import { isApiError } from '../api/problem';
 import { useAuth } from '../auth/AuthProvider';
-import { rolesAllowed } from '../auth/rbac';
+import { canReadAnyModel, canReadModelContent, rolesAllowed } from '../auth/rbac';
 import { CascadeChart } from '../components/Charts';
 import { ErrorPanel } from '../components/ErrorPanel';
 import { Icon } from '../components/Icon';
 import { Card, DateTime, EmptyState, KeyValue, Notice, PageHeader, ProgressBar, Spinner, Stat } from '../components/ui';
 import { formatNumber, formatPercent } from '../lib/format';
-import { label, roleLabel, RUN_STATUS_LABEL } from '../lib/labels';
+import { COMPONENT_STATE_LABEL, label, roleLabel, RUN_STATUS_LABEL } from '../lib/labels';
 import { TO_CONSOLE } from '../lib/overview';
 import { normalizeCascade, normalizeResult } from '../lib/result';
 import {
@@ -30,6 +31,7 @@ import {
   runStage,
   servicesWithData,
   STAGE_TEXT,
+  withComponentNames,
   type PairCheck,
 } from '../lib/runOutcome';
 import { draftParamsFromRun } from '../lib/simulationLaunch';
@@ -57,7 +59,7 @@ export function SimulationRunPage() {
 }
 
 function RunView({ runId }: { runId: string }) {
-  const { can } = useAuth();
+  const { can, user } = useAuth();
   const canResult = can('GET /api/v1/simulation-runs/{run_id}/result');
   const canCreate = can('POST /api/v1/simulation-runs');
   const canCompare = can('POST /api/v1/simulation-comparisons');
@@ -73,6 +75,16 @@ function RunView({ runId }: { runId: string }) {
   const scenarios = useScenarios(can('GET /api/v1/scenarios'));
   const parameterSets = useParameterSets(can('GET /api/v1/parameter-sets'));
   const controlSets = useControlSets(can('GET /api/v1/control-sets'));
+
+  const modelAllowed = canReadAnyModel(user);
+  const model = useModelInfo(run.data?.model_id, completed && canResult && modelAllowed);
+  const modelForbidden = isApiError(model.error) && model.error.status === 403;
+  const componentAccess: 'yes' | 'no' | 'unknown' = !modelAllowed || modelForbidden
+    ? 'no'
+    : model.data
+      ? canReadModelContent(user, model.data.status) ? 'yes' : 'no'
+      : 'unknown';
+  const components = useAllComponents(run.data?.model_id, completed && canResult && componentAccess === 'yes');
 
   const normalized = useMemo(() => (result.data ? normalizeResult(result.data) : null), [result.data]);
   const steps = useMemo(() => (trace.data ? normalizeCascade(trace.data) : []), [trace.data]);
@@ -174,7 +186,21 @@ function RunView({ runId }: { runId: string }) {
         />
       </Card>
 
-      {completed && <Outcome canResult={canResult} result={result} normalized={normalized} trace={trace} steps={steps} scenarioName={scenarioName} csName={csName} run={r} />}
+      {completed && (
+        <Outcome
+          canResult={canResult}
+          result={result}
+          normalized={normalized}
+          trace={trace}
+          steps={steps}
+          scenarioName={scenarioName}
+          csName={csName}
+          run={r}
+          model={model}
+          components={components}
+          componentAccess={componentAccess}
+        />
+      )}
 
       {check && <PairSection check={check} treated={treated} canCompare={canCompare} onRetry={() => runs.refetch()} />}
 
@@ -185,7 +211,7 @@ function RunView({ runId }: { runId: string }) {
   );
 }
 
-function Outcome({ canResult, result, normalized, trace, steps, scenarioName, csName, run }: {
+function Outcome({ canResult, result, normalized, trace, steps, scenarioName, csName, run, model, components, componentAccess }: {
   canResult: boolean;
   result: ReturnType<typeof useRunResult>;
   normalized: ReturnType<typeof normalizeResult> | null;
@@ -194,6 +220,9 @@ function Outcome({ canResult, result, normalized, trace, steps, scenarioName, cs
   scenarioName: string;
   csName: string | null;
   run: { control_set_id: string | null };
+  model: ReturnType<typeof useModelInfo>;
+  components: ReturnType<typeof useAllComponents>;
+  componentAccess: 'yes' | 'no' | 'unknown';
 }) {
   if (!canResult) {
     return (
@@ -211,11 +240,15 @@ function Outcome({ canResult, result, normalized, trace, steps, scenarioName, cs
       </Card>
     );
   }
-  const summary = outcomeSummary(normalized, run, { scenario: scenarioName, controlSet: csName }, fmt);
-  const metrics = availableMetrics(normalized);
-  const states = componentStates(normalized);
+  const namedResult = withComponentNames(normalized, components.data?.items);
+  const summary = outcomeSummary(namedResult, run, { scenario: scenarioName, controlSet: csName }, fmt);
+  const metrics = availableMetrics(namedResult);
+  const states = componentStates(namedResult);
   const affected = states.affected;
-  const services = servicesWithData(normalized);
+  const services = servicesWithData(namedResult);
+  const modelError = model.error && (!isApiError(model.error) || model.error.status !== 403) ? model.error : null;
+  const componentError = components.error ?? modelError;
+  const componentLoading = !componentError && (componentAccess === 'unknown' || (componentAccess === 'yes' && components.isLoading));
 
   return (
     <>
@@ -237,11 +270,21 @@ function Outcome({ canResult, result, normalized, trace, steps, scenarioName, cs
 
       <div className="grid-2">
         <Card title="Затронутые активы">
+          {componentLoading && <Spinner inline label="Загрузка названий активов…" />}
+          {componentError && (
+            <div className="source-error" role="alert">
+              <strong>Не удалось загрузить названия активов.</strong>
+              <span className="small muted">Остальные показатели результата это не затрагивает.</span>
+              <ErrorPanel error={componentError} compact />
+              <button type="button" className="btn btn--sm" onClick={() => (model.error ? model.refetch() : components.refetch())}>Повторить</button>
+            </div>
+          )}
+          {componentAccess === 'no' && <p className="small muted">Названия активов недоступны вашей роли.</p>}
           {affected.length ? (
             <ul className="affected-list">
               {affected.map((a) => (
                 <li key={a.id}>
-                  <Icon name="alert" size={16} /> <span>{a.name}</span> <span className="muted small">состояние: {a.state}</span>
+                  <Icon name="alert" size={16} /> <span>{a.name}</span> <span className="muted small">состояние: {label(COMPONENT_STATE_LABEL, a.state)}</span>
                 </li>
               ))}
             </ul>
