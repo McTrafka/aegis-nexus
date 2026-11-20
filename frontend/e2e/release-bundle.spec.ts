@@ -8,8 +8,8 @@ import { expect, test } from '@playwright/test';
 // Маркеры JS-бандла, которые установщики frontend проверяют на сервере после установки, сверяются
 // здесь с настоящей production-сборкой (vite preview): из каждого установщика извлекаются функция
 // bundle_has (нормализация \uXXXX и кавычек — та же, что на сервере) и списки BUNDLE_MARKERS /
-// HOTFIX_MARKERS / STAGE2_MARKERS / STAGE3_MARKERS / STALE_MARKERS. Проверки прошлых релизов не
-// ослабляются: текущая сборка должна проходить проверки 0.6.1, 0.7.0 и 0.8.0.
+// HOTFIX_MARKERS / STAGE2_MARKERS / STAGE3_MARKERS / STAGE4_MARKERS / STALE_MARKERS. Проверки прошлых
+// релизов не ослабляются: текущая сборка должна проходить проверки 0.6.1, 0.7.0, 0.8.0 и 0.9.0.
 
 const installer = (name: string) => fileURLToPath(new URL(`../../${name}`, import.meta.url));
 
@@ -17,18 +17,21 @@ const CHECK = `
 set -euo pipefail
 STAGE2_MARKERS=()
 STAGE3_MARKERS=()
+STAGE4_MARKERS=()
 eval "$(grep -E '^(BUNDLE|HOTFIX|STALE)_MARKERS=' "$1")"
 eval "$(sed -n '/^STAGE2_MARKERS=(/,/)$/p' "$1")"
 eval "$(sed -n '/^STAGE3_MARKERS=(/,/)$/p' "$1")"
+eval "$(sed -n '/^STAGE4_MARKERS=(/,/)$/p' "$1")"
 eval "$(sed -n '/^bundle_has() {/,/^}/p' "$1")"
 BUNDLE="$(cat "$2")"
-(( \${#HOTFIX_MARKERS[@]} >= 5 && \${#STALE_MARKERS[@]} >= 1 && \${#STAGE2_MARKERS[@]} >= $3 && \${#STAGE3_MARKERS[@]} >= $4 ))
+(( \${#HOTFIX_MARKERS[@]} >= 5 && \${#STALE_MARKERS[@]} >= 1 && \${#STAGE2_MARKERS[@]} >= $3 && \${#STAGE3_MARKERS[@]} >= $4 && \${#STAGE4_MARKERS[@]} >= $5 ))
 for m in "\${BUNDLE_MARKERS[@]}"; do [[ "$BUNDLE" == *"$m"* ]] || { echo "missing ascii marker: $m" >&2; exit 1; }; done
 for m in "\${HOTFIX_MARKERS[@]}"; do bundle_has "$m" || { echo "missing 0.6.1 marker: $m" >&2; exit 1; }; done
 for m in "\${STAGE2_MARKERS[@]}"; do bundle_has "$m" || { echo "missing 0.7.0 marker: $m" >&2; exit 1; }; done
 for m in "\${STAGE3_MARKERS[@]}"; do bundle_has "$m" || { echo "missing 0.8.0 marker: $m" >&2; exit 1; }; done
+for m in "\${STAGE4_MARKERS[@]}"; do bundle_has "$m" || { echo "missing 0.9.0 marker: $m" >&2; exit 1; }; done
 for m in "\${STALE_MARKERS[@]}"; do if bundle_has "$m"; then echo "stale marker present: $m" >&2; exit 1; fi; done
-echo "bundle markers OK: \${#BUNDLE_MARKERS[@]}+\${#HOTFIX_MARKERS[@]}+\${#STAGE2_MARKERS[@]}+\${#STAGE3_MARKERS[@]} present, \${#STALE_MARKERS[@]} absent"
+echo "bundle markers OK: \${#BUNDLE_MARKERS[@]}+\${#HOTFIX_MARKERS[@]}+\${#STAGE2_MARKERS[@]}+\${#STAGE3_MARKERS[@]}+\${#STAGE4_MARKERS[@]} present, \${#STALE_MARKERS[@]} absent"
 `;
 
 async function productionBundle(request: import('@playwright/test').APIRequestContext): Promise<string> {
@@ -48,17 +51,18 @@ async function productionBundle(request: import('@playwright/test').APIRequestCo
   return file;
 }
 
-const run = (name: string, file: string, minStage2: number, minStage3 = 0) =>
-  execFileSync('bash', ['-c', CHECK, 'check', installer(name), file, String(minStage2), String(minStage3)], { encoding: 'utf8' });
+const run = (name: string, file: string, minStage2: number, minStage3 = 0, minStage4 = 0) =>
+  execFileSync('bash', ['-c', CHECK, 'check', installer(name), file, String(minStage2), String(minStage3), String(minStage4)], { encoding: 'utf8' });
 
-for (const [name, minStage2, minStage3] of [
-  ['install_frontend_0_6_1.sh', 0, 0],
-  ['install_frontend_0_7_0.sh', 6, 0],
-  ['install_frontend_0_8_0.sh', 6, 13],
+for (const [name, minStage2, minStage3, minStage4] of [
+  ['install_frontend_0_6_1.sh', 0, 0, 0],
+  ['install_frontend_0_7_0.sh', 6, 0, 0],
+  ['install_frontend_0_8_0.sh', 6, 13, 0],
+  ['install_frontend_0_9_0.sh', 6, 13, 9],
 ] as const) {
   test(`production-бандл проходит проверку маркеров ${name}`, async ({ request }) => {
     const file = await productionBundle(request);
-    expect(run(name, file, minStage2, minStage3)).toContain('bundle markers OK');
+    expect(run(name, file, minStage2, minStage3, minStage4)).toContain('bundle markers OK');
   });
 }
 
@@ -66,6 +70,25 @@ for (const [name, minStage2, minStage3] of [
 const escaped = (text: string) => [...text].map((c) => (c.charCodeAt(0) > 127 ? `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}` : c)).join('');
 const without = (bundle: string, text: string, replacement: string) =>
   bundle.split(text).join(replacement).split(escaped(text)).join(replacement);
+
+test('проверка 0.9.0 падает без маркера Workspace Infrastructure и при устаревшей строке', async ({ request }) => {
+  const file = await productionBundle(request);
+  const real = readFileSync(file, 'utf8');
+  const dir = mkdtempSync(join(tmpdir(), 'aegis-bundle-bad-0-9-0-'));
+  for (const [marker, replacement] of [
+    ['/workspace/infrastructure', '/workspace/infra'],
+    ['Открыть цифровую модель', 'Открыть модель'],
+    ['При отказе пострадают ', 'Отказ затронет '],
+    ['Название актива недоступно', 'Неизвестный актив'],
+  ] as const) {
+    const missing = join(dir, `missing-${replacement.replace(/\W/g, '_')}.js`);
+    writeFileSync(missing, without(real, marker, replacement), 'utf8');
+    expect(() => run('install_frontend_0_9_0.sh', missing, 6, 13, 9)).toThrow(new RegExp(`missing 0\\.9\\.0 marker: ${marker.replace(/[/.*+?^${}()|[\]\\]/g, '\\$&')}`));
+  }
+  const stale = join(dir, 'stale.js');
+  writeFileSync(stale, `${real}\n"Обновите frontend"`, 'utf8');
+  expect(() => run('install_frontend_0_9_0.sh', stale, 6, 13, 9)).toThrow(/stale marker present: Обновите frontend/);
+});
 
 test('проверка 0.8.0 падает без маркера Workspace Stage 3, при старой формулировке и при устаревшей строке', async ({ request }) => {
   const file = await productionBundle(request);
