@@ -3957,6 +3957,289 @@
         "title": "LiveResponse",
         "type": "object"
       },
+      "LlmDraftAccept": {
+        "additionalProperties": false,
+        "description": "What the reviewer kept after editing the draft, and the import that carries it.",
+        "properties": {
+          "components_kept": {
+            "maximum": 100000.0,
+            "minimum": 0.0,
+            "title": "Components Kept",
+            "type": "integer"
+          },
+          "dependencies_kept": {
+            "maximum": 100000.0,
+            "minimum": 0.0,
+            "title": "Dependencies Kept",
+            "type": "integer"
+          },
+          "dependencies_removed": {
+            "maximum": 100000.0,
+            "minimum": 0.0,
+            "title": "Dependencies Removed",
+            "type": "integer"
+          },
+          "dependencies_reversed": {
+            "maximum": 100000.0,
+            "minimum": 0.0,
+            "title": "Dependencies Reversed",
+            "type": "integer"
+          },
+          "import_id": {
+            "format": "uuid",
+            "title": "Import Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "import_id",
+          "components_kept",
+          "dependencies_kept",
+          "dependencies_removed",
+          "dependencies_reversed"
+        ],
+        "title": "LlmDraftAccept",
+        "type": "object"
+      },
+      "LlmDraftAccepted": {
+        "properties": {
+          "accepted": {
+            "const": true,
+            "default": true,
+            "title": "Accepted",
+            "type": "boolean"
+          },
+          "import_id": {
+            "format": "uuid",
+            "title": "Import Id",
+            "type": "string"
+          },
+          "job_id": {
+            "format": "uuid",
+            "title": "Job Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "import_id"
+        ],
+        "title": "LlmDraftAccepted",
+        "type": "object"
+      },
+      "LlmDraftJobAccepted": {
+        "properties": {
+          "job_id": {
+            "format": "uuid",
+            "title": "Job Id",
+            "type": "string"
+          },
+          "status": {
+            "const": "queued",
+            "default": "queued",
+            "title": "Status",
+            "type": "string"
+          },
+          "status_url": {
+            "title": "Status Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "status_url"
+        ],
+        "title": "LlmDraftJobAccepted",
+        "type": "object"
+      },
+      "LlmDraftJobError": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "detail"
+        ],
+        "title": "LlmDraftJobError",
+        "type": "object"
+      },
+      "LlmDraftJobRead": {
+        "properties": {
+          "ai_generated": {
+            "const": true,
+            "default": true,
+            "title": "Ai Generated",
+            "type": "boolean"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LlmDraftJobError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "job_id": {
+            "format": "uuid",
+            "title": "Job Id",
+            "type": "string"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LlmDraftResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "status",
+          "created_at"
+        ],
+        "title": "LlmDraftJobRead",
+        "type": "object"
+      },
+      "LlmDraftRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "text": {
+            "maxLength": 50000,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "LlmDraftRequest",
+        "type": "object"
+      },
+      "LlmDraftResult": {
+        "properties": {
+          "ai_generated": {
+            "const": true,
+            "default": true,
+            "title": "Ai Generated",
+            "type": "boolean"
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Counts",
+            "type": "object"
+          },
+          "defaults_applied": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Defaults Applied",
+            "type": "array"
+          },
+          "draft": {
+            "additionalProperties": true,
+            "title": "Draft",
+            "type": "object"
+          },
+          "input_sha256": {
+            "title": "Input Sha256",
+            "type": "string"
+          },
+          "llm_model": {
+            "title": "Llm Model",
+            "type": "string"
+          },
+          "validation": {
+            "additionalProperties": true,
+            "title": "Validation",
+            "type": "object"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "llm_model",
+          "input_sha256",
+          "counts",
+          "warnings",
+          "defaults_applied",
+          "validation",
+          "draft"
+        ],
+        "title": "LlmDraftResult",
+        "type": "object"
+      },
       "LoginRequest": {
         "additionalProperties": false,
         "properties": {
@@ -6412,7 +6695,7 @@
   "info": {
     "description": "AEGIS NEXUS API with local synthetic-only ML analytics.",
     "title": "AEGIS NEXUS API",
-    "version": "0.16.0-working"
+    "version": "0.17.0-working"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -6781,6 +7064,144 @@
           }
         },
         "summary": "Upload Import",
+        "tags": [
+          "Imports"
+        ]
+      }
+    },
+    "/api/v1/imports/llm-draft": {
+      "post": {
+        "operationId": "create_llm_draft_api_v1_imports_llm_draft_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LlmDraftRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LlmDraftJobAccepted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Llm Draft",
+        "tags": [
+          "Imports"
+        ]
+      }
+    },
+    "/api/v1/imports/llm-draft/{job_id}": {
+      "get": {
+        "operationId": "get_llm_draft_api_v1_imports_llm_draft__job_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LlmDraftJobRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Llm Draft",
+        "tags": [
+          "Imports"
+        ]
+      }
+    },
+    "/api/v1/imports/llm-draft/{job_id}/accept": {
+      "post": {
+        "description": "Record that a human reviewed the draft and uploaded the edited batch as an import.\n\nThe edited batch itself goes through the regular upload, validate, preview and commit\nworkflow; this call only links the two in the audit log. Nothing is created here.",
+        "operationId": "accept_llm_draft_api_v1_imports_llm_draft__job_id__accept_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LlmDraftAccept"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LlmDraftAccepted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Accept Llm Draft",
         "tags": [
           "Imports"
         ]

@@ -558,3 +558,10 @@ def test_accept_rejects_foreign_import_unfinished_job_and_missing_csrf(api, monk
     assert client.post(f"{URL}/{uuid4()}/accept", json=ACCEPT, headers=HEADERS).status_code == 404
     extra = client.post(f"{URL}/{job_id}/accept", json={**ACCEPT, "x": 1}, headers=HEADERS)
     assert extra.status_code == 422
+
+
+def test_endpoints_are_part_of_the_published_contract() -> None:
+    paths = app.openapi()["paths"]
+    assert "post" in paths["/api/v1/imports/llm-draft"]
+    assert "get" in paths["/api/v1/imports/llm-draft/{job_id}"]
+    assert "post" in paths["/api/v1/imports/llm-draft/{job_id}/accept"]

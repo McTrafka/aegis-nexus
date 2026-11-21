@@ -1,8 +1,7 @@
 """Experimental endpoints: AI draft of an import batch from a text description (async job).
 
-Hidden from the frozen OpenAPI contract on purpose (``include_in_schema=False``): the
-contract may only change together with the frontend contract copy, generated types and
-contract tests, which is a decision for the Project Lead. Disabled by default.
+Part of the published contract since 0.17.0-working (additive: three operations under
+/imports/llm-draft). Disabled by default.
 """
 
 from __future__ import annotations
@@ -26,7 +25,7 @@ from aegis_nexus.problem import ProblemException
 from aegis_nexus.settings import get_settings
 
 
-router = APIRouter(prefix="/imports", tags=["Imports"], include_in_schema=False)
+router = APIRouter(prefix="/imports", tags=["Imports"])
 
 ImportUploader = Annotated[
     AuthenticatedUser,

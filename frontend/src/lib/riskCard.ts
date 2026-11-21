@@ -2,7 +2,7 @@
 //
 // Чистая presentation-логика без React: приоритет и фильтры списка, оценка до/после мер,
 // порядок и просрочка мер реагирования, владелец, расшифровка asset_ids по компонентам модели.
-// Только поля OpenAPI 0.16.0-working (RiskRead, AssessmentRead, ActionRead, ComponentRead).
+// Только поля OpenAPI 0.17.0-working (RiskRead, AssessmentRead, ActionRead, ComponentRead).
 // Никаких собственных индексов, процентов эффективности и других неподтверждённых метрик.
 
 import type { ActionRead, AssessmentRead, ComponentRead, RiskRead } from '../api/types';

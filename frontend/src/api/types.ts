@@ -132,7 +132,7 @@ export type ActionRead = S['ActionRead'];
 export type ActionPage = S['ActionPage'];
 
 /**
- * Ответы, которые в OpenAPI 0.16.0-working описаны как `object` без схемы:
+ * Ответы, которые в OpenAPI 0.17.0-working описаны как `object` без схемы:
  * result, cascade-trace, simulation-comparisons, ml-capabilities,
  * simulation-capabilities, publication/approve. Читаются через нормализаторы (src/lib).
  */
