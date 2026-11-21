@@ -86,6 +86,9 @@ class Settings(BaseSettings):
     llm_model: str = "qwen2.5:7b-instruct"
     llm_timeout_seconds: int = Field(default=180, ge=5, le=600)
     llm_max_input_chars: int = Field(default=12000, ge=500, le=50000)
+    # Drafts run in a single in-process worker; at most this many may wait or run at once.
+    llm_max_active_jobs: int = Field(default=3, ge=1, le=20)
+    llm_job_ttl_seconds: int = Field(default=3600, ge=60, le=86400)
 
     def ml_split_key_id_value(self) -> str | None:
         """The configured split key ID when it is exactly 64 lowercase hex characters, else None."""

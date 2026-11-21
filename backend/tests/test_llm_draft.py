@@ -5,6 +5,7 @@ from __future__ import annotations
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import threading
+import time
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
@@ -20,6 +21,7 @@ from aegis_nexus.llm_draft import (
     normalize_name,
     validate_draft,
 )
+from aegis_nexus.llm_draft_jobs import QUEUE
 from aegis_nexus.main import app
 from aegis_nexus.permissions import Role
 from aegis_nexus.security import hash_token
@@ -310,6 +312,7 @@ def api(monkeypatch):
     settings = Settings(llm_draft_enabled=True, llm_base_url="http://ollama:11434", llm_model="m:1")
     monkeypatch.setattr("aegis_nexus.routers.llm_draft.get_settings", lambda: settings)
     monkeypatch.setattr("aegis_nexus.authorization.audit_permission_denied", lambda **kw: None)
+    QUEUE.reset()
 
     def fake_generate(text, **kwargs):
         return generate_draft(text, chat=lambda *a: json.dumps(GOOD_RAW), **kwargs)
@@ -317,82 +320,241 @@ def api(monkeypatch):
     monkeypatch.setattr("aegis_nexus.routers.llm_draft.generate_draft", fake_generate)
     monkeypatch.setattr(
         "aegis_nexus.routers.llm_draft._audit",
-        lambda user, request, *, result, details: audit.append({"result": result, "details": details}),
+        lambda user, correlation_id, *, action, object_type, object_id, result, details: audit.append(
+            {"action": action, "result": result, "details": details}
+        ),
     )
-    state = {"role": Role.MODELER}
-    app.dependency_overrides[current_user_from_request] = lambda: _user(state["role"])
+    state = {"role": Role.MODELER, "user": _user(Role.MODELER)}
+
+    def current():
+        user = state["user"]
+        return AuthenticatedUser(
+            id=user.id, organization_id=user.organization_id, username=user.username,
+            roles=frozenset({state["role"]}), session_id=user.session_id,
+            csrf_token_hash=user.csrf_token_hash,
+        )
+
+    app.dependency_overrides[current_user_from_request] = current
     client = TestClient(app, base_url="https://testserver")
     client.cookies.set(settings.csrf_cookie_name, CSRF)
     yield client, audit, state, settings
     app.dependency_overrides.clear()
+    QUEUE.reset()
 
 
-def test_endpoint_returns_a_labelled_draft_and_audits_without_the_text(api) -> None:
+HEADERS = {"X-CSRF-Token": CSRF}
+
+
+def _submit(client, body=BODY):
+    response = client.post(URL, json=body, headers=HEADERS)
+    assert response.status_code == 202, response.text
+    return response.json()["job_id"]
+
+
+def _wait(client, job_id, timeout=5.0):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        body = client.get(f"{URL}/{job_id}").json()
+        if body["status"] in {"succeeded", "failed"}:
+            return body
+        time.sleep(0.02)
+    raise AssertionError("job did not finish")
+
+
+def test_post_returns_202_and_the_job_yields_a_labelled_draft(api) -> None:
     client, audit, _, _ = api
-    response = client.post(URL, json=BODY, headers={"X-CSRF-Token": CSRF})
-    assert response.status_code == 200, response.text
-    body = response.json()
-    assert body["ai_generated"] is True
-    assert body["llm_model"] == "m:1"
-    assert body["validation"]["status"] == "valid"
-    assert body["draft"]["schema_version"] == "1.0"
-    assert body["defaults_applied"]
-    assert audit[0]["result"] == "success"
+    response = client.post(URL, json=BODY, headers=HEADERS)
+    assert response.status_code == 202
+    accepted = response.json()
+    assert accepted["status"] == "queued"
+    assert accepted["status_url"].endswith(accepted["job_id"])
+    body = _wait(client, accepted["job_id"])
+    assert body["status"] == "succeeded" and body["ai_generated"] is True
+    result = body["result"]
+    assert result["ai_generated"] is True and result["llm_model"] == "m:1"
+    assert result["validation"]["status"] == "valid"
+    assert result["draft"]["schema_version"] == "1.0"
+    assert result["defaults_applied"]
+    assert audit[0]["action"] == "imports.llm_draft" and audit[0]["result"] == "success"
     assert BODY["text"] not in json.dumps(audit)
-    assert audit[0]["details"]["input_sha256"] == body["input_sha256"]
+    assert audit[0]["details"]["input_sha256"] == result["input_sha256"]
 
 
-def test_endpoint_does_not_write_anything_but_the_audit_event(api, monkeypatch) -> None:
-    client, _, _, _ = api
-
-    def no_database():
-        raise AssertionError("the draft endpoint must not touch the database")
-
-    monkeypatch.setattr("aegis_nexus.routers.llm_draft.get_engine", no_database)
-    assert client.post(URL, json=BODY, headers={"X-CSRF-Token": CSRF}).status_code == 200
-
-
-def test_endpoint_requires_csrf_and_import_upload_permission(api) -> None:
-    client, _, state, _ = api
-    assert client.post(URL, json=BODY).status_code == 403
-    state["role"] = Role.VIEWER
-    assert client.post(URL, json=BODY, headers={"X-CSRF-Token": CSRF}).status_code == 403
-    state["role"] = Role.ANALYST
-    assert client.post(URL, json=BODY, headers={"X-CSRF-Token": CSRF}).status_code == 403
-    state["role"] = Role.ADMIN
-    assert client.post(URL, json=BODY, headers={"X-CSRF-Token": CSRF}).status_code == 200
-
-
-def test_endpoint_is_disabled_by_default(api, monkeypatch) -> None:
-    client, _, _, _ = api
-    monkeypatch.setattr("aegis_nexus.routers.llm_draft.get_settings", lambda: Settings())
-    response = client.post(URL, json=BODY, headers={"X-CSRF-Token": CSRF})
-    assert response.status_code == 503
-    assert response.json()["code"] == "llm_draft.disabled"
-    assert Settings().llm_draft_enabled is False
-
-
-def test_endpoint_reports_busy_and_model_failure(api, monkeypatch) -> None:
+def test_job_failure_is_reported_and_audited(api, monkeypatch) -> None:
     client, audit, _, _ = api
-    from aegis_nexus.routers import llm_draft as router_module
-
-    router_module._SLOT.acquire()
-    try:
-        busy = client.post(URL, json=BODY, headers={"X-CSRF-Token": CSRF})
-        assert busy.status_code == 429
-    finally:
-        router_module._SLOT.release()
 
     def down(text, **kwargs):
         raise LlmDraftError(status=503, code="llm_draft.unavailable", title="t", detail="d")
 
     monkeypatch.setattr("aegis_nexus.routers.llm_draft.generate_draft", down)
-    response = client.post(URL, json=BODY, headers={"X-CSRF-Token": CSRF})
-    assert response.status_code == 503
-    assert response.json()["code"] == "llm_draft.unavailable"
-    assert audit[-1]["result"] == "failure"
-    assert audit[-1]["details"]["error"] == "llm_draft.unavailable"
+    body = _wait(client, _submit(client))
+    assert body["status"] == "failed" and body["result"] is None
+    assert body["error"]["code"] == "llm_draft.unavailable"
+    assert audit[-1]["result"] == "failure" and audit[-1]["details"]["error"] == "llm_draft.unavailable"
 
 
-def test_endpoint_is_not_part_of_the_frozen_openapi_contract() -> None:
-    assert "/api/v1/imports/llm-draft" not in app.openapi()["paths"]
+def test_unexpected_worker_error_does_not_kill_the_worker(api, monkeypatch) -> None:
+    client, _, _, _ = api
+
+    def boom(text, **kwargs):
+        raise RuntimeError("secret internals")
+
+    monkeypatch.setattr("aegis_nexus.routers.llm_draft.generate_draft", boom)
+    body = _wait(client, _submit(client))
+    assert body["status"] == "failed"
+    assert "secret internals" not in json.dumps(body)
+    monkeypatch.setattr(
+        "aegis_nexus.routers.llm_draft.generate_draft",
+        lambda text, **kw: generate_draft(text, chat=lambda *a: json.dumps(GOOD_RAW), **kw),
+    )
+    assert _wait(client, _submit(client))["status"] == "succeeded"
+
+
+def test_post_does_not_block_on_the_model(api, monkeypatch) -> None:
+    client, _, _, _ = api
+    gate = threading.Event()
+
+    def slow(text, **kwargs):
+        gate.wait(5)
+        return generate_draft(text, chat=lambda *a: json.dumps(GOOD_RAW), **kwargs)
+
+    monkeypatch.setattr("aegis_nexus.routers.llm_draft.generate_draft", slow)
+    job_id = _submit(client)
+    assert client.get(f"{URL}/{job_id}").json()["status"] in {"queued", "running"}
+    gate.set()
+    assert _wait(client, job_id)["status"] == "succeeded"
+
+
+def test_queue_limit_returns_429(api, monkeypatch) -> None:
+    client, _, _, settings = api
+    gate = threading.Event()
+    monkeypatch.setattr(
+        "aegis_nexus.routers.llm_draft.generate_draft",
+        lambda text, **kw: (gate.wait(5), generate_draft(text, chat=lambda *a: json.dumps(GOOD_RAW), **kw))[1],
+    )
+    ids = [_submit(client) for _ in range(settings.llm_max_active_jobs)]
+    busy = client.post(URL, json=BODY, headers=HEADERS)
+    assert busy.status_code == 429 and busy.json()["code"] == "llm_draft.busy"
+    gate.set()
+    for job_id in ids:
+        _wait(client, job_id)
+    assert client.post(URL, json=BODY, headers=HEADERS).status_code == 202
+
+
+def test_job_is_visible_only_to_its_creator(api) -> None:
+    client, _, state, _ = api
+    job_id = _submit(client)
+    _wait(client, job_id)
+    state["user"] = _user(Role.MODELER)
+    response = client.get(f"{URL}/{job_id}")
+    assert response.status_code == 404 and response.json()["code"] == "llm_draft.job_not_found"
+    assert client.get(f"{URL}/{uuid4()}").status_code == 404
+
+
+def test_endpoints_require_csrf_and_import_upload_permission(api) -> None:
+    client, _, state, _ = api
+    assert client.post(URL, json=BODY).status_code == 403
+    for role in (Role.VIEWER, Role.ANALYST):
+        state["role"] = role
+        assert client.post(URL, json=BODY, headers=HEADERS).status_code == 403
+        assert client.get(f"{URL}/{uuid4()}").status_code == 403
+    state["role"] = Role.ADMIN
+    assert client.post(URL, json=BODY, headers=HEADERS).status_code == 202
+
+
+def test_input_is_checked_before_queueing(api) -> None:
+    client, _, _, _ = api
+    short = client.post(URL, json={"text": "коротко"}, headers=HEADERS)
+    assert short.status_code == 422 and short.json()["code"] == "llm_draft.text_length_invalid"
+    long = client.post(URL, json={"text": "а" * 12001}, headers=HEADERS)
+    assert long.status_code == 422
+
+
+def test_external_endpoint_is_refused_before_queueing(api, monkeypatch) -> None:
+    client, _, _, _ = api
+    external = Settings(llm_draft_enabled=True, llm_base_url="https://api.example.com")
+    monkeypatch.setattr("aegis_nexus.routers.llm_draft.get_settings", lambda: external)
+    response = client.post(URL, json=BODY, headers=HEADERS)
+    assert response.status_code in {400, 422, 503}
+    assert response.json()["code"].startswith("llm_draft.")
+
+
+def test_endpoints_are_disabled_by_default(api, monkeypatch) -> None:
+    client, _, _, _ = api
+    monkeypatch.setattr("aegis_nexus.routers.llm_draft.get_settings", lambda: Settings())
+    for response in (client.post(URL, json=BODY, headers=HEADERS), client.get(f"{URL}/{uuid4()}")):
+        assert response.status_code == 503 and response.json()["code"] == "llm_draft.disabled"
+    assert Settings().llm_draft_enabled is False
+
+
+class _FakeEngine:
+    """Stands in for the database in the accept tests; records executed audit rows."""
+
+    def __init__(self, import_row) -> None:
+        self.import_row = import_row
+        self.audits: list[dict] = []
+
+    def begin(self):
+        engine = self
+
+        class Connection:
+            def __enter__(self_inner):
+                return self_inner
+
+            def __exit__(self_inner, *args):
+                return False
+
+            def execute(self_inner, statement, params=None):
+                class Result:
+                    def first(_):
+                        return engine.import_row
+
+                return Result()
+
+        return Connection()
+
+
+def _patch_accept_db(monkeypatch, import_row):
+    engine = _FakeEngine(import_row)
+    monkeypatch.setattr("aegis_nexus.routers.llm_draft.get_engine", lambda: engine)
+    monkeypatch.setattr(
+        "aegis_nexus.routers.llm_draft.append_audit",
+        lambda connection, **kw: engine.audits.append(kw),
+    )
+    return engine
+
+
+ACCEPT = {
+    "import_id": str(uuid4()), "components_kept": 4, "dependencies_kept": 2,
+    "dependencies_removed": 1, "dependencies_reversed": 1,
+}
+
+
+def test_accept_audits_the_link_between_draft_and_import(api, monkeypatch) -> None:
+    client, _, _, _ = api
+    job_id = _submit(client)
+    result = _wait(client, job_id)["result"]
+    engine = _patch_accept_db(monkeypatch, ("a" * 64,))
+    response = client.post(f"{URL}/{job_id}/accept", json=ACCEPT, headers=HEADERS)
+    assert response.status_code == 200, response.text
+    event = engine.audits[0]
+    assert event["action"] == "imports.llm_draft.accept"
+    assert str(event["object_id"]) == ACCEPT["import_id"]
+    assert event["details"]["input_sha256"] == result["input_sha256"]
+    assert event["details"]["import_content_sha256"] == "a" * 64
+    assert event["details"]["ai_counts"] == result["counts"]
+    assert event["details"]["reviewer_reported"]["dependencies_reversed"] == 1
+    assert BODY["text"] not in json.dumps(event, default=str)
+
+
+def test_accept_rejects_foreign_import_unfinished_job_and_missing_csrf(api, monkeypatch) -> None:
+    client, _, _, _ = api
+    job_id = _submit(client)
+    _wait(client, job_id)
+    _patch_accept_db(monkeypatch, None)
+    missing = client.post(f"{URL}/{job_id}/accept", json=ACCEPT, headers=HEADERS)
+    assert missing.status_code == 404 and missing.json()["code"] == "llm_draft.import_not_found"
+    assert client.post(f"{URL}/{job_id}/accept", json=ACCEPT).status_code == 403
+    assert client.post(f"{URL}/{uuid4()}/accept", json=ACCEPT, headers=HEADERS).status_code == 404
+    extra = client.post(f"{URL}/{job_id}/accept", json={**ACCEPT, "x": 1}, headers=HEADERS)
+    assert extra.status_code == 422
