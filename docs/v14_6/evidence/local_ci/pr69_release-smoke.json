@@ -1,0 +1,70 @@
+{
+ "pr": "69",
+ "job": "release-smoke",
+ "job_name": "Release · V14 external dataset smoke",
+ "merge_sha": "1fb0fc946a82754ca3a02c2138bd105461161f13",
+ "base_sha": "63130797889ea7775db57dd203e2ee4257799c36",
+ "seconds": 31,
+ "steps": [
+  {
+   "i": 0,
+   "name": "actions/checkout@v4",
+   "status": "emulated"
+  },
+  {
+   "i": 1,
+   "name": "actions/setup-python@v5",
+   "status": "emulated"
+  },
+  {
+   "i": 2,
+   "name": "Install backend",
+   "status": "passed"
+  },
+  {
+   "i": 3,
+   "name": "Database, accounts and API (synthetic CI data only)",
+   "status": "passed"
+  },
+  {
+   "i": 4,
+   "name": "Run V14 external dataset smoke",
+   "status": "passed"
+  },
+  {
+   "i": 5,
+   "name": "V14.6a release checks (read-only SQL)",
+   "status": "passed"
+  },
+  {
+   "i": 6,
+   "name": "V14.6a release smoke (no mapping, no external training)",
+   "status": "passed"
+  },
+  {
+   "i": 7,
+   "name": "V14.6b release checks after 0012 (read-only SQL, worker NOLOGIN, 0 prepare jobs)",
+   "status": "passed"
+  },
+  {
+   "i": 8,
+   "name": "V14.6b.1 security checks after 0013 (SECURITY DEFINER search_path, no TEMP/CREATE, read-only)",
+   "status": "passed"
+  },
+  {
+   "i": 9,
+   "name": "V14.6b.2 security checks after 0014 (non-superuser NOLOGIN function owner, EXECUTE matrix, read-only)",
+   "status": "passed"
+  },
+  {
+   "i": 10,
+   "name": "V14.6b.2 restore verification with owners and privileges (PostgreSQL 17 client tools)",
+   "status": "passed"
+  },
+  {
+   "i": 11,
+   "name": "No mapping, prepare job or training row was created by the smokes",
+   "status": "passed"
+  }
+ ]
+}

@@ -1,0 +1,70 @@
+{
+ "pr": "70",
+ "job": "rollback-compat-0162",
+ "job_name": "Release · 0.16.1 on the 0014 schema",
+ "merge_sha": "cd153186610b28e562c7ec5e523d41fe69f6f826",
+ "base_sha": "63130797889ea7775db57dd203e2ee4257799c36",
+ "seconds": 66,
+ "steps": [
+  {
+   "i": 0,
+   "name": "actions/checkout@v4",
+   "status": "emulated"
+  },
+  {
+   "i": 1,
+   "name": "actions/setup-python@v5",
+   "status": "emulated"
+  },
+  {
+   "i": 2,
+   "name": "Baseline tree (V14.6b.1 release 52f61b76, API 0.16.1-working)",
+   "status": "passed"
+  },
+  {
+   "i": 3,
+   "name": "0.16.1 PostgreSQL suites on 0001-0014 (API, governance, mapping, preparation, worker)",
+   "status": "passed"
+  },
+  {
+   "i": 4,
+   "name": "Build the 0.16.1 API image",
+   "status": "passed"
+  },
+  {
+   "i": 5,
+   "name": "Database 0001-0014 (release migrations), accounts (synthetic CI data only)",
+   "status": "passed"
+  },
+  {
+   "i": 6,
+   "name": "Security and release checks on 0014 before 0.16.1 runs",
+   "status": "passed"
+  },
+  {
+   "i": 7,
+   "name": "Start the 0.16.1 API image on the 0014 database (hardened as in compose)",
+   "status": "passed"
+  },
+  {
+   "i": 8,
+   "name": "0.16.1 smoke — external dataset upload, profiling, governance, two-person approval",
+   "status": "passed"
+  },
+  {
+   "i": 9,
+   "name": "0.16.1 V14.6a release checks and release smoke",
+   "status": "passed"
+  },
+  {
+   "i": 10,
+   "name": "0013/0014 invariants intact after 0.16.1 ran",
+   "status": "passed"
+  },
+  {
+   "i": 11,
+   "name": "0.16.1 API log (on failure)",
+   "status": "passed"
+  }
+ ]
+}
