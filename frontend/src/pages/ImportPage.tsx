@@ -1,5 +1,6 @@
 // Импорт инфраструктуры (ТЗ 5.3): загрузка JSON / CSV-пакета → проверка → предпросмотр
 // отчёта → создание draft-модели. Только операции /api/v1/imports из OpenAPI.
+// Дополнительно: экспериментальный AI-черновик из текста (/imports/llm-draft) с обязательной проверкой человеком.
 // Импорт можно продолжить по ссылке ?import=<import_id>.
 
 import { useMemo, useState, type ChangeEvent } from 'react';
@@ -11,6 +12,7 @@ import { DataTable, type Column } from '../components/DataTable';
 import { ErrorPanel } from '../components/ErrorPanel';
 import { Icon } from '../components/Icon';
 import { Card, Checksum, ConfirmDialog, EmptyState, Id, KeyValue, Notice, PageHeader, Spinner, StatusBadge } from '../components/ui';
+import { LlmDraftPanel } from '../components/LlmDraftPanel';
 import { useToast } from '../components/Toast';
 import { downloadJson } from '../lib/download';
 import { formatNumber } from '../lib/format';
@@ -97,9 +99,12 @@ export function ImportPage() {
       <Steps current={step} />
 
       {!importId ? (
-        <Card title="Загрузка файлов">
-          <UploadStep onUploaded={(id) => { toast('Файлы загружены'); setImport(id); }} />
-        </Card>
+        <>
+          <Card title="Загрузка файлов">
+            <UploadStep onUploaded={(id) => { toast('Файлы загружены'); setImport(id); }} />
+          </Card>
+          <LlmDraftPanel onImported={(id) => { toast('Проверенный AI-черновик загружен как импорт'); setImport(id); }} />
+        </>
       ) : preview.isLoading ? (
         <Spinner label="Загрузка импорта…" />
       ) : preview.error || !p ? (

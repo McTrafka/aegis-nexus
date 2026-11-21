@@ -145,6 +145,27 @@ test('импорт: загрузка → проверка → предпросм
   expect(violations).toEqual([]);
 });
 
+test('AI-черновик: фоновая задача → проверка человеком → обычный импорт', async ({ page: pg }) => {
+  const { violations, llmAccepted } = await mockApi(pg, { loggedIn: true });
+  await pg.goto('/console/infrastructure/import');
+  const generate = pg.getByRole('button', { name: 'Сгенерировать черновик' });
+  await expect(generate).toBeDisabled();
+  await pg.getByLabel('Описание инфраструктуры').fill('Платёжный шлюз зависит от процессинга. Процессинг использует базу данных.');
+  await generate.click();
+  await expect(pg.getByText(/Статус:/)).toBeVisible();
+  await expect(pg.getByText(/Связи надёжны слабо/)).toBeVisible({ timeout: 15000 });
+  await expect(pg.getByText('AI · не проверено').first()).toBeVisible();
+  const upload = pg.getByRole('button', { name: 'Загрузить как импорт' });
+  await expect(upload).toBeDisabled(); // без подтверждения проверки импорт невозможен
+  await pg.getByRole('checkbox', { name: 'Оставить компонент БД процессинга' }).uncheck();
+  await pg.getByRole('button', { name: 'Развернуть' }).first().click();
+  await pg.getByLabel('Я проверил компоненты и направление каждой связи').check();
+  await upload.click();
+  await expect(pg.getByText('Проверка ещё не выполнялась')).toBeVisible();
+  expect(llmAccepted).toEqual([{ import_id: 'abababab-abab-4bab-8bab-abababababab', components_kept: 2, dependencies_kept: 1, dependencies_removed: 1, dependencies_reversed: 1 }]);
+  expect(violations).toEqual([]);
+});
+
 test('сценарий и parameter set: создание draft и публикация по ETag', async ({ page: pg }) => {
   const { violations } = await mockApi(pg, { loggedIn: true });
   await pg.goto('/console/simulation/scenarios');

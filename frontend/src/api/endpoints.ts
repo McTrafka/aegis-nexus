@@ -71,6 +71,9 @@ export const endpoints = {
     validate: (id: string) => `/imports/${enc(id)}/validate`,
     preview: (id: string) => `/imports/${enc(id)}/preview`,
     commit: (id: string) => `/imports/${enc(id)}/commit`,
+    llmDraft: '/imports/llm-draft',
+    llmDraftJob: (id: string) => `/imports/llm-draft/${enc(id)}`,
+    llmDraftAccept: (id: string) => `/imports/llm-draft/${enc(id)}/accept`,
   },
   externalDatasets: {
     uploads: '/ml/external-datasets/uploads',

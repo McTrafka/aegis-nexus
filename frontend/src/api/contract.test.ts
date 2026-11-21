@@ -550,6 +550,29 @@ describe('imports', () => {
   });
 });
 
+describe('imports: LLM draft (async job)', () => {
+  const JOB = 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcdcd';
+  const IMP = 'abababab-abab-4bab-8bab-abababababab';
+  it('create: JSON-тело только из полей схемы', async () => {
+    const r = await call(() => api.imports.llmDraftCreate('Платёжный шлюз зависит от процессинга', 'Черновик'));
+    expect([r.method, r.url]).toEqual(['POST', '/api/v1/imports/llm-draft']);
+    expect(r.body).toEqual({ text: 'Платёжный шлюз зависит от процессинга', name: 'Черновик' });
+    recorded = [];
+    const bare = await call(() => api.imports.llmDraftCreate('Платёжный шлюз зависит от процессинга'));
+    expect(bare.body).toEqual({ text: 'Платёжный шлюз зависит от процессинга' });
+  });
+  it('job: GET по идентификатору', async () => {
+    const r = await call(() => api.imports.llmDraftJob(JOB));
+    expect([r.method, r.url]).toEqual(['GET', `/api/v1/imports/llm-draft/${JOB}`]);
+  });
+  it('accept: отбрасывает лишние поля', async () => {
+    const body = { import_id: IMP, components_kept: 3, dependencies_kept: 2, dependencies_removed: 1, dependencies_reversed: 1, extra: 1 };
+    const r = await call(() => api.imports.llmDraftAccept(JOB, body as never));
+    expect([r.method, r.url]).toEqual(['POST', `/api/v1/imports/llm-draft/${JOB}/accept`]);
+    expect(r.body).toEqual({ import_id: IMP, components_kept: 3, dependencies_kept: 2, dependencies_removed: 1, dependencies_reversed: 1 });
+  });
+});
+
 describe('scenario and parameter set editors', () => {
   const SID = '12341234-1234-4234-8234-123412341234';
   it('scenario create: seeds, recoveries, common-cause — только поля схемы', async () => {

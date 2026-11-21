@@ -67,6 +67,11 @@ export type DatasetRead = S['DatasetRead'];
 export type ImportUploaded = S['ImportUploaded'];
 export type ImportValidationAccepted = S['ImportValidationAccepted'];
 export type ImportPreview = S['ImportPreview'];
+export type LlmDraftJobAccepted = S['LlmDraftJobAccepted'];
+export type LlmDraftJobRead = S['LlmDraftJobRead'];
+export type LlmDraftResult = S['LlmDraftResult'];
+export type LlmDraftAccept = S['LlmDraftAccept'];
+export type LlmDraftAccepted = S['LlmDraftAccepted'];
 export type ImportCommitted = S['ImportCommitted'];
 
 export type ExternalDatasetAssetRead = S['ExternalDatasetAssetRead'];

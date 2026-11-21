@@ -29,6 +29,7 @@ export const ML = '99999999-9999-4999-8999-999999999999';
 export const PCID = '13131313-1313-4313-8313-131313131313';
 export const CS_NEW = '77777777-7777-4777-8777-777777777799';
 export const IMP = 'abababab-abab-4bab-8bab-abababababab';
+export const LLM_JOB = 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcdcd';
 export const XA = 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcdcd';
 const XJ = 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd01';
 const XV = 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd02';
@@ -341,6 +342,8 @@ export async function mockApi(pg: Page, opts: MockOptions = {}) {
     });
   };
   let importState: 'uploaded' | 'validated' | 'committed' = 'uploaded';
+  let llmPolls = 0;
+  const llmAccepted: unknown[] = [];
   const importReport = {
     status: 'valid',
     schema_version: '1.0',
@@ -612,6 +615,39 @@ export async function mockApi(pg: Page, opts: MockOptions = {}) {
     if (p === `/ml/models/${ML}/predictions`) {
       return json(route, fx('PredictionRead', { id: '12121212-1212-4212-8212-121212121212', model_id: ML, run_id: body.run_id, predicted_impact_score: 71.3, risk_band: 'high', validation_status: 'valid', feature_checksum: 'f1', prediction_checksum: 'p1', created_at: T0 }), 201);
     }
+    // --- imports: AI draft (async job) ---
+    if (p === '/imports/llm-draft' && m === 'POST') {
+      llmPolls = 0;
+      return json(route, fx('LlmDraftJobAccepted', { job_id: LLM_JOB, status: 'queued', status_url: `/api/v1/imports/llm-draft/${LLM_JOB}` }), 202);
+    }
+    if (p === `/imports/llm-draft/${LLM_JOB}` && m === 'GET') {
+      llmPolls += 1;
+      if (llmPolls < 2) return json(route, fx('LlmDraftJobRead', { job_id: LLM_JOB, status: 'running', ai_generated: true, created_at: T0, started_at: T0, finished_at: null, result: null, error: null }));
+      return json(route, fx('LlmDraftJobRead', {
+        job_id: LLM_JOB, status: 'succeeded', ai_generated: true, created_at: T0, started_at: T0, finished_at: T0, error: null,
+        result: {
+          ai_generated: true, llm_model: 'qwen2.5:7b-instruct', input_sha256: 'a'.repeat(64),
+          counts: { components: 3, dependencies: 2 }, warnings: [], defaults_applied: [],
+          validation: { status: 'valid' },
+          draft: {
+            schema_version: '1.0',
+            components: [
+              { external_key: 'gw', name: 'Платёжный шлюз', component_type: 'gateway', criticality: 'critical' },
+              { external_key: 'proc', name: 'Процессинг', component_type: 'application', criticality: 'critical' },
+              { external_key: 'db', name: 'БД процессинга', component_type: 'database', criticality: 'high' },
+            ],
+            dependencies: [
+              { provider_id: 'proc', dependent_id: 'gw', dependency_type: 'hard' },
+              { provider_id: 'proc', dependent_id: 'db', dependency_type: 'data' },
+            ],
+          },
+        },
+      }));
+    }
+    if (p === `/imports/llm-draft/${LLM_JOB}/accept` && m === 'POST') {
+      llmAccepted.push(body);
+      return json(route, fx('LlmDraftAccepted', { job_id: LLM_JOB, import_id: IMP, accepted: true }));
+    }
     // --- imports ---
     if (p === '/imports' && m === 'POST') {
       importState = 'uploaded';
@@ -635,5 +671,5 @@ export async function mockApi(pg: Page, opts: MockOptions = {}) {
   });
   /** Сменить текущего пользователя (/auth/me); затем перезагрузить страницу. */
   const as = (u: MockUser) => { me = u; };
-  return { violations, seen, as, runBodies, newRunPolls: () => newRunPolls };
+  return { violations, seen, as, runBodies, llmAccepted, newRunPolls: () => newRunPolls };
 }
