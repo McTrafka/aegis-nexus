@@ -13,7 +13,7 @@
 | Frontend | `0.9.0-working` в `frontend/package.json`; после релиза в `main` есть невыпущенные изменения (раздел «Next» в [frontend/CHANGELOG.md](frontend/CHANGELOG.md)) | `0.9.0-working` развёрнут и принят в браузере; release tag для `0.9.0` не создавался |
 | База данных | миграции `0001`–`0014` | только прямые миграции без отката |
 | Обработчик внешних данных | только подготовка данных, по умолчанию отключён | активация требует отдельного решения руководителя проекта; обучение на внешних данных не включено |
-| LLM-черновик импорта | экспериментальный, в `main`, по умолчанию выключен (`AEGIS_LLM_DRAFT_ENABLED=false`); только локальная модель — см. [docs/llm_draft/INTEGRATION.md](docs/llm_draft/INTEGRATION.md) | не включён; Ollama не развёрнут |
+| LLM-черновик импорта | экспериментальный, в `main`, по умолчанию выключен (`AEGIS_LLM_DRAFT_ENABLED=false`); только локальная модель — см. [docs/llm_draft/INTEGRATION.md](docs/llm_draft/INTEGRATION.md) | не включён; Ollama не развёрнут (в `main` есть необязательный overlay `compose.llm.yaml` с профилем `llm` и [docs/llm_draft/RUNBOOK_LINUX.md](docs/llm_draft/RUNBOOK_LINUX.md)) |
 
 Актуальная документация релизов:
 
