@@ -1,0 +1,15 @@
+[notice] To update, run: pip install --upgrade pip
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.2.0, pluggy-1.7.0
+rootdir: /repo/backend
+plugins: anyio-4.16.0
+collected 7 items
+
+tests/test_incident_datasets_evidence.py .......                         [100%]
+
+============================== 7 passed in 1.07s ===============================
+---unset
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_incident_datasets_evidence.py:40: AEGIS_INCIDENT_DATASET_DIR is not set (real files are not in Git)
+SKIPPED [1] tests/test_incident_datasets_evidence.py:45: AEGIS_INCIDENT_DATASET_DIR is not set (real files are not in Git)
+2 skipped in 0.41s

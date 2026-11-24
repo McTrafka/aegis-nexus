@@ -19,7 +19,7 @@ class Settings(BaseSettings):
     # are database security hardening releases (migrations 0013 and 0014) with byte-identical
     # operations and schemas, so the published contract stays 0.16.0-working;
     # /api/v1/version reports app_version.
-    api_contract_version: ClassVar[str] = "0.16.0-working"
+    api_contract_version: ClassVar[str] = "0.17.0-working"
     app_version: str = "0.16.2-working"
     document_status: str = "IN REVIEW"
     environment: str = "demo"
@@ -76,6 +76,21 @@ class Settings(BaseSettings):
     # config and refuses to enqueue without a valid one (fail-closed); the API never
     # receives the key itself. The worker compares it with the ID of its key at start.
     ml_split_key_id: str | None = None
+
+    # Experimental LLM draft of an import batch (text -> graph draft). Disabled by default.
+    # Only a locally deployed model server is allowed (see llm_draft.assert_local_endpoint):
+    # no external API, no data leaves the perimeter. The draft is never persisted by this
+    # feature; a human reviews it and uploads it through the regular import workflow.
+    llm_draft_enabled: bool = False
+    llm_base_url: str = "http://ollama:11434"
+    llm_model: str = "qwen2.5:7b-instruct"
+    llm_timeout_seconds: int = Field(default=180, ge=5, le=600)
+    llm_max_input_chars: int = Field(default=12000, ge=500, le=50000)
+    # Drafts run in a single in-process worker; at most this many may wait or run at once.
+    llm_max_active_jobs: int = Field(default=3, ge=1, le=20)
+    llm_job_ttl_seconds: int = Field(default=3600, ge=60, le=86400)
+    # Advisory lock file that keeps the in-memory draft queue to one API process.
+    llm_lock_path: Path | None = None
 
     def ml_split_key_id_value(self) -> str | None:
         """The configured split key ID when it is exactly 64 lowercase hex characters, else None."""

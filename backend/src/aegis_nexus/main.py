@@ -4,6 +4,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
+from aegis_nexus.llm_draft_jobs import acquire_single_worker_lock
 from aegis_nexus.middleware import request_context_middleware
 from aegis_nexus.problem import ProblemException, problem_response
 from aegis_nexus.routers.authentication import router as authentication_router
@@ -13,6 +14,7 @@ from aegis_nexus.routers.external_datasets import router as external_datasets_ro
 from aegis_nexus.routers.external_training import router as external_training_router
 from aegis_nexus.routers.infrastructure import router as infrastructure_router
 from aegis_nexus.routers.imports import router as imports_router
+from aegis_nexus.routers.llm_draft import router as llm_draft_router
 from aegis_nexus.routers.ml import router as ml_router
 from aegis_nexus.routers.operations import router as operations_router
 from aegis_nexus.routers.risks import router as risks_router
@@ -22,6 +24,9 @@ from aegis_nexus.settings import get_settings
 
 def create_app() -> FastAPI:
     settings = get_settings()
+    if settings.llm_draft_enabled:
+        # Draft jobs live in one process's memory; refuse to start as a second worker.
+        acquire_single_worker_lock(settings.llm_lock_path or settings.import_root / ".llm-draft.lock")
     application = FastAPI(
         title=settings.app_name,
         version=settings.api_contract_version,
@@ -34,6 +39,7 @@ def create_app() -> FastAPI:
     application.include_router(authentication_router, prefix="/api/v1")
     application.include_router(infrastructure_router, prefix="/api/v1")
     application.include_router(imports_router, prefix="/api/v1")
+    application.include_router(llm_draft_router, prefix="/api/v1")
     application.include_router(operations_router, prefix="/api/v1")
     application.include_router(simulation_router, prefix="/api/v1")
     application.include_router(controls_router, prefix="/api/v1")

@@ -1,0 +1,45 @@
+{
+ "pr": "70",
+ "job": "e2e",
+ "job_name": "Frontend · Playwright smoke",
+ "merge_sha": "cd153186610b28e562c7ec5e523d41fe69f6f826",
+ "base_sha": "63130797889ea7775db57dd203e2ee4257799c36",
+ "seconds": 155,
+ "steps": [
+  {
+   "i": 0,
+   "name": "actions/checkout@v4",
+   "status": "emulated"
+  },
+  {
+   "i": 1,
+   "name": "actions/setup-node@v4",
+   "status": "SKIPPED(uses)"
+  },
+  {
+   "i": 2,
+   "name": "step 2",
+   "status": "passed"
+  },
+  {
+   "i": 3,
+   "name": "Install Chromium",
+   "status": "passed"
+  },
+  {
+   "i": 4,
+   "name": "Playwright smoke",
+   "status": "passed"
+  },
+  {
+   "i": 5,
+   "name": "Upload UX screenshots (review artifact)",
+   "status": "SKIPPED(uses)"
+  },
+  {
+   "i": 6,
+   "name": "Upload Playwright traces",
+   "status": "SKIPPED(uses)"
+  }
+ ]
+}

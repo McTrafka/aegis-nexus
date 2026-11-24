@@ -21,7 +21,7 @@ import re
 from typing import Any, Iterator
 
 
-DETECTOR_RULESET = "aegis-detectors-2026.11"
+DETECTOR_RULESET = "aegis-detectors-2026.11.1"
 
 
 @dataclass(frozen=True)
@@ -118,6 +118,11 @@ _NON_NEGATIVE_TOKENS = {
     "latency", "bytes", "total", "price", "cost", "rto", "rpo",
 }
 _OUTCOME_TOKENS = {"label", "outcome", "result", "target", "actual", "ground_truth"}
+# Closed list of service-level "target" phrases (issue #39). There "target" means a
+# configured goal (RTO/RPO/SLA/SLO), not a model target or an outcome. Only the
+# "target" token is exempted, and only when it sits next to one of these tokens.
+_SERVICE_LEVEL_TOKENS = {"rto", "rpo", "sla", "slo"}
+_DURATION_UNIT_TOKENS = {"minutes", "hours", "seconds", "ms"}
 
 _TOKEN_SPLIT = re.compile(r"[^0-9a-zа-яё]+")
 
@@ -269,10 +274,35 @@ def expected_range(name: str) -> tuple[float | None, float | None] | None:
     return None
 
 
+def _ordered_tokens(name: str) -> list[str]:
+    camel = re.sub(r"(?<=[a-z])(?=[A-Z])", "_", name.strip()).lower()
+    return [token for token in _TOKEN_SPLIT.split(camel) if token]
+
+
+def _is_service_level_target(name: str) -> bool:
+    """True when every "target" token in the name is a service-level goal phrase.
+
+    Matches `rto_target`, `target_rpo`, `sla_target_ms`, `*_target_minutes|hours|seconds|ms`.
+    `impact_target` or `target_label` do not match.
+    """
+    ordered = _ordered_tokens(name)
+    positions = [i for i, token in enumerate(ordered) if token == "target"]
+    if not positions:
+        return False
+    for i in positions:
+        neighbours = set(ordered[max(i - 1, 0):i]) | set(ordered[i + 1:i + 2])
+        if not (neighbours & (_SERVICE_LEVEL_TOKENS | _DURATION_UNIT_TOKENS)):
+            return False
+    return True
+
+
 def outcome_like(feature: str, target: str) -> bool:
     feature_tokens = column_tokens(feature)
     target_tokens = column_tokens(target) - {"is", "has", "the"}
-    return bool(feature_tokens & _OUTCOME_TOKENS) or (
+    outcome_tokens = feature_tokens & _OUTCOME_TOKENS
+    if outcome_tokens == {"target"} and _is_service_level_target(feature):
+        outcome_tokens = set()
+    return bool(outcome_tokens) or (
         bool(target_tokens) and target_tokens <= feature_tokens
     )
 

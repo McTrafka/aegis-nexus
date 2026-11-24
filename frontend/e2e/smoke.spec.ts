@@ -88,7 +88,7 @@ test('чек-лист приёмки: от входа до выхода', async 
 
   // Настройки
   await pg.getByRole('navigation', { name: 'Разделы консоли' }).getByRole('link', { name: /^Система/ }).click();
-  await expect(pg.getByText('0.16.0-working').first()).toBeVisible();
+  await expect(pg.getByText('0.17.0-working').first()).toBeVisible();
   await expect(pg.getByText('alive')).toBeVisible();
   await expect(pg.getByText('max_iterations')).toBeVisible();
 
@@ -142,6 +142,27 @@ test('импорт: загрузка → проверка → предпросм
   await pg.getByRole('dialog').getByRole('button', { name: 'Создать' }).click();
   await expect(pg.getByRole('link', { name: 'Открыть модель' })).toBeVisible();
   expect(await pg.getByRole('link', { name: 'Открыть модель' }).getAttribute('href')).toBe(`/console/infrastructure/models/${IMPORTED_MODEL}`);
+  expect(violations).toEqual([]);
+});
+
+test('AI-черновик: фоновая задача → проверка человеком → обычный импорт', async ({ page: pg }) => {
+  const { violations, llmAccepted } = await mockApi(pg, { loggedIn: true });
+  await pg.goto('/console/infrastructure/import');
+  const generate = pg.getByRole('button', { name: 'Сгенерировать черновик' });
+  await expect(generate).toBeDisabled();
+  await pg.getByLabel('Описание инфраструктуры').fill('Платёжный шлюз зависит от процессинга. Процессинг использует базу данных.');
+  await generate.click();
+  await expect(pg.getByText(/Статус:/)).toBeVisible();
+  await expect(pg.getByText(/Связи надёжны слабо/)).toBeVisible({ timeout: 15000 });
+  await expect(pg.getByText('AI · не проверено').first()).toBeVisible();
+  const upload = pg.getByRole('button', { name: 'Загрузить как импорт' });
+  await expect(upload).toBeDisabled(); // без подтверждения проверки импорт невозможен
+  await pg.getByRole('checkbox', { name: 'Оставить компонент БД процессинга' }).uncheck();
+  await pg.getByRole('button', { name: 'Развернуть' }).first().click();
+  await pg.getByLabel('Я проверил компоненты и направление каждой связи').check();
+  await upload.click();
+  await expect(pg.getByText('Проверка ещё не выполнялась')).toBeVisible();
+  expect(llmAccepted).toEqual([{ import_id: 'abababab-abab-4bab-8bab-abababababab', components_kept: 2, dependencies_kept: 1, dependencies_removed: 1, dependencies_reversed: 1 }]);
   expect(violations).toEqual([]);
 });
 
