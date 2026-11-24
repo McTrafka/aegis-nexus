@@ -1,0 +1,37 @@
+docker : Unable to find image 'python:3.13' locally
+At line:3 char:1
++ docker run --rm --network aegisnet -v C:\Users\admin\Documents\FinCyb ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (Unable to find ...n:3.13' locally:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+psql (PostgreSQL) 17.12 (Debian 17.12-0+deb13u1)
+[notice] To update, run: pip install --upgrade pip
+........................................................................ [  6%]
+........................................................................ [ 13%]
+.s.s.................................................................... [ 20%]
+........................................................................ [ 27%]
+........................................................................ [ 34%]
+........................................................................ [ 41%]
+........................................................................ [ 47%]
+........................................................................ [ 54%]
+........................................................................ [ 61%]
+........................................................................ [ 68%]
+........................................................................ [ 75%]
+........................................................................ [ 82%]
+........................................................................ [ 88%]
+...........................................................s.sssssssss.. [ 95%]
+s............................................                            [100%]
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_external_dataset_storage.py:308: 01_aegis_nexus_scenario_dataset_UTF8.csv is not present in AEGIS_INCIDENT_DATASET_DIR
+SKIPPED [1] tests/test_external_dataset_storage.py:308: 03_aegis_nexus_scenario_dataset_UTF8.csv is not present in AEGIS_INCIDENT_DATASET_DIR
+SKIPPED [1] tests/test_v14_6b_worker_activate.py:304: docker compose is not available
+SKIPPED [1] tests/test_v14_6b_worker_activate.py:335: docker compose is not available
+SKIPPED [1] tests/test_v14_6b_worker_activate.py:355: docker compose is not available
+SKIPPED [1] tests/test_v14_6b_worker_activate.py:364: docker compose is not available
+SKIPPED [1] tests/test_v14_6b_worker_activate.py:383: docker compose is not available
+SKIPPED [3] tests/test_v14_6b_worker_activate.py:393: docker compose is not available
+SKIPPED [1] tests/test_v14_6b_worker_activate.py:414: docker compose is not available
+SKIPPED [1] tests/test_v14_6b_worker_activate.py:423: docker compose is not available
+SKIPPED [1] tests/test_v14_6b_worker_activate.py:457: docker compose is not available
+1040 passed, 13 skipped in 594.60s (0:09:54)

@@ -565,3 +565,106 @@ def test_endpoints_are_part_of_the_published_contract() -> None:
     assert "post" in paths["/api/v1/imports/llm-draft"]
     assert "get" in paths["/api/v1/imports/llm-draft/{job_id}"]
     assert "post" in paths["/api/v1/imports/llm-draft/{job_id}/accept"]
+
+
+# ------------------------------------------------------------------ P0: audit first, one worker
+
+
+def test_draft_is_withheld_when_its_audit_cannot_be_written(api, monkeypatch) -> None:
+    client, _, _, _ = api
+
+    def broken_audit(*args, **kwargs):
+        raise RuntimeError("audit database down")
+
+    monkeypatch.setattr("aegis_nexus.routers.llm_draft._audit", broken_audit)
+    body = _wait(client, _submit(client))
+    assert body["status"] == "failed" and body["result"] is None
+    assert body["error"]["code"] == "llm_draft.audit_unavailable"
+    assert "audit database down" not in json.dumps(body)
+
+
+def test_audit_is_written_before_the_result_becomes_visible(api, monkeypatch) -> None:
+    client, _, _, _ = api
+    seen: list[str] = []
+    gate = threading.Event()
+
+    def slow_audit(user, correlation_id, **kwargs):
+        seen.append("audit-start")
+        gate.wait(5)
+        seen.append("audit-done")
+
+    monkeypatch.setattr("aegis_nexus.routers.llm_draft._audit", slow_audit)
+    job_id = _submit(client)
+    deadline = time.monotonic() + 5
+    while "audit-start" not in seen and time.monotonic() < deadline:
+        time.sleep(0.01)
+    # The model has finished, the audit is still pending: no result may be visible yet.
+    assert client.get(f"{URL}/{job_id}").json()["result"] is None
+    gate.set()
+    assert _wait(client, job_id)["status"] == "succeeded"
+
+
+def test_failure_audit_error_does_not_hide_the_failure(api, monkeypatch) -> None:
+    client, _, _, _ = api
+
+    def down(text, **kwargs):
+        raise LlmDraftError(status=503, code="llm_draft.unavailable", title="t", detail="d")
+
+    def broken_audit(*args, **kwargs):
+        raise RuntimeError("audit down")
+
+    monkeypatch.setattr("aegis_nexus.routers.llm_draft.generate_draft", down)
+    monkeypatch.setattr("aegis_nexus.routers.llm_draft._audit", broken_audit)
+    body = _wait(client, _submit(client))
+    assert body["error"]["code"] == "llm_draft.unavailable"
+
+
+def test_second_process_cannot_take_the_single_worker_lock(tmp_path) -> None:
+    import subprocess
+    import sys
+
+    from aegis_nexus.llm_draft_jobs import (
+        SingleWorkerError, acquire_single_worker_lock, release_single_worker_lock,
+    )
+
+    lock = tmp_path / "sub" / "llm.lock"
+    release_single_worker_lock()
+    acquire_single_worker_lock(lock)
+    acquire_single_worker_lock(lock)  # idempotent in the owning process
+    code = (
+        "import sys; from aegis_nexus.llm_draft_jobs import acquire_single_worker_lock, SingleWorkerError\n"
+        "try:\n    acquire_single_worker_lock(sys.argv[1])\nexcept SingleWorkerError as e:\n"
+        "    print('refused'); sys.exit(3)\nprint('acquired')"
+    )
+    other = subprocess.run([sys.executable, "-c", code, str(lock)], capture_output=True, text=True)
+    assert other.returncode == 3 and "refused" in other.stdout, other
+    release_single_worker_lock()
+    again = subprocess.run([sys.executable, "-c", code, str(lock)], capture_output=True, text=True)
+    assert again.returncode == 0 and "acquired" in again.stdout, again
+
+
+def test_unwritable_lock_location_fails_closed(tmp_path) -> None:
+    from aegis_nexus.llm_draft_jobs import SingleWorkerError, acquire_single_worker_lock, release_single_worker_lock
+
+    release_single_worker_lock()
+    blocker = tmp_path / "file"
+    blocker.write_text("x")
+    with pytest.raises(SingleWorkerError):
+        acquire_single_worker_lock(blocker / "llm.lock")
+
+
+def test_enabled_app_takes_the_lock_and_disabled_app_does_not(tmp_path, monkeypatch) -> None:
+    from aegis_nexus import main as main_module
+    from aegis_nexus.llm_draft_jobs import release_single_worker_lock
+
+    taken: list[object] = []
+    monkeypatch.setattr(main_module, "acquire_single_worker_lock", lambda path: taken.append(path))
+    lock = tmp_path / "x.lock"
+    monkeypatch.setattr(main_module, "get_settings", lambda: Settings(llm_draft_enabled=True, llm_lock_path=lock))
+    main_module.create_app()
+    assert taken == [lock]
+    taken.clear()
+    monkeypatch.setattr(main_module, "get_settings", lambda: Settings())
+    main_module.create_app()
+    assert taken == []
+    release_single_worker_lock()
