@@ -34,11 +34,15 @@ export const PALETTE = {
 };
 
 const axisProps = { stroke: PALETTE.axis, tick: { fill: PALETTE.axis, fontSize: 12 }, tickLine: false };
-const tooltipProps = {
-  contentStyle: { background: '#082936', border: '1px solid rgba(143,201,232,0.26)', borderRadius: 10, color: '#e8f4f7' },
+// Recharts держит подсказку в DOM и скрытой, прижимая её к левому краю области построения.
+// Ограничиваем ширину областью построения (ширина графика минус ось Y и поля) и переносим
+// длинные подписи (UUID, имена компонентов): иначе nowrap выносил блок за край экрана.
+const tooltipProps = (plotInset: number) => ({
+  wrapperStyle: { maxWidth: `calc(100% - ${plotInset}px)` },
+  contentStyle: { background: '#082936', border: '1px solid rgba(143,201,232,0.26)', borderRadius: 10, color: '#e8f4f7', whiteSpace: 'normal', overflowWrap: 'anywhere' } as const,
   labelStyle: { color: '#b6cfd9' },
   cursor: { fill: 'rgba(83,230,194,0.08)' },
-};
+});
 
 function ChartFrame({ height = 260, children, label }: { height?: number; children: ReactElement; label: string }) {
   return (
@@ -69,7 +73,7 @@ export function DistributionChart({ bins, quantiles }: { bins: HistogramBin[]; q
         <CartesianGrid stroke={PALETTE.grid} vertical={false} />
         <XAxis dataKey="label" {...axisProps} interval="preserveStartEnd" minTickGap={24} />
         <YAxis {...axisProps} allowDecimals={false} width={44} />
-        <Tooltip {...tooltipProps} formatter={(v: number) => [v, 'итераций']} labelFormatter={(l) => `Impact ${l}`} />
+        <Tooltip {...tooltipProps(56)} formatter={(v: number) => [v, 'итераций']} labelFormatter={(l) => `Impact ${l}`} />
         <Bar dataKey="count" fill={PALETTE.teal} radius={[3, 3, 0, 0]} isAnimationActive={false} />
         {marks.map(([name, v, color]) => {
           const x = nearest(v);
@@ -92,7 +96,7 @@ export function ContributionChart({ components }: { components: ComponentState[]
         <CartesianGrid stroke={PALETTE.grid} horizontal={false} />
         <XAxis type="number" {...axisProps} />
         <YAxis type="category" dataKey="name" {...axisProps} width={150} />
-        <Tooltip {...tooltipProps} formatter={(v: number) => [formatNumber(v, 3), 'вклад']} />
+        <Tooltip {...tooltipProps(182)} formatter={(v: number) => [formatNumber(v, 3), 'вклад']} />
         <Bar dataKey="contribution" fill={PALETTE.blue} radius={[0, 3, 3, 0]} isAnimationActive={false} />
       </BarChart>
     </ChartFrame>
@@ -117,7 +121,7 @@ export function AvailabilityChart({ services }: { services: ServiceImpact[] }) {
         <CartesianGrid stroke={PALETTE.grid} vertical={false} />
         <XAxis dataKey="name" {...axisProps} interval={0} />
         <YAxis {...axisProps} domain={[min, 100]} width={48} unit="%" />
-        <Tooltip {...tooltipProps} formatter={(v: number) => [formatPercent(v, 3), 'доступность']} />
+        <Tooltip {...tooltipProps(60)} formatter={(v: number) => [formatPercent(v, 3), 'доступность']} />
         <Bar dataKey="pct" radius={[3, 3, 0, 0]} isAnimationActive={false}>
           {data.map((d) => <Cell key={d.name} fill={availabilityColor(d.raw)} />)}
         </Bar>
@@ -134,7 +138,7 @@ export function CascadeChart({ steps }: { steps: CascadeStep[] }) {
         <CartesianGrid stroke={PALETTE.grid} vertical={false} />
         <XAxis dataKey="step" {...axisProps} label={{ value: 'шаг', fill: PALETTE.axis, fontSize: 11, position: 'insideBottomRight', offset: -2 }} />
         <YAxis {...axisProps} allowDecimals={false} width={40} />
-        <Tooltip {...tooltipProps} labelFormatter={(l) => `Шаг ${l}`} />
+        <Tooltip {...tooltipProps(52)} labelFormatter={(l) => `Шаг ${l}`} />
         <Legend wrapperStyle={{ color: PALETTE.axis, fontSize: 12 }} />
         <Line type="monotone" dataKey="failed" name="отказы" stroke={PALETTE.red} strokeWidth={2} dot={false} isAnimationActive={false} />
         <Line type="monotone" dataKey="events" name="события" stroke={PALETTE.teal} strokeWidth={2} dot={false} isAnimationActive={false} />
@@ -152,7 +156,7 @@ export function ReductionChart({ items, title }: { items: Array<Pick<ItemDelta, 
         <CartesianGrid stroke={PALETTE.grid} horizontal={false} />
         <XAxis type="number" {...axisProps} />
         <YAxis type="category" dataKey="name" {...axisProps} width={150} />
-        <Tooltip {...tooltipProps} formatter={(v: number) => formatNumber(v, 3)} />
+        <Tooltip {...tooltipProps(182)} formatter={(v: number) => formatNumber(v, 3)} />
         <Legend wrapperStyle={{ color: PALETTE.axis, fontSize: 12 }} />
         <Bar dataKey="baseline" name="Baseline" fill={PALETTE.baseline} radius={[0, 3, 3, 0]} isAnimationActive={false} />
         <Bar dataKey="treated" name="Treated" fill={PALETTE.treated} radius={[0, 3, 3, 0]} isAnimationActive={false} />
