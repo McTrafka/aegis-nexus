@@ -17,7 +17,14 @@ trap cleanup EXIT
 cleanup
 docker network create "$NET" >/dev/null
 docker run -d --name "$PG" --network "$NET" -e POSTGRES_HOST_AUTH_METHOD=trust postgres:17-alpine >/dev/null
-for _ in $(seq 1 30); do docker exec "$PG" pg_isready -U postgres >/dev/null 2>&1 && break; sleep 1; done
+# The image first runs a temporary socket-only server during initdb; pg_isready passes on it.
+# Poll a real query over TCP instead: only the final server listens on 127.0.0.1.
+PG_UP=0
+for _ in $(seq 1 60); do
+  if docker exec "$PG" psql -h 127.0.0.1 -U postgres -tAc "select 1" >/dev/null 2>&1; then PG_UP=1; break; fi
+  sleep 1
+done
+[ "$PG_UP" = 1 ] || { echo "PostgreSQL did not become ready in 60 s" >&2; docker logs "$PG" >&2 || true; exit 1; }
 docker exec "$PG" psql -U postgres -tAc "select 'PostgreSQL ' || current_setting('server_version')"
 PYRUN=(docker run --rm --network "$NET" -v "$ROOT:/repo" -v "$WORK_ABS:/work" -w /repo
   -e PYTHONPATH=backend/src -e AEGIS_E2E_WORK=/work -e "AEGIS_E2E_ADMIN_DSN=host=$PG port=5432 user=postgres dbname=postgres" python:3.13)
