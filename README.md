@@ -8,16 +8,17 @@
 
 | Область | Состояние в `main` | Состояние развёртывания |
 |---|---|---|
-| Backend/API | `0.16.2-working` | развёрнутая линия релиза; статус документа остаётся `IN REVIEW` |
-| Контракт OpenAPI | `0.16.0-working` — `backend/src/aegis_nexus/openapi-v1.7.json` | операции и схемы не изменялись исправлениями безопасности БД 0.16.1/0.16.2 |
-| Frontend | `0.8.0-working` | подготовлен к развёртыванию; документированная установленная базовая версия — `0.7.0-working` |
+| Backend/API | runtime `0.16.2-working` (`/api/v1/version`, образ `aegis-nexus-api:0.16.2-working`) | развёрнута `0.16.2-working`; статус документа остаётся `IN REVIEW` |
+| Контракт OpenAPI | `0.17.0-working` — `backend/src/aegis_nexus/openapi-v1.8.json` (аддитивен к `0.16.0-working`: три операции `/imports/llm-draft`) | развёрнутый API публикует контракт `0.16.0-working` (`openapi-v1.7.json`); `0.17.0-working` ещё не развёрнут |
+| Frontend | `0.9.0-working` в `frontend/package.json`; после релиза в `main` есть невыпущенные изменения (раздел «Next» в [frontend/CHANGELOG.md](frontend/CHANGELOG.md)) | `0.9.0-working` развёрнут и принят в браузере; release tag для `0.9.0` не создавался |
 | База данных | миграции `0001`–`0014` | только прямые миграции без отката |
 | Обработчик внешних данных | только подготовка данных, по умолчанию отключён | активация требует отдельного решения руководителя проекта; обучение на внешних данных не включено |
+| LLM-черновик импорта | экспериментальный, в `main`, по умолчанию выключен (`AEGIS_LLM_DRAFT_ENABLED=false`); только локальная модель — см. [docs/llm_draft/INTEGRATION.md](docs/llm_draft/INTEGRATION.md) | не включён; Ollama не развёрнут |
 
 Актуальная документация релизов:
 
 - backend и безопасность: [README_RELEASE_V14_6B2.md](README_RELEASE_V14_6B2.md);
-- frontend: [README_RELEASE_FRONTEND_0_8_0.md](README_RELEASE_FRONTEND_0_8_0.md);
+- frontend: [README_RELEASE_FRONTEND_0_9_0.md](README_RELEASE_FRONTEND_0_9_0.md);
 - аудит привилегий: [V14_6B2_PRIVILEGE_AUDIT.md](V14_6B2_PRIVILEGE_AUDIT.md);
 - история релизов: `CHANGELOG_*.md` и [frontend/CHANGELOG.md](frontend/CHANGELOG.md).
 
@@ -41,9 +42,9 @@
 | Компонент | Расположение | Назначение |
 |---|---|---|
 | Backend на FastAPI | `backend/src/aegis_nexus/` | API, аутентификация и RBAC, моделирование, риски и управление наборами данных |
-| Исходный OpenAPI | `backend/src/aegis_nexus/openapi-v1.7.json` | зафиксированный контракт среды выполнения |
+| Исходный OpenAPI | `backend/src/aegis_nexus/openapi-v1.8.json` (`0.17.0-working`) | зафиксированный контракт среды выполнения |
 | Frontend на React | `frontend/` | Рабочая панель и Техническая консоль |
-| Копия контракта для frontend | `frontend/contract/openapi-0.16.0-working.json` | источник для генерации типов TypeScript |
+| Копия контракта для frontend | `frontend/contract/openapi-0.17.0-working.json` | источник для генерации типов TypeScript |
 | Миграции PostgreSQL | `migrations/` | неизменяемая история прямых миграций |
 | Конфигурация среды выполнения | `compose.yaml`, `compose.backend.yaml`, `compose.worker.yaml` | база данных, API, frontend и необязательный обработчик подготовки данных |
 | Релизные инструменты | `install_*.sh`, `scripts/` | предварительные проверки, установка, smoke-тесты, резервное копирование и проверка восстановления |
