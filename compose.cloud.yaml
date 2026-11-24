@@ -10,9 +10,10 @@
 #  * adds `edge`, the only service with published ports: host 80 -> 8080, host 443 -> 8443;
 #  * forces Secure cookies and keeps the prepare worker and the LLM draft switched off.
 # Edge mode (deploy/cloud/edge/<mode>/): `bootstrap` serves only ACME HTTP-01 on :80; `https`
-# adds TLS on :443, the HTTP -> HTTPS redirect and HSTS (max-age from .env, 0 until verified).
-# The TLS key is read from /var/lib/aegis-nexus/edge-tls, a copy owned by the edge user (uid
-# 101) made by deploy/cloud/certbot/deploy-hook.sh; /etc/letsencrypt is never mounted.
+# adds TLS on :443, the HTTP -> HTTPS redirect and HSTS (max-age from .env; 0 = no header).
+# The TLS pair is read from /var/lib/aegis-nexus/edge-tls/current/ — a versioned copy owned by
+# the edge user (uid 101), switched atomically by deploy/cloud/certbot/deploy-hook.sh;
+# /etc/letsencrypt is never mounted.
 
 services:
   api:
@@ -46,8 +47,10 @@ services:
       - "${AEGIS_EDGE_BIND_IPV4:-0.0.0.0}:443:8443"
     volumes:
       - ./deploy/cloud/edge/${AEGIS_EDGE_MODE:?set AEGIS_EDGE_MODE to bootstrap or https}:/etc/nginx/templates:ro,Z
-      - /var/lib/aegis-nexus/acme-webroot:/var/www/acme:ro,Z
-      - /var/lib/aegis-nexus/edge-tls:/etc/aegis-edge/tls:ro,Z
+      # Host paths are overridable only so that CI can run against a throw-away directory;
+      # the production defaults stay under /var/lib/aegis-nexus.
+      - ${AEGIS_EDGE_ACME_DIR:-/var/lib/aegis-nexus/acme-webroot}:/var/www/acme:ro,Z
+      - ${AEGIS_EDGE_TLS_DIR:-/var/lib/aegis-nexus/edge-tls}:/etc/aegis-edge/tls:ro,Z
     read_only: true
     tmpfs:
       - /tmp:size=16m,mode=1777
