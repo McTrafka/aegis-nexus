@@ -10,12 +10,14 @@ import json
 import pytest
 
 from aegis_nexus.external_dataset_detectors import (
+    DETECTOR_RULESET,
     RULES,
     column_name_codes,
     expected_range,
     is_valid_iban,
     is_valid_kz_iin,
     luhn_valid,
+    outcome_like,
     value_codes,
 )
 from aegis_nexus.external_dataset_validation import profile_records
@@ -210,3 +212,55 @@ def test_every_rule_has_valid_type_and_severity() -> None:
         assert definition.severity in {"info", "warning", "critical"}
         if definition.finding_type == "secret":
             assert not definition.acceptable
+
+
+# ------------------------------------------------- issue #39: service-level "target"
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "mean_rto_target_minutes", "mean_rpo_target_minutes", "sla_target_ms", "rto_target",
+        "rpo_target", "slo_target", "target_rto", "availability_slo_target", "meanRtoTargetMinutes",
+        "recovery_target_hours", "recovery_target_seconds",
+    ],
+)
+def test_service_level_target_names_are_not_outcome_like(name: str) -> None:
+    assert outcome_like(name, "incident") is False
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "target_label", "impact_target", "label_status", "actual_loss", "result_code", "outcome",
+        "target", "target_flag", "rto_target_label", "rto_actual_minutes",
+        "target_result_minutes", "target_outcome", "rto_target_target_label",
+    ],
+)
+def test_real_outcome_names_stay_outcome_like(name: str) -> None:
+    assert outcome_like(name, "incident") is True
+
+
+def test_declared_target_tokens_still_flag_service_level_names() -> None:
+    # A column that contains every token of the declared target keeps the old behaviour.
+    assert outcome_like("mean_rto_target_minutes", "rto_target_minutes") is True
+
+
+def test_profile_flags_target_label_but_not_rto_rpo_targets() -> None:
+    rows = [
+        {
+            "mean_rto_target_minutes": 30 + i % 3,
+            "mean_rpo_target_minutes": 5 + i % 2,
+            "target_label": (i * 7) % 5,
+            "incident": i % 2,
+        }
+        for i in range(60)
+    ]
+    report = profile_records(rows, target_column="incident")
+    names = {f["column_name"] for f in report["findings"] if f["code"] == "leakage.name"}
+    assert names == {"target_label"}
+
+
+def test_detector_ruleset_version_is_bumped() -> None:
+    assert DETECTOR_RULESET == "aegis-detectors-2026.11.1"
+    assert profile_records([{"a": 1, "b": 0}], target_column="b")["detector_ruleset"] == DETECTOR_RULESET
