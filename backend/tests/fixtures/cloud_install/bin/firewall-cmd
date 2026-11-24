@@ -1,0 +1,37 @@
+#!/usr/bin/env python3
+"""Test double for firewall-cmd (permanent configuration of the default zone "public")."""
+
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _fake import State, die, fails, record  # noqa: E402
+
+argv = sys.argv[1:]
+record("firewall-cmd", argv)
+with State() as st:
+    fw = st["firewall"]
+    for arg in argv:
+        if arg == "--state":
+            print("not running" if fails("firewalld-down") else "running")
+        elif arg == "--get-default-zone":
+            print("public")
+        elif arg == "--list-services":
+            print(" ".join(sorted(fw["services"])))
+        elif arg == "--list-ports":
+            print(" ".join(fw["ports"]))
+        elif arg == "--list-rich-rules":
+            print("\n".join(fw["rich"]))
+        elif arg.startswith(("--add-service=", "--remove-service=", "--remove-port=")):
+            if fails("firewall"):
+                die("Error: simulated firewall failure")
+            op, value = arg[2:].split("=", 1)
+            if op == "add-service":
+                fw["services"].append(value)
+            elif op == "remove-service":
+                fw["services"].remove(value)
+            else:
+                fw["ports"].remove(value)
+            st["events"].append(f"firewall {op} {value}")
+        elif arg == "--reload":
+            st["events"].append("firewall reload")

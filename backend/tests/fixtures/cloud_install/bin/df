@@ -1,0 +1,4 @@
+#!/bin/sh
+# Test double for df -Pk: ${FAKE_FREE_KB:-52428800} KiB available.
+echo "Filesystem 1024-blocks Used Available Capacity Mounted on"
+echo "/dev/fake 104857600 1 ${FAKE_FREE_KB:-52428800} 1% /"

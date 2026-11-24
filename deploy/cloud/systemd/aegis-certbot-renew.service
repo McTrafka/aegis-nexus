@@ -1,0 +1,19 @@
+# AEGIS NEXUS cloud demo — certificate renewal (installed by install_cloud_demo.sh).
+# The deploy hook (deploy/cloud/certbot/deploy-hook.sh) is stored in certbot's renewal
+# configuration when the certificate is issued; it installs the renewed pair for the edge
+# transactionally and reloads nginx only after `nginx -t`.
+[Unit]
+Description=AEGIS NEXUS cloud demo: renew the Let's Encrypt certificate
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/certbot renew --quiet --no-random-sleep-on-renew --cert-name aegis-cloud-demo
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true

@@ -1,0 +1,8 @@
+#!/bin/sh
+# Test double for getent (ahostsv4 and passwd only).
+echo "getent $*" >> "$FAKE_STATE/calls.log"
+case "$1" in
+  ahostsv4) for ip in ${FAKE_DNS:-203.0.113.10}; do echo "$ip STREAM $2"; done ;;
+  passwd) echo "$2:x:0:0::${FAKE_HOME}:/bin/bash" ;;
+  *) exit 2 ;;
+esac

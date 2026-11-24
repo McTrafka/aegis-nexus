@@ -23,7 +23,8 @@ jobs:
   backend:
     name: Backend · pytest
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # 20 minutes: backend/tests/test_install_cloud_demo.py runs the installer ~80 times on doubles.
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: backend
@@ -941,6 +942,24 @@ jobs:
 
       - name: Edge runtime check
         run: sudo bash deploy/cloud/ci/edge-check.sh
+
+  cloud-install:
+    # Cloud demo fresh install (install_cloud_demo.sh) end to end on this ephemeral runner:
+    # real Docker builds, PostgreSQL 17, migrations 0001-0014, API, frontend, edge and the
+    # certbot deploy hook. OS-level doubles only (SELinux, firewalld, systemd, sshd, DNS, disk)
+    # and a certbot double: no ACME request, no host firewall or systemd change.
+    name: Cloud demo · fresh install
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: [backend, frontend]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: shellcheck (installer and deploy scripts)
+        run: shellcheck install_cloud_demo.sh deploy/cloud/require-compose.sh deploy/cloud/certbot/deploy-hook.sh deploy/cloud/ci/edge-check.sh deploy/cloud/ci/install-check.sh
+
+      - name: Install, certificate (double), re-run and verify
+        run: sudo --preserve-env=GITHUB_ACTIONS bash deploy/cloud/ci/install-check.sh
 
   security:
     name: Security · secret scan
