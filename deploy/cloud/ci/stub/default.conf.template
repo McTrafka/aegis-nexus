@@ -1,0 +1,9 @@
+# CI only: stands in for the frontend container behind the edge (echoes what it received).
+server {
+    listen 8080;
+    server_tokens off;
+    location / {
+        default_type text/plain;
+        return 200 "stub proto=$http_x_forwarded_proto host=$host uri=$request_uri\n";
+    }
+}

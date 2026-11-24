@@ -925,6 +925,23 @@ jobs:
         run: docker build --pull -t aegis-nexus-frontend:ci frontend
 
 
+  cloud-edge:
+    # Cloud demo overlay (compose.cloud.yaml): the real edge service against a stub frontend.
+    # Checks that only the edge publishes ports, bootstrap/https modes, the certbot deploy hook
+    # (key copy for uid 101), nginx -t on the substituted config with a throw-away certificate,
+    # 404 for /api/docs and /api/openapi.json, the login rate limit and container hardening.
+    name: Cloud demo · edge overlay
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Docker Compose supports !reset (>= 2.24.0)
+        run: bash deploy/cloud/require-compose.sh
+
+      - name: Edge runtime check
+        run: sudo bash deploy/cloud/ci/edge-check.sh
+
   security:
     name: Security · secret scan
     runs-on: ubuntu-latest

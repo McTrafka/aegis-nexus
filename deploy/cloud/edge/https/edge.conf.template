@@ -1,0 +1,104 @@
+# AEGIS NEXUS cloud edge — HTTPS mode (the only public entry point).
+#   :80  (container :8080) — ACME HTTP-01 + 301 to https;
+#   :443 (container :8443) — TLS 1.2/1.3, proxy to the frontend container (frontend:8080),
+#        which serves the SPA and proxies /api/ to the API on the internal edge network.
+# ${AEGIS_PUBLIC_HOSTNAME} and ${AEGIS_EDGE_HSTS_MAX_AGE} are substituted at container start
+# (NGINX_ENVSUBST_FILTER=^AEGIS_); nginx variables such as $host are left untouched.
+# HSTS: max-age comes from .env — 0 until HTTPS is verified, then 300, then 31536000.
+# No includeSubDomains, no preload.
+
+server_tokens off;
+
+# Docker embedded DNS: the frontend address is re-resolved if that container is recreated.
+resolver 127.0.0.11 valid=10s ipv6=off;
+
+# Brute-force brake for the login endpoint (the API also locks an account after 5 failures).
+limit_req_zone $binary_remote_addr zone=aegis_login:10m rate=10r/m;
+limit_req_status 429;
+
+# :80 — any other Host: close the connection; local health check only.
+server {
+    listen 8080 default_server;
+    server_name _;
+
+    location = /edge-health {
+        access_log off;
+        allow 127.0.0.1;
+        deny all;
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+
+    location / {
+        return 444;
+    }
+}
+
+# :80 — the public hostname: ACME renewals, everything else to https.
+server {
+    listen 8080;
+    server_name ${AEGIS_PUBLIC_HOSTNAME};
+
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/acme;
+        default_type text/plain;
+        try_files $uri =404;
+    }
+
+    location / {
+        return 301 https://${AEGIS_PUBLIC_HOSTNAME}$request_uri;
+    }
+}
+
+# :443 — unknown SNI: refuse the handshake (no certificate is shown for the IP address).
+server {
+    listen 8443 ssl default_server;
+    ssl_reject_handshake on;
+}
+
+server {
+    listen 8443 ssl;
+    http2 on;
+    server_name ${AEGIS_PUBLIC_HOSTNAME};
+
+    # Copy owned by the edge user (uid 101), written by deploy/cloud/certbot/deploy-hook.sh.
+    ssl_certificate     /etc/aegis-edge/tls/fullchain.pem;
+    ssl_certificate_key /etc/aegis-edge/tls/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;
+    ssl_prefer_server_ciphers off;
+    ssl_session_timeout 1d;
+    ssl_session_cache shared:aegis_tls:10m;
+    ssl_session_tickets off;
+
+    # The frontend adds CSP, X-Frame-Options, nosniff, Referrer-Policy, Permissions-Policy, COOP.
+    add_header Strict-Transport-Security "max-age=${AEGIS_EDGE_HSTS_MAX_AGE}" always;
+
+    client_max_body_size 50m;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_set_header Connection "";
+
+    set $aegis_frontend http://frontend:8080;
+
+    # API documentation is not public (FastAPI serves it at /api/docs and /api/openapi.json).
+    # Matching uses the normalised URI, so %-encoded and doubled-slash variants also end here.
+    location ^~ /api/docs {
+        return 404;
+    }
+    location = /api/openapi.json {
+        return 404;
+    }
+
+    location = /api/v1/auth/login {
+        limit_req zone=aegis_login burst=5 nodelay;
+        proxy_pass $aegis_frontend;
+    }
+
+    location / {
+        proxy_pass $aegis_frontend;
+    }
+}

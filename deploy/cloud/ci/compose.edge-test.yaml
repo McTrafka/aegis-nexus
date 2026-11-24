@@ -1,0 +1,10 @@
+# CI only (deploy/cloud/ci/edge-check.sh): the real edge service of compose.cloud.yaml in front
+# of a stub frontend. Used as the last file after compose.yaml, compose.backend.yaml and
+# compose.cloud.yaml; the api and postgres services are defined but never started.
+services:
+  frontend:
+    image: nginxinc/nginx-unprivileged:1.27.5-alpine@sha256:65e3e85dbaed8ba248841d9d58a899b6197106c23cb0ff1a132b7bfe0547e4c0
+    build: !reset null
+    depends_on: !reset {}
+    volumes:
+      - ./deploy/cloud/ci/stub:/etc/nginx/templates:ro
