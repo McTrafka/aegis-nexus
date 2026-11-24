@@ -16,11 +16,11 @@ def test_frozen_v1_paths_remain_available_in_extended_runtime() -> None:
                 assert method in current["paths"][path]
 
 
-def test_v14_6b_runtime_snapshot_matches_application() -> None:
-    snapshot = Path(aegis_nexus.__file__).with_name("openapi-v1.7.json")
+def test_runtime_snapshot_matches_application() -> None:
+    snapshot = Path(aegis_nexus.__file__).with_name("openapi-v1.8.json")
     expected = json.loads(snapshot.read_text(encoding="utf-8"))
     assert expected == app.openapi()
-    assert expected["info"]["version"] == "0.16.0-working"
+    assert expected["info"]["version"] == "0.17.0-working"
     assert "/api/v1/risks" in expected["paths"]
     assert "/api/v1/risk-dashboard" in expected["paths"]
 
@@ -208,8 +208,14 @@ def test_v14_6b_contract_is_additive_over_v1_6() -> None:
             assert current["paths"][path][method] == operation, (method, path)
     for name, schema in previous["components"]["schemas"].items():
         assert current["components"]["schemas"][name] == schema, name
-    assert set(current["paths"]) - set(previous["paths"]) == {path for _, path in V14_6B_OPERATIONS}
-    assert set(current["components"]["schemas"]) - set(previous["components"]["schemas"]) == {
+    # The LLM draft operations were added later, in 0.17.0 (see test_0_17_0_contract_is_additive_over_v1_7).
+    added_paths = {path for path in set(current["paths"]) - set(previous["paths"]) if "/imports/llm-draft" not in path}
+    assert added_paths == {path for _, path in V14_6B_OPERATIONS}
+    added_schemas = {
+        name for name in set(current["components"]["schemas"]) - set(previous["components"]["schemas"])
+        if not name.startswith("LlmDraft")
+    }
+    assert added_schemas == {
         "PrepJobCreate", "PrepJobPage", "PrepJobRead", "PrepResult", "PrepSplitGroups", "PrepSplitRows",
     }
 
@@ -230,18 +236,49 @@ def test_v14_6b_preparation_contract_is_prepare_only() -> None:
     assert {"201", "403", "409"} <= set(post["responses"])
 
 
-def test_0_16_x_hardening_keeps_the_0_16_0_contract_byte_identical() -> None:
-    """0.16.1-working (0013) and 0.16.2-working (0014) are database security hardening releases:
-    /version reports 0.16.2, the published OpenAPI (operations, schemas and info.version) is the
-    unchanged 0.16.0-working contract."""
+LLM_DRAFT_PATHS = {
+    "/api/v1/imports/llm-draft",
+    "/api/v1/imports/llm-draft/{job_id}",
+    "/api/v1/imports/llm-draft/{job_id}/accept",
+}
+
+
+def test_0_17_0_contract_is_additive_over_v1_7() -> None:
+    """0.17.0 only adds the three LLM draft operations; every v1.7 operation and schema is unchanged."""
+    previous = json.loads(Path(aegis_nexus.__file__).with_name("openapi-v1.7.json").read_text(encoding="utf-8"))
+    current = app.openapi()
+    for path, operations in previous["paths"].items():
+        for method, operation in operations.items():
+            assert current["paths"][path][method] == operation, (method, path)
+    for name, schema in previous["components"]["schemas"].items():
+        assert current["components"]["schemas"][name] == schema, name
+    assert set(current["paths"]) - set(previous["paths"]) == LLM_DRAFT_PATHS
+    assert set(current["components"]["schemas"]) - set(previous["components"]["schemas"]) == {
+        "LlmDraftAccept", "LlmDraftAccepted", "LlmDraftJobAccepted", "LlmDraftJobError",
+        "LlmDraftJobRead", "LlmDraftRequest", "LlmDraftResult",
+    }
+
+
+def test_llm_draft_contract_labels_ai_output_and_is_async() -> None:
+    current = app.openapi()
+    post = current["paths"]["/api/v1/imports/llm-draft"]["post"]
+    assert "202" in post["responses"] and "200" not in post["responses"]
+    schemas = current["components"]["schemas"]
+    assert schemas["LlmDraftResult"]["properties"]["ai_generated"]["const"] is True
+    assert schemas["LlmDraftJobRead"]["properties"]["ai_generated"]["const"] is True
+    assert schemas["LlmDraftAccept"]["additionalProperties"] is False
+
+
+def test_contract_version_and_copies_are_in_sync() -> None:
+    """The runtime reports 0.16.2 (database hardening), the published contract is 0.17.0-working."""
     from aegis_nexus.settings import Settings, get_settings
 
     assert get_settings().app_version == "0.16.2-working"
-    assert Settings.api_contract_version == "0.16.0-working"
+    assert Settings.api_contract_version == "0.17.0-working"
     current = app.openapi()
-    assert current["info"]["version"] == "0.16.0-working"
-    snapshot = Path(aegis_nexus.__file__).with_name("openapi-v1.7.json")
-    frontend = Path(aegis_nexus.__file__).resolve().parents[3] / "frontend" / "contract" / "openapi-0.16.0-working.json"
+    assert current["info"]["version"] == "0.17.0-working"
+    snapshot = Path(aegis_nexus.__file__).with_name("openapi-v1.8.json")
+    frontend = Path(aegis_nexus.__file__).resolve().parents[3] / "frontend" / "contract" / "openapi-0.17.0-working.json"
     assert json.loads(snapshot.read_text(encoding="utf-8")) == current
     if frontend.exists():  # not present inside the server test image
         assert json.loads(frontend.read_text(encoding="utf-8")) == current

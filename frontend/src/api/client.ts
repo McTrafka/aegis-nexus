@@ -29,6 +29,10 @@ import type {
   ExternalDatasetReviewDecisionCreate,
   ExternalDatasetReviewHistoryRead,
   ImportCommitted,
+  LlmDraftAccept,
+  LlmDraftAccepted,
+  LlmDraftJobAccepted,
+  LlmDraftJobRead,
   ImportPreview,
   ImportUploaded,
   ImportValidationAccepted,
@@ -367,6 +371,16 @@ export const api = {
     validate: (id: string) => data(apiRequest<ImportValidationAccepted>(E.imports.validate(id), { method: 'POST' })),
     preview: (id: string, signal?: AbortSignal) => data(apiRequest<ImportPreview>(E.imports.preview(id), { signal })),
     commit: (id: string) => data(apiRequest<ImportCommitted>(E.imports.commit(id), { method: 'POST' })),
+    /** Экспериментальный AI-черновик: ставит фоновую задачу (202), результат — через llmDraftJob. */
+    llmDraftCreate: (text: string, name?: string) =>
+      data(apiRequest<LlmDraftJobAccepted>(E.imports.llmDraft, { method: 'POST', json: name ? { text, name } : { text } })),
+    llmDraftJob: (id: string, signal?: AbortSignal) => data(apiRequest<LlmDraftJobRead>(E.imports.llmDraftJob(id), { signal })),
+    /** Связывает проверенный человеком импорт с черновиком в журнале аудита. */
+    llmDraftAccept: (id: string, body: LlmDraftAccept) =>
+      data(apiRequest<LlmDraftAccepted>(E.imports.llmDraftAccept(id), {
+        method: 'POST',
+        json: pickFields(body, ['import_id', 'components_kept', 'dependencies_kept', 'dependencies_removed', 'dependencies_reversed']),
+      })),
   },
 
   externalDatasets: {
@@ -556,6 +570,9 @@ export const USED_OPERATIONS: ReadonlyArray<{ method: string; path: string; purp
   { method: 'POST', path: '/api/v1/imports/{import_id}/validate', purpose: 'Проверка импорта' },
   { method: 'GET', path: '/api/v1/imports/{import_id}/preview', purpose: 'Предпросмотр и отчёт проверки' },
   { method: 'POST', path: '/api/v1/imports/{import_id}/commit', purpose: 'Создание draft-модели из импорта' },
+  { method: 'POST', path: '/api/v1/imports/llm-draft', purpose: 'AI-черновик графа из текста (фоновая задача, экспериментально)' },
+  { method: 'GET', path: '/api/v1/imports/llm-draft/{job_id}', purpose: 'Статус и результат AI-черновика' },
+  { method: 'POST', path: '/api/v1/imports/llm-draft/{job_id}/accept', purpose: 'Аудит принятия проверенного AI-черновика' },
   { method: 'POST', path: '/api/v1/ml/external-datasets/uploads', purpose: 'Загрузка внешнего датасета в карантин' },
   { method: 'GET', path: '/api/v1/ml/external-datasets/uploads', purpose: 'Реестр загрузок организации (V14.5)' },
   { method: 'POST', path: '/api/v1/ml/external-datasets/versions/{version_id}/review-submission', purpose: 'Отправка версии на рассмотрение (V14.5)' },

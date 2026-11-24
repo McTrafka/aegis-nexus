@@ -1,8 +1,8 @@
 // Contract-тесты: каждый запрос клиента проверяется на точный метод, URL, payload и
-// заголовки, а также автоматически валидируется против contract/openapi-0.16.0-working.json.
+// заголовки, а также автоматически валидируется против contract/openapi-0.17.0-working.json.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import specJson from '../../contract/openapi-0.16.0-working.json';
+import specJson from '../../contract/openapi-0.17.0-working.json';
 import generatedTypes from './schema.d.ts?raw';
 import { contractVersionModule, openapiToTs } from '../../scripts/openapi-to-ts.mjs';
 import versionModule from './contractVersion.ts?raw';
@@ -65,7 +65,7 @@ describe('сгенерированные типы актуальны', () => {
     expect(versionModule).toBe(contractVersionModule(spec));
   });
   it('версия контракта', () => {
-    expect(spec.info.version).toBe('0.16.0-working');
+    expect(spec.info.version).toBe('0.17.0-working');
   });
 });
 
@@ -547,6 +547,29 @@ describe('imports', () => {
     recorded = [];
     const c = await call(() => api.imports.commit(IMP));
     expect([c.method, c.url, c.body]).toEqual(['POST', `/api/v1/imports/${IMP}/commit`, undefined]);
+  });
+});
+
+describe('imports: LLM draft (async job)', () => {
+  const JOB = 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcdcd';
+  const IMP = 'abababab-abab-4bab-8bab-abababababab';
+  it('create: JSON-тело только из полей схемы', async () => {
+    const r = await call(() => api.imports.llmDraftCreate('Платёжный шлюз зависит от процессинга', 'Черновик'));
+    expect([r.method, r.url]).toEqual(['POST', '/api/v1/imports/llm-draft']);
+    expect(r.body).toEqual({ text: 'Платёжный шлюз зависит от процессинга', name: 'Черновик' });
+    recorded = [];
+    const bare = await call(() => api.imports.llmDraftCreate('Платёжный шлюз зависит от процессинга'));
+    expect(bare.body).toEqual({ text: 'Платёжный шлюз зависит от процессинга' });
+  });
+  it('job: GET по идентификатору', async () => {
+    const r = await call(() => api.imports.llmDraftJob(JOB));
+    expect([r.method, r.url]).toEqual(['GET', `/api/v1/imports/llm-draft/${JOB}`]);
+  });
+  it('accept: отбрасывает лишние поля', async () => {
+    const body = { import_id: IMP, components_kept: 3, dependencies_kept: 2, dependencies_removed: 1, dependencies_reversed: 1, extra: 1 };
+    const r = await call(() => api.imports.llmDraftAccept(JOB, body as never));
+    expect([r.method, r.url]).toEqual(['POST', `/api/v1/imports/llm-draft/${JOB}/accept`]);
+    expect(r.body).toEqual({ import_id: IMP, components_kept: 3, dependencies_kept: 2, dependencies_removed: 1, dependencies_reversed: 1 });
   });
 });
 
