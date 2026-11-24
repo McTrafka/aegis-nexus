@@ -1,0 +1,70 @@
+{
+ "pr": "70",
+ "job": "rollback-compat",
+ "job_name": "Release · 0.15.1 on the 0012 schema",
+ "merge_sha": "cd153186610b28e562c7ec5e523d41fe69f6f826",
+ "base_sha": "63130797889ea7775db57dd203e2ee4257799c36",
+ "seconds": 33,
+ "steps": [
+  {
+   "i": 0,
+   "name": "actions/checkout@v4",
+   "status": "emulated"
+  },
+  {
+   "i": 1,
+   "name": "actions/setup-python@v5",
+   "status": "emulated"
+  },
+  {
+   "i": 2,
+   "name": "Baseline tree (tag v0.15.1-working, pinned commit)",
+   "status": "passed"
+  },
+  {
+   "i": 3,
+   "name": "Build the 0.15.1 API image",
+   "status": "passed"
+  },
+  {
+   "i": 4,
+   "name": "0012 is additive (pg_dump of 0001-0011 is contained in pg_dump of 0001-0012)",
+   "status": "passed"
+  },
+  {
+   "i": 5,
+   "name": "Database 0001-0012 (release migrations), accounts (synthetic CI data only)",
+   "status": "passed"
+  },
+  {
+   "i": 6,
+   "name": "Release checks on the 0012 schema before 0.15.1 runs",
+   "status": "passed"
+  },
+  {
+   "i": 7,
+   "name": "Start the 0.15.1 API image on the 0012 database (hardened as in compose)",
+   "status": "passed"
+  },
+  {
+   "i": 8,
+   "name": "0.15.1 smoke — external dataset upload, profiling, governance, two-person approval",
+   "status": "passed"
+  },
+  {
+   "i": 9,
+   "name": "0.15.1 V14.6a release checks and release smoke",
+   "status": "passed"
+  },
+  {
+   "i": 10,
+   "name": "0012 invariants intact after 0.15.1 ran (release checks, no prepare job, no training)",
+   "status": "passed"
+  },
+  {
+   "i": 11,
+   "name": "0.15.1 API log (on failure)",
+   "status": "passed"
+  }
+ ]
+}
