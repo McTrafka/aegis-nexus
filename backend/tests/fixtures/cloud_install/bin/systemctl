@@ -30,7 +30,8 @@ with State() as st:
         units["enabled"].append(argv[2]); units["active"].append(argv[2])
         st["events"].append("enable " + argv[2])
     elif argv[:2] == ["reload", "sshd"]:
-        if fails("sshd-reload"):
+        st["sshd_reloads"] = st.get("sshd_reloads", 0) + 1
+        if fails("sshd-reload") or (fails("sshd-reload-once") and st["sshd_reloads"] == 1):
             die("Failed to reload sshd")
         st["events"].append("reload sshd")
     else:

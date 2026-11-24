@@ -52,7 +52,7 @@ contains() {
 # ------------------------------------------------------------------ doubles for the OS level
 BIN="$WORK/bin"
 mkdir -p "$BIN" "$WORK/fake" "$WORK/home" "$WORK/systemd" "$WORK/sshd" "$WORK/letsencrypt"
-for name in _fake.py getenforce timedatectl getent ss df firewall-cmd systemctl sshd certbot; do
+for name in _fake.py getenforce timedatectl getent ss df ip firewall-cmd systemctl sshd certbot; do
     ln -s "$FIXTURES/$name" "$BIN/$name"
 done
 REAL_DOCKER="$(command -v docker)"
@@ -64,6 +64,10 @@ exec "$REAL_DOCKER" "\$@"
 SH
 chmod 0755 "$BIN/docker"
 printf 'NAME="Rocky Linux"\nID="rocky"\nVERSION_ID="9.5"\n' > "$WORK/os-release"
+# firewalld permanent configuration as files (the double reads and writes them like /etc/firewalld)
+mkdir -p "$WORK/firewalld/zones"
+printf 'DefaultZone=public\n' > "$WORK/firewalld/firewalld.conf"
+printf '{"services": ["cockpit", "dhcpv6-client", "ssh"], "ports": ["9090/tcp"]}\n' > "$WORK/firewalld/zones/public.xml"
 
 # ------------------------------------------------------------------ the release: this checkout
 git clone -q --bare "$ROOT" "$WORK/origin.git"
@@ -75,6 +79,7 @@ export AEGIS_RELEASE_COMMIT="$SHA" AEGIS_PUBLIC_HOSTNAME="$HOST" AEGIS_EXPECTED_
 export AEGIS_REPO_URL="file://$WORK/origin.git"
 export AEGIS_LOG_DIR="$WORK/log" AEGIS_LOCK_FILE="$WORK/install.lock" AEGIS_SYSTEMD_DIR="$WORK/systemd"
 export AEGIS_SSHD_DROPIN_DIR="$WORK/sshd" AEGIS_OS_RELEASE="$WORK/os-release" AEGIS_LETSENCRYPT_DIR="$WORK/letsencrypt"
+export AEGIS_FIREWALLD_DIR="$WORK/firewalld"
 export FAKE_STATE="$WORK/fake" FAKE_PROJECT_DIR=/opt/aegis-nexus FAKE_HOME="$WORK/home" FAKE_DNS="$IP"
 INSTALL=(bash "$ROOT/install_cloud_demo.sh")
 
@@ -108,6 +113,13 @@ expect "registry on PostgreSQL 17" "0001,0002,0002-ml-foundation,0003-risk-respo
     "$(docker exec aegis-postgres sh -c 'psql -X -At -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT string_agg(version, '"','"' ORDER BY version) FROM schema_migrations"')"
 expect "aegis_app can log in" "t" \
     "$(docker exec aegis-postgres sh -c 'psql -X -At -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT rolcanlogin FROM pg_roles WHERE rolname = '"'aegis_app'"'"')"
+contains "bootstrap: aegis_app attributes, memberships and password login verified on PostgreSQL 17" \
+    "aegis_app: LOGIN, no SUPERUSER/CREATEDB/CREATEROLE/REPLICATION/BYPASSRLS, no memberships, password verified by a login" "$WORK/install-bootstrap.out"
+contains "bootstrap: images built from the release and recorded" "(recorded)" "$WORK/install-bootstrap.out"
+expect "recorded image IDs = tags = running containers" "ok" \
+    "$( [[ "$(sed -n 's/^image_api=//p' /var/lib/aegis-nexus/cloud-install/state)" == "$(docker image inspect -f '{{.Id}}' aegis-nexus-api:0.16.2-working)" \
+          && "$(docker container inspect -f '{{.Image}}' aegis-api)" == "$(docker image inspect -f '{{.Id}}' aegis-nexus-api:0.16.2-working)" \
+          && "$(sed -n 's/^image_frontend=//p' /var/lib/aegis-nexus/cloud-install/state)" == "$(docker container inspect -f '{{.Image}}' aegis-frontend)" ]] && echo ok || echo mismatch)"
 expect "secrets: owners and modes" "0:0 600 10001:10001 400 10001:10001 400" \
     "$(stat -c '%u:%g %a' /opt/aegis-nexus/secrets/postgres_admin_password /opt/aegis-nexus/secrets/app_db_password /opt/aegis-nexus/secrets/ml_fingerprint_key | xargs)"
 
@@ -131,6 +143,7 @@ run install-rerun --issue-certificate --acme-staging AEGIS_ACME_EMAIL=ops@exampl
 contains "re-run: installed" "install kind: installed" "$WORK/install-rerun.out"
 contains "re-run: no migration applied" "applied now: 0, already applied: 15" "$WORK/install-rerun.out"
 contains "re-run: certificate not requested again" "not requested again" "$WORK/install-rerun.out"
+contains "re-run: images verified, not rebuilt" "images verified against the install state" "$WORK/install-rerun.out"
 expect "re-run: secrets unchanged" "$secrets_before" "$(pair)"
 expect "re-run: .env unchanged" "$env_before" "$(sha256sum /opt/aegis-nexus/.env)"
 expect "re-run: no container recreated" "$started_before" "$(started)"

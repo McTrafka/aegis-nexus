@@ -1,37 +1,108 @@
 #!/usr/bin/env python3
-"""Test double for firewall-cmd (permanent configuration of the default zone "public")."""
+"""Test double for firewall-cmd.
 
+The permanent configuration lives in files, like /etc/firewalld: $AEGIS_FIREWALLD_DIR/zones/<zone>.xml
+(JSON here) and firewalld.conf (the default zone). --reload copies it into the runtime state.
+Failures: FAKE_FAIL=firewall-op:<n> fails the n-th change, firewall-reload fails every reload,
+firewall-reload-once only the first one.
+"""
+
+import json
 import os
+from pathlib import Path
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _fake import State, die, fails, record  # noqa: E402
 
+ROOT = Path(os.environ["AEGIS_FIREWALLD_DIR"])
+EMPTY = {"target": "default", "services": [], "ports": [], "rich": [], "source_ports": [], "forward_ports": [],
+         "protocols": [], "masquerade": False, "interfaces": [], "sources": []}
+
+
+def permanent() -> dict:
+    zones = {p.stem: {**EMPTY, **json.loads(p.read_text())} for p in sorted((ROOT / "zones").glob("*.xml"))}
+    default = (ROOT / "firewalld.conf").read_text().split("DefaultZone=")[1].split()[0]
+    return {"default": default, "zones": zones}
+
+
+def save(zone: str, data: dict) -> None:
+    (ROOT / "zones" / f"{zone}.xml").write_text(json.dumps(data, sort_keys=True, indent=1) + "\n")
+
+
 argv = sys.argv[1:]
 record("firewall-cmd", argv)
+perm_flag = "--permanent" in argv
+zone_arg = next((a.split("=", 1)[1] for a in argv if a.startswith("--zone=")), None)
 with State() as st:
-    fw = st["firewall"]
+    conf = permanent()
+    if st["firewall_runtime"] is None:
+        st["firewall_runtime"] = conf
+    view = conf if perm_flag else st["firewall_runtime"]
+    zones = view["zones"]
     for arg in argv:
+        if arg in ("--permanent",) or arg.startswith("--zone="):
+            continue
+        z = zones.get(zone_arg or view["default"])
         if arg == "--state":
             print("not running" if fails("firewalld-down") else "running")
         elif arg == "--get-default-zone":
-            print("public")
+            print(view["default"])
+        elif arg.startswith("--get-zone-of-interface="):
+            iface = arg.split("=", 1)[1]
+            owner = [n for n, d in zones.items() if iface in d["interfaces"]]
+            if not owner:
+                print("no zone")
+                sys.exit(2)
+            print(owner[0])
+        elif arg == "--get-active-zones":
+            for n, d in zones.items():
+                if d["interfaces"] or d["sources"] or n == view["default"]:
+                    print(n)
+                    if d["interfaces"]:
+                        print("  interfaces: " + " ".join(d["interfaces"]))
+                    if d["sources"]:
+                        print("  sources: " + " ".join(d["sources"]))
+        elif arg == "--get-target":
+            print(z["target"])
         elif arg == "--list-services":
-            print(" ".join(sorted(fw["services"])))
+            print(" ".join(sorted(z["services"])))
         elif arg == "--list-ports":
-            print(" ".join(fw["ports"]))
+            print(" ".join(z["ports"]))
         elif arg == "--list-rich-rules":
-            print("\n".join(fw["rich"]))
+            print("\n".join(z["rich"]))
+        elif arg == "--list-source-ports":
+            print(" ".join(z["source_ports"]))
+        elif arg == "--list-forward-ports":
+            print("\n".join(z["forward_ports"]))
+        elif arg == "--list-protocols":
+            print(" ".join(z["protocols"]))
+        elif arg == "--query-masquerade":
+            print("yes" if z["masquerade"] else "no")
+            sys.exit(0 if z["masquerade"] else 1)
         elif arg.startswith(("--add-service=", "--remove-service=", "--remove-port=")):
-            if fails("firewall"):
-                die("Error: simulated firewall failure")
+            if not perm_flag:
+                die("fake: only permanent changes are expected", 99)
+            st["firewall_ops"] += 1
+            if fails(f"firewall-op:{st['firewall_ops']}"):
+                die(f"Error: simulated failure of change #{st['firewall_ops']}")
             op, value = arg[2:].split("=", 1)
+            name = zone_arg or conf["default"]
+            data = conf["zones"][name]
             if op == "add-service":
-                fw["services"].append(value)
+                data["services"].append(value)
             elif op == "remove-service":
-                fw["services"].remove(value)
+                data["services"].remove(value)
             else:
-                fw["ports"].remove(value)
+                data["ports"].remove(value)
+            save(name, data)
             st["events"].append(f"firewall {op} {value}")
         elif arg == "--reload":
+            reloads = st.setdefault("firewall_reloads", 0) + 1
+            st["firewall_reloads"] = reloads
+            if fails("firewall-reload") or (fails("firewall-reload-once") and reloads == 1):
+                die("Error: simulated reload failure")
+            st["firewall_runtime"] = conf
             st["events"].append("firewall reload")
+        else:
+            die("fake firewall-cmd: unsupported " + arg, 99)

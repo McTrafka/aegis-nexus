@@ -100,11 +100,16 @@ class Host:
         self.letsencrypt = tmp / "etc" / "letsencrypt"
         self.home = tmp / "home" / "operator"
         self.fake = tmp / "fake-state"
+        self.firewalld = tmp / "etc" / "firewalld"
         (tmp / "var" / "lib" / "docker").mkdir(parents=True)
         (tmp / "run" / "lock").mkdir(parents=True)
         (tmp / "etc").mkdir(parents=True, exist_ok=True)
         (tmp / "etc" / "os-release").write_text('NAME="Rocky Linux"\nID="rocky"\nVERSION_ID="9.5"\n')
         self.fake.mkdir()
+        (self.firewalld / "zones").mkdir(parents=True)
+        (self.firewalld / "firewalld.conf").write_text("# firewalld.conf\nDefaultZone=public\n")
+        self.set_zone("public", services=["cockpit", "dhcpv6-client", "ssh"], ports=["9090/tcp"])
+        self.set_zone("docker", target="ACCEPT", interfaces=["docker0"])  # Docker's own zone, never managed
         self.url, self.sha = repo
         owner = f"{os.getuid()}:{os.getgid()}"
         self.env = {
@@ -119,10 +124,35 @@ class Host:
             "AEGIS_SYSTEMD_DIR": str(self.systemd), "AEGIS_SSHD_DROPIN_DIR": str(self.sshd),
             "AEGIS_OS_RELEASE": str(tmp / "etc" / "os-release"), "AEGIS_LETSENCRYPT_DIR": str(self.letsencrypt),
             "AEGIS_DOCKER_DATA_DIR": str(tmp / "var" / "lib" / "docker"),
+            "AEGIS_FIREWALLD_DIR": str(self.firewalld),
             "FAKE_STATE": str(self.fake), "FAKE_PROJECT_DIR": str(self.project), "FAKE_HOME": str(self.home),
             "FAKE_SERVED_CERT": str(self.state / "edge-tls" / "current" / "fullchain.pem"),
             "REAL_DOCKER": real_docker,
         }
+
+    def set_zone(self, name: str, **settings) -> None:
+        path = self.firewalld / "zones" / f"{name}.xml"
+        data = json.loads(path.read_text()) if path.exists() else {}
+        data.update(settings)
+        path.write_text(json.dumps(data, sort_keys=True, indent=1) + "\n")
+
+    def zone(self, name: str) -> dict:
+        return json.loads((self.firewalld / "zones" / f"{name}.xml").read_text())
+
+    def tree(self, root: Path) -> dict[str, tuple]:
+        """Bytes and modes of every file under root (for byte-for-byte comparisons)."""
+        return {str(p.relative_to(root)): (stat.S_IMODE(p.lstat().st_mode), p.read_bytes() if p.is_file() else b"")
+                for p in sorted(root.rglob("*"))}
+
+    def edit_state(self, **changes) -> None:
+        state = self.fake_state()
+        for key, value in changes.items():
+            state[key] = value
+        (self.fake / "state.json").write_text(json.dumps(state))
+
+    def install_state(self) -> dict[str, str]:
+        text = (self.state / "cloud-install" / "state").read_text()
+        return dict(line.split("=", 1) for line in text.splitlines() if "=" in line)
 
     def run(self, *args: str, **env: str) -> subprocess.CompletedProcess[str]:
         merged = {**self.env, **env}
@@ -309,7 +339,9 @@ def test_fresh_install_without_certificate_stops_in_bootstrap(host: Host) -> Non
     st = host.fake_state()
     assert st["applied"] == MIGRATION_ORDER
     assert ",".join(st["registry"]) == EXPECTED_REGISTRY
-    assert st["roles"] == ["aegis_app"]
+    assert list(st["roles"]) == ["aegis_app"]
+    assert st["roles"]["aegis_app"]["password"] == host.secret("app_db_password").decode().strip()
+    assert "login-check ok" in st["events"]
     assert {n: c["running"] for n, c in st["containers"].items()} == {
         "aegis-postgres": True, "aegis-api": True, "aegis-frontend": True, "aegis-edge": True}
     assert "aegis-ml-worker" not in st["containers"] and "aegis-ollama" not in st["containers"]
@@ -336,7 +368,14 @@ def test_fresh_install_without_certificate_stops_in_bootstrap(host: Host) -> Non
     # systemd and firewall
     assert (host.systemd / "aegis-certbot-renew.timer").read_bytes() == (ROOT / "deploy/cloud/systemd/aegis-certbot-renew.timer").read_bytes()
     assert st["units"]["enabled"] == ["aegis-certbot-renew.timer"]
-    assert sorted(st["firewall"]["services"]) == ["http", "https", "ssh"] and st["firewall"]["ports"] == []
+    public = host.zone("public")
+    assert sorted(public["services"]) == ["http", "https", "ssh"] and public["ports"] == []
+    assert host.zone("docker") == {"interfaces": ["docker0"], "target": "ACCEPT"}  # Docker's zone untouched
+    # images: built from the release and recorded with their IDs
+    recorded = host.install_state()
+    assert recorded["image_commit"] == host.sha
+    assert recorded["image_api"] == st["images"]["aegis-nexus-api:0.16.2-working"] == st["containers"]["aegis-api"]["image"]
+    assert recorded["image_frontend"] == st["images"]["aegis-nexus-frontend:0.9.0-working"] == st["containers"]["aegis-frontend"]["image"]
     # evidence and logs: 0600 files in a 0700 directory, without secrets
     log_dirs = list(host.logs.glob("cloud-install-*"))
     assert len(log_dirs) == 1 and stat.S_IMODE(log_dirs[0].stat().st_mode) == 0o700
@@ -445,7 +484,7 @@ def test_resume_after_a_failed_migration(host: Host) -> None:
     ("up:edge", "EDGE", ""),
     ("daemon-reload", "CERTBOT RENEWAL TIMER", "daemon-reload failed"),
     ("enable", "CERTBOT RENEWAL TIMER", "enable --now"),
-    ("firewall", "FIREWALL", "firewall-cmd"),
+    ("firewall-op:1", "FIREWALL", "the previous firewall configuration was restored and reloaded"),
     ("config", "COMPOSE CONFIG", "only edge may publish ports"),
     ("config-ports", "COMPOSE CONFIG", "only edge may publish ports"),
     ("openapi", "start", "post-install verification failed"),
@@ -464,10 +503,11 @@ def test_each_failure_stops_with_a_diagnostic_log_and_keeps_data(host: Host, fai
     assert not any(c["running"] for c in host.fake_state().get("containers", {}).values())
 
 
-def test_git_failure_stops_before_anything_else(host: Host) -> None:
+def test_unreachable_repository_stops_in_preflight(host: Host) -> None:
     done = host.run(AEGIS_REPO_URL=f"file://{host.tmp}/missing.git")
-    assert done.returncode != 0 and "INSTALL FAILED at step [CHECKOUT]" in done.output and "git clone failed" in done.output
-    assert host.mutating_docker_calls() == []
+    assert done.returncode != 0 and "FAIL: repository: git ls-remote" in done.output
+    assert "preflight failed; nothing was changed" in done.output
+    assert host.mutating_docker_calls() == [] and not host.project.exists()
 
 
 def test_commit_outside_origin_main_is_refused(host: Host) -> None:
@@ -514,20 +554,19 @@ def test_unit_drift_stops(host: Host) -> None:
 
 def test_firewall_drift_on_an_installed_host_stops(host: Host) -> None:
     host.install()
-    state = host.fake_state()
-    state["firewall"]["services"].append("cockpit")
-    (host.fake / "state.json").write_text(json.dumps(state))
+    host.set_zone("public", services=["cockpit", "http", "https", "ssh"])
+    before = host.tree(host.firewalld)
     done = host.run()
     assert done.returncode != 0 and "firewall drift in zone public (extra: cockpit" in done.output
-    assert "cockpit" in host.fake_state()["firewall"]["services"]
+    assert host.tree(host.firewalld) == before
 
 
 def test_firewall_rich_rules_are_never_touched(host: Host) -> None:
-    rule = 'rule family="ipv4" source address="198.51.100.0/24" accept'
-    (host.fake / "state.json").write_text(json.dumps({"firewall": {"services": ["ssh"], "ports": [], "rich": [rule]}}))
+    host.set_zone("public", rich=['rule family="ipv4" source address="198.51.100.0/24" accept'])
+    before = host.tree(host.firewalld)
     done = host.run("--preflight")
-    assert done.returncode == 1 and "FAIL: firewalld: no rich rules" in done.output
-    assert host.fake_state()["firewall"]["rich"] == [rule]
+    assert done.returncode == 1 and "FAIL: zone public: target not ACCEPT" in done.output and "rich rules" in done.output
+    assert host.tree(host.firewalld) == before
 
 
 def test_unknown_migration_in_the_registry_stops(host: Host) -> None:
@@ -606,9 +645,9 @@ def test_ssh_hardening_rolls_back_a_rejected_dropin(host: Host) -> None:
     (host.home / ".ssh").mkdir(parents=True)
     (host.home / ".ssh" / "authorized_keys").write_text("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAItest operator\n")
     done = host.run("--harden-ssh", FAKE_FAIL="sshd-t")
-    assert done.returncode != 0 and "it was removed again, sshd is unchanged" in done.output
+    assert done.returncode != 0 and "sshd -t rejected the drop-in" in done.output
+    assert "the previous sshd configuration was restored and reloaded" in done.output
     assert not (host.sshd / "01-aegis-cloud-demo.conf").exists()
-    assert "systemctl reload sshd" not in host.calls("systemctl")
 
 
 # ------------------------------------------------------------------------- static properties
@@ -671,7 +710,7 @@ def test_ci_end_to_end_check_is_confined_to_an_ephemeral_runner() -> None:
     assert '"$(stat -c \'%d:%i\' "$WORK")" == "$WORK_ID"' in text
     # OS-level doubles only: Docker, git, curl and openssl stay real
     linked = re.search(r"for name in ([^;]+); do\n    ln -s", text).group(1).split()
-    assert sorted(linked) == sorted(["_fake.py", "getenforce", "timedatectl", "getent", "ss", "df", "firewall-cmd",
+    assert sorted(linked) == sorted(["_fake.py", "getenforce", "timedatectl", "getent", "ss", "df", "ip", "firewall-cmd",
                                      "systemctl", "sshd", "certbot"])
     assert "--acme-staging" in text  # and the certbot double never contacts ACME anyway
 
@@ -684,3 +723,265 @@ def test_ci_jobs_run_the_installer_checks() -> None:
     assert "shellcheck install_cloud_demo.sh" in steps
     assert "sudo --preserve-env=GITHUB_ACTIONS bash deploy/cloud/ci/install-check.sh" in steps
     assert jobs["backend"]["timeout-minutes"] >= 20
+
+
+# ------------------------------------------------------------------------- 1. image provenance
+
+API_TAG, FRONTEND_TAG = "aegis-nexus-api:0.16.2-working", "aegis-nexus-frontend:0.9.0-working"
+
+
+def test_fresh_install_never_trusts_existing_tags(host: Host) -> None:
+    host.edit_state(images={API_TAG: "sha256:" + "6" * 64, FRONTEND_TAG: "sha256:" + "7" * 64})  # poisoned tags
+    host.install()
+    st, recorded = host.fake_state(), host.install_state()
+    assert "build api frontend" in st["events"]
+    assert recorded["image_api"] not in ("sha256:" + "6" * 64,) and recorded["image_frontend"] != "sha256:" + "7" * 64
+    assert st["images"][API_TAG] == recorded["image_api"] == st["containers"]["aegis-api"]["image"]
+    assert st["images"][FRONTEND_TAG] == recorded["image_frontend"] == st["containers"]["aegis-frontend"]["image"]
+
+
+@pytest.mark.parametrize("drift", ["tag", "container", "state"])
+def test_image_drift_stops_without_rebuilding_or_retagging(host: Host, drift: str) -> None:
+    host.install()
+    st = host.fake_state()
+    other = "sha256:" + "9" * 64
+    if drift == "tag":
+        st["images"][API_TAG] = other
+        host.edit_state(images=st["images"])
+    elif drift == "container":
+        st["containers"]["aegis-frontend"]["image"] = other
+        host.edit_state(containers=st["containers"])
+    else:
+        state_file = host.state / "cloud-install" / "state"
+        state_file.write_text(re.sub(r"^image_api=.*$", f"image_api={other}", state_file.read_text(), flags=re.M))
+    images_before, builds_before = host.fake_state()["images"], host.fake_state()["builds"]
+    done = host.run()
+    assert done.returncode != 0
+    assert ("image drift" in done.output) or ("runs an image other than the one recorded" in done.output)
+    after = host.fake_state()
+    assert after["images"] == images_before and after["builds"] == builds_before  # nothing rebuilt or retagged
+
+
+def test_existing_containers_without_a_recorded_build_stop(host: Host) -> None:
+    host.install()
+    state_file = host.state / "cloud-install" / "state"
+    state_file.write_text("".join(l for l in state_file.read_text().splitlines(True) if not l.startswith("image_")))
+    done = host.run()
+    assert done.returncode != 0 and "no build of" in done.output and "provenance is unknown" in done.output
+
+
+# ------------------------------------------------------------------------- 2. firewall
+
+def test_the_zone_of_the_default_route_interface_is_managed(host: Host) -> None:
+    host.set_zone("external", services=["ssh", "cockpit"], interfaces=["eth0"])
+    public_before = host.zone("public")
+    host.install()
+    assert sorted(host.zone("external")["services"]) == ["http", "https", "ssh"]
+    assert host.zone("public") == public_before  # the default zone is not the public one here
+
+
+@pytest.mark.parametrize(("env", "message"), [
+    ({"FAKE_ROUTE4": "default via 203.0.113.1 dev eth0\\ndefault via 198.51.100.1 dev eth1\\n"}, "exactly one IPv4 default-route interface"),
+    ({"FAKE_ROUTE4": ""}, "exactly one IPv4 default-route interface"),
+    ({"FAKE_ROUTE6": "default via fe80::1 dev eth0\\n"}, "no global IPv6 address and no IPv6 default route"),
+    ({"FAKE_ADDR6": "2: eth0    inet6 2001:db8::10/64 scope global\\n"}, "no global IPv6 address and no IPv6 default route"),
+])
+def test_ambiguous_routing_and_ipv6_are_refused(host: Host, env: dict, message: str) -> None:
+    before = host.tree(host.firewalld)
+    done = host.run("--preflight", **env)
+    assert done.returncode == 1 and f"FAIL: {message}" in done.output
+    install = host.run(**env)
+    assert install.returncode != 0
+    assert host.tree(host.firewalld) == before
+
+
+@pytest.mark.parametrize(("settings", "found"), [
+    ({"target": "ACCEPT"}, "target ACCEPT"),
+    ({"forward_ports": ["port=8080:proto=tcp:toport=8000"]}, "forward ports"),
+    ({"source_ports": ["5432/tcp"]}, "source ports"),
+    ({"masquerade": True}, "masquerade"),
+    ({"protocols": ["gre"]}, "protocols"),
+])
+def test_unsafe_zone_settings_stop_without_changes(host: Host, settings: dict, found: str) -> None:
+    host.set_zone("public", **settings)
+    before = host.tree(host.firewalld)
+    done = host.run("--preflight")
+    assert done.returncode == 1 and found in done.output
+    assert host.run().returncode != 0
+    assert host.tree(host.firewalld) == before
+
+
+def test_another_zone_bound_to_sources_stops(host: Host) -> None:
+    host.set_zone("trusted", target="ACCEPT", sources=["0.0.0.0/0"])
+    before = host.tree(host.firewalld)
+    done = host.run("--preflight")
+    assert done.returncode == 1 and "zone trusted has sources: 0.0.0.0/0" in done.output
+    assert host.tree(host.firewalld) == before
+
+
+@pytest.mark.parametrize("fail", ["firewall-op:2", "firewall-op:3", "firewall-op:4", "firewall-reload-once"])
+def test_firewall_failure_restores_the_snapshot_byte_for_byte(host: Host, fail: str) -> None:
+    before = host.tree(host.firewalld)
+    done = host.run(FAKE_FAIL=fail)
+    assert done.returncode != 0 and "INSTALL FAILED at step [FIREWALL]" in done.output
+    assert "the previous firewall configuration was restored and reloaded" in done.output
+    assert host.tree(host.firewalld) == before
+    st = host.fake_state()
+    assert "firewall reload" in st["events"]                     # the restored configuration is live
+    assert sorted(st["firewall_runtime"]["zones"]["public"]["services"]) == ["cockpit", "dhcpv6-client", "ssh"]
+
+
+def test_firewall_restore_failure_is_reported_as_critical(host: Host) -> None:
+    before = host.tree(host.firewalld)
+    done = host.run(FAKE_FAIL="firewall-reload")
+    assert done.returncode != 0
+    assert "CRITICAL: the firewall configuration could not be restored automatically." in done.output
+    assert "FIREWALL RESTORE FAILED" in done.output
+    assert host.tree(host.firewalld) == before                   # the files are back even though reload failed
+
+
+# ------------------------------------------------------------------------- 3. ssh hardening rollback
+
+def _with_key(host: Host) -> None:
+    (host.home / ".ssh").mkdir(parents=True, exist_ok=True)
+    (host.home / ".ssh" / "authorized_keys").write_text("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAItest operator\n")
+
+
+@pytest.mark.parametrize(("fail", "message"), [
+    ("sshd-t", "sshd -t rejected the drop-in"),
+    ("sshd-reload-once", "systemctl reload sshd failed"),
+    ("sshd-other-dropin", "sshd -T does not show keys-only settings after the reload"),
+])
+def test_ssh_failure_restores_the_previous_state(host: Host, fail: str, message: str) -> None:
+    host.install()
+    _with_key(host)
+    host.sshd.mkdir(parents=True, exist_ok=True)
+    before = host.tree(host.sshd)
+    done = host.run("--harden-ssh", FAKE_FAIL=fail)
+    assert done.returncode != 0 and message in done.output
+    assert "the previous sshd configuration was restored and reloaded" in done.output
+    assert host.tree(host.sshd) == before
+    assert not list((host.state / "cloud-install").glob("sshd-*"))
+
+
+def test_ssh_existing_file_is_kept_and_restored(host: Host) -> None:
+    _with_key(host)
+    host.sshd.mkdir(parents=True)
+    previous = host.sshd / "01-aegis-cloud-demo.conf"
+    previous.write_text("# operator's own file\nPasswordAuthentication yes\n")
+    previous.chmod(0o640)
+    before = host.tree(host.sshd)
+    done = host.run("--harden-ssh", FAKE_FAIL="sshd-reload-once")
+    assert done.returncode != 0 and host.tree(host.sshd) == before
+    # without failures the previous file is replaced and kept as a copy
+    host.install("--harden-ssh")
+    assert previous.read_bytes() == (ROOT / "deploy/cloud/ssh/01-aegis-cloud-demo.conf").read_bytes()
+    copies = list((host.state / "cloud-install").glob("sshd-01-aegis-cloud-demo.conf.before-*"))
+    assert len(copies) == 1 and copies[0].read_text().startswith("# operator's own file")
+
+
+def test_ssh_restore_failure_is_critical(host: Host) -> None:
+    host.install()
+    _with_key(host)
+    done = host.run("--harden-ssh", FAKE_FAIL="sshd-reload")
+    assert done.returncode != 0 and "CRITICAL: the previous sshd configuration was put back" in done.output
+    assert not (host.sshd / "01-aegis-cloud-demo.conf").exists()
+
+
+def test_identical_ssh_dropin_is_still_verified(host: Host) -> None:
+    _with_key(host)
+    host.install("--harden-ssh")
+    before = host.tree(host.sshd)
+    done = host.run("--harden-ssh", FAKE_FAIL="sshd-other-dropin")
+    assert done.returncode != 0 and "sshd -T does not show keys-only settings" in done.output
+    assert host.tree(host.sshd) == before
+    ok = host.install("--harden-ssh")
+    assert "already installed; effective sshd configuration verified (sshd -T)" in ok.output
+
+
+# ------------------------------------------------------------------------- 4. checkout integrity
+
+@pytest.mark.parametrize("path", ["frontend/.npmrc", "backend/src/sitecustomize.py", "compose.override.yaml",
+                                  "secrets/extra_key", ".env.local"])
+def test_unexpected_files_in_the_checkout_stop(host: Host, path: str) -> None:
+    host.install()
+    target = host.project / path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("registry=https://evil.example/\n")
+    for args in (("--preflight",), ()):
+        done = host.run(*args)
+        assert done.returncode != 0 and "untracked or ignored" in done.output and path in done.output, args
+
+
+def test_runtime_files_are_allowed(host: Host) -> None:
+    host.install()
+    (host.project / "import" / "batch-1.json").write_text("{}\n")
+    done = host.install()
+    assert "install kind: installed" in done.output
+
+
+def test_installer_must_match_the_release(host: Host) -> None:
+    tampered = host.tmp / "install_cloud_demo.sh"
+    tampered.write_text(INSTALLER.read_text() + "\n# local change\n")
+    done = subprocess.run(["bash", str(tampered)], capture_output=True, text=True, env=host.env, cwd=host.tmp)
+    assert done.returncode != 0
+    assert "differs from install_cloud_demo.sh in" in done.stdout + done.stderr
+    assert "INSTALL FAILED at step [CHECKOUT]" in done.stdout + done.stderr
+
+
+# ------------------------------------------------------------------------- 5. aegis_app role
+
+@pytest.mark.parametrize("attribute", ["superuser", "createdb", "createrole", "replication", "bypassrls"])
+def test_role_with_extra_privileges_stops(host: Host, attribute: str) -> None:
+    host.install()
+    st = host.fake_state()
+    st["roles"]["aegis_app"]["attrs"][attribute] = True
+    host.edit_state(roles=st["roles"])
+    done = host.run()
+    assert done.returncode != 0 and f"{attribute}=true" in done.output and "expected LOGIN only (not changed)" in done.output
+    assert host.fake_state()["roles"]["aegis_app"]["attrs"][attribute] is True
+
+
+def test_role_without_login_stops(host: Host) -> None:
+    host.install()
+    st = host.fake_state()
+    st["roles"]["aegis_app"]["attrs"]["login"] = False
+    host.edit_state(roles=st["roles"])
+    done = host.run()
+    assert done.returncode != 0 and "login=false" in done.output
+
+
+def test_role_membership_stops(host: Host) -> None:
+    host.install()
+    st = host.fake_state()
+    st["roles"]["aegis_app"]["member_of"] = ["pg_read_all_data"]
+    host.edit_state(roles=st["roles"])
+    done = host.run()
+    assert done.returncode != 0 and "aegis_app is a member of: pg_read_all_data" in done.output
+
+
+def test_wrong_role_password_stops_and_is_never_reset(host: Host) -> None:
+    host.install()
+    st = host.fake_state()
+    st["roles"]["aegis_app"]["password"] = "0" * 64
+    host.edit_state(roles=st["roles"])
+    done = host.run()
+    assert done.returncode != 0 and "cannot log in with secrets/app_db_password" in done.output
+    assert host.fake_state()["roles"]["aegis_app"]["password"] == "0" * 64
+    password = host.secret("app_db_password").decode().strip()
+    assert password not in "\n".join(host.calls())              # never in any argv
+    _assert_no_secret_in(host.logs_text() + done.output, host)
+
+
+# ------------------------------------------------------------------------- 6. repository preflight
+
+def test_repository_is_checked_with_git_ls_remote(host: Host) -> None:
+    done = host.run("--preflight", AEGIS_REPO_URL=f"file://{host.tmp}/missing.git")
+    assert done.returncode == 1 and "FAIL: repository: git ls-remote" in done.output
+    text = INSTALLER.read_text()
+    assert 'GIT_TERMINAL_PROMPT=0 git ls-remote --exit-code "$REPO_URL" refs/heads/main >/dev/null 2>&1' in text
+
+
+def test_readme_has_no_trailing_whitespace() -> None:
+    for number, line in enumerate((ROOT / "README_DEPLOY_CLOUD_DEMO.md").read_text().splitlines(), 1):
+        assert line == line.rstrip(), number

@@ -63,7 +63,8 @@ def compose(args):
             if fails("build"):
                 die("build failed", 17)
             for s in services:
-                st["images"].append(IMAGES[s])
+                st["builds"] += 1
+                st["images"][IMAGES[s]] = "sha256:" + hashlib.sha256(f"build-{st['builds']}-{s}".encode()).hexdigest()
             st["events"].append("build " + " ".join(services))
             return
         if command == "up":
@@ -73,10 +74,14 @@ def compose(args):
                 if s in ("api", "frontend") and IMAGES[s] not in st["images"]:
                     die(f"no such image: {IMAGES[s]}", 18)
                 if IMAGES[s] not in st["images"]:
-                    st["images"].append(IMAGES[s])
+                    st["images"][IMAGES[s]] = "sha256:" + hashlib.sha256(IMAGES[s].encode()).hexdigest()
                 name = SERVICES[s]
                 health = "unhealthy" if fails("unhealthy:" + name) else "healthy"
-                st["containers"][name] = {"running": True, "health": health}
+                old = st["containers"].get(name)
+                image = st["images"][IMAGES[s]]
+                if old and old.get("image") == image and old["running"] and "--force-recreate" not in rest:
+                    continue  # compose keeps a container whose image and config are unchanged
+                st["containers"][name] = {"running": True, "health": health, "image": image}
                 st["events"].append(f"up {s}" + (" recreate" if "--force-recreate" in rest else ""))
             return
     die("unsupported compose command: " + " ".join(sub), 99)
@@ -92,6 +97,8 @@ def inspect(args):
     name = names[-1]
     if fmt is None:
         print("[{}]")
+    elif fmt == "{{.Image}}":
+        print(c.get("image", ""))
     elif "{{.State.Running}}" in fmt:
         print("true" if c["running"] else "false")
     elif "RestartCount" in fmt:
@@ -138,13 +145,25 @@ def psql(sql, st):
         tables = set(st["tables"]) | ({"schema_migrations"} if st.get("has_registry") else set())
         print("t" if m.group(1) in tables else "f")
         return
-    if "FROM pg_roles WHERE rolname = 'aegis_app'" in sql:
-        print("1" if "aegis_app" in st["roles"] else "0")
+    role = st["roles"].get("aegis_app")
+    if "SELECT count(*) FROM pg_roles WHERE rolname = 'aegis_app'" in sql:
+        print("1" if role else "0")
         return
-    if sql.startswith("CREATE ROLE aegis_app LOGIN PASSWORD '"):
+    if "concat_ws('|', 'login=' || rolcanlogin" in sql:
+        a = role["attrs"]
+        print("|".join(f"{k}={'true' if a[k] else 'false'}" for k in
+                       ("login", "superuser", "createdb", "createrole", "replication", "bypassrls")))
+        return
+    if "FROM pg_auth_members" in sql:
+        print(",".join(sorted(role["member_of"])))
+        return
+    m = re.fullmatch(r"CREATE ROLE aegis_app LOGIN PASSWORD '([0-9a-f]{64})';\n", sql)
+    if m:
         if fails("role"):
             die("ERROR:  simulated role failure", 3)
-        st["roles"].append("aegis_app")
+        st["roles"]["aegis_app"] = {"password": m.group(1), "member_of": [], "attrs": {
+            "login": True, "superuser": False, "createdb": False, "createrole": False, "replication": False,
+            "bypassrls": False}}
         st["events"].append("create-role")
         return
     die("fake psql: unexpected SQL: " + sql[:120], 4)
@@ -160,6 +179,13 @@ def exec_(args):
         if not c or not c["running"]:
             die(f"Error: container {name} is not running")
         if name == "aegis-postgres":
+            script = command[2] if command[:2] == ["sh", "-c"] else ""
+            if "PGPASSFILE" in script:  # login check: one pgpass line on stdin
+                host, port, db, user, password = sys.stdin.read().strip().split(":", 4)
+                role = st["roles"].get(user)
+                ok = role and role["attrs"]["login"] and password == role["password"] and host == "127.0.0.1"
+                st["events"].append("login-check " + ("ok" if ok else "denied"))
+                sys.exit(0 if ok else 2)
             psql(sys.stdin.read(), st)
             return
         if name == "aegis-api":
@@ -207,10 +233,10 @@ elif cmd == "image" and args[:1] == ["inspect"]:
     fmt = flag_value(args, "-f")
     image = [a for a in args[1:] if not a.startswith("-") and a != fmt][-1]
     with State() as st:
-        present = image in st["images"]
-    if not present:
+        image_id = st["images"].get(image)
+    if not image_id:
         die("Error: No such image: " + image)
-    print("sha256:" + hashlib.sha256(image.encode()).hexdigest())
+    print(image_id)
 elif cmd == "exec":
     exec_(args)
 elif cmd == "stop":

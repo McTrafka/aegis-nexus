@@ -1,0 +1,9 @@
+#!/bin/sh
+# Test double for `ip -4|-6 route show default` and `ip -6 addr show scope global`.
+echo "ip $*" >> "$FAKE_STATE/calls.log"
+case "$*" in
+  "-4 route show default") printf '%b' "${FAKE_ROUTE4-default via 203.0.113.1 dev eth0 proto static metric 100\n}" ;;
+  "-6 route show default") printf '%b' "${FAKE_ROUTE6-}" ;;
+  "-6 addr show scope global") printf '%b' "${FAKE_ADDR6-}" ;;
+  *) echo "fake ip: unsupported $*" >&2; exit 99 ;;
+esac

@@ -17,6 +17,7 @@
 # configuration, units, firewall rich rules) instead of silently "fixing" it.
 set -Eeuo pipefail
 umask 077
+SELF="$(readlink -f "${BASH_SOURCE[0]}")"
 
 # ------------------------------------------------------------------------------ constants
 readonly SCRIPT_VERSION="cloud-demo-install-1"
@@ -80,6 +81,7 @@ SSHD_DROPIN_DIR="${AEGIS_SSHD_DROPIN_DIR:-/etc/ssh/sshd_config.d}"
 OS_RELEASE="${AEGIS_OS_RELEASE:-/etc/os-release}"
 LETSENCRYPT_DIR="${AEGIS_LETSENCRYPT_DIR:-/etc/letsencrypt}"
 DOCKER_DATA_DIR="${AEGIS_DOCKER_DATA_DIR:-/var/lib/docker}"
+FIREWALLD_DIR="${AEGIS_FIREWALLD_DIR:-/etc/firewalld}"
 CERTBOT="${AEGIS_CERTBOT:-certbot}"
 
 MODE=install
@@ -153,7 +155,7 @@ validate_parameters() {
     fi
     (( ACME_STAGING == 0 || ISSUE_CERT == 1 )) || fail "--acme-staging is only meaningful with --issue-certificate"
     local name
-    for name in PROJECT_DIR STATE_DIR LOG_ROOT LOCK_FILE SYSTEMD_DIR SSHD_DROPIN_DIR OS_RELEASE LETSENCRYPT_DIR DOCKER_DATA_DIR; do
+    for name in PROJECT_DIR STATE_DIR LOG_ROOT LOCK_FILE SYSTEMD_DIR SSHD_DROPIN_DIR OS_RELEASE LETSENCRYPT_DIR DOCKER_DATA_DIR FIREWALLD_DIR; do
         valid_path "${!name}" || fail "$name is not a plain absolute path"
     done
     if [[ "$TEST_MODE" != 1 ]]; then
@@ -219,20 +221,26 @@ set_env_value() {
     mv -f "$tmp" "$PROJECT_DIR/.env"
 }
 
+# record_state KEY VALUE [KEY VALUE ...]: all pairs land in the state file with one rename(2).
 record_state() {
-    local key="$1" value="$2" file tmp
+    local file tmp key
     file="$(INSTALL_STATE)"
     install -d -m 0700 "$(dirname "$file")"
     touch "$file"; chmod 0600 "$file"
     tmp="$(mktemp "$file.XXXXXX")"
-    grep -v "^$key=" "$file" > "$tmp" || true
-    echo "$key=$value" >> "$tmp"
+    cp "$file" "$tmp"
+    while (( $# >= 2 )); do
+        key="$1"
+        grep -v "^$key=" "$tmp" > "$tmp.next" || true
+        echo "$key=$2" >> "$tmp.next"
+        mv -f "$tmp.next" "$tmp"
+        shift 2
+    done
     chmod 0600 "$tmp"
     mv -f "$tmp" "$file"
 }
 state_value() { sed -n "s/^$1=//p" "$(INSTALL_STATE)" 2>/dev/null | tail -1; }
 
-firewall_zone() { firewall-cmd --get-default-zone; }
 
 # ------------------------------------------------------------------------------ installation state
 dir_empty() { [[ ! -e "$1" ]] || { [[ -d "$1" && ! -L "$1" ]] && [[ -z "$(ls -A "$1")" ]]; }; }
@@ -252,11 +260,33 @@ installation_state() {
     head="$(git -C "$PROJECT_DIR" rev-parse HEAD 2>/dev/null || true)"
     [[ "$head" == "$RELEASE" ]] || { echo "conflict: $PROJECT_DIR is at ${head:-?}, not $RELEASE (upgrades are not done by this installer)"; return; }
     git -C "$PROJECT_DIR" symbolic-ref -q HEAD >/dev/null && { echo "conflict: $PROJECT_DIR is on a branch, expected a detached checkout"; return; }
-    [[ -z "$(git -C "$PROJECT_DIR" status --porcelain --untracked-files=no)" ]] \
-        || { echo "conflict: $PROJECT_DIR has local changes"; return; }
+    local unexpected
+    unexpected="$(checkout_unexpected)"
+    [[ -z "$unexpected" ]] || { echo "conflict: $PROJECT_DIR has local changes: $unexpected"; return; }
+    installer_matches_release || { echo "conflict: this installer ($SELF) differs from install_cloud_demo.sh in $RELEASE"; return; }
     recorded="$(state_value commit)"
     [[ -z "$recorded" || "$recorded" == "$RELEASE" ]] || { echo "conflict: the install state records commit $recorded"; return; }
     if [[ "$(state_value completed)" == "$RELEASE" ]]; then echo installed; else echo resume; fi
+}
+
+# Tracked changes, and every untracked or ignored file outside the runtime allowlist (.env, the
+# three secret files, the API's import directory). Prints up to five offending paths.
+checkout_unexpected() {
+    local changed path bad=()
+    changed="$(git -C "$PROJECT_DIR" status --porcelain --untracked-files=no | head -5 | xargs)"
+    [[ -z "$changed" ]] || { echo "tracked: $changed"; return; }
+    while IFS= read -r -d '' path; do
+        case "$path" in
+            .env|secrets/postgres_admin_password|secrets/app_db_password|secrets/ml_fingerprint_key|import/?*) ;;
+            *) bad+=("$path") ;;
+        esac
+    done < <(git -C "$PROJECT_DIR" ls-files --others -z)   # untracked AND ignored (no exclude rules)
+    (( ${#bad[@]} == 0 )) || echo "untracked or ignored: ${bad[*]:0:5}"
+}
+
+# The script being run must be the installer of the release it installs.
+installer_matches_release() {
+    cmp -s <(git -C "$PROJECT_DIR" show "$RELEASE:install_cloud_demo.sh" 2>/dev/null) "$SELF"
 }
 
 # The release tree must be exactly what this installer was written for.
@@ -312,6 +342,10 @@ endpoint_reachable() {
     [[ "$code" =~ ^(200|204|301|302|401|403)$ ]]
 }
 
+repo_reachable() {
+    GIT_TERMINAL_PROMPT=0 git ls-remote --exit-code "$REPO_URL" refs/heads/main >/dev/null 2>&1
+}
+
 dns_matches() {
     local addresses
     addresses="$(getent ahostsv4 "$HOST" 2>/dev/null | awk '{ print $1 }' | sort -u | xargs)"
@@ -333,23 +367,60 @@ os_field() { sed -n "s/^$1=//p" "$OS_RELEASE" 2>/dev/null | tr -d '"' | tail -1;
 os_is_rocky9() { [[ "$(os_field ID)" == rocky && "$(os_field VERSION_ID)" == 9* ]]; }
 sshd_on_22() { [[ "$(sshd -T 2>/dev/null | awk '$1 == "port" { print $2 }' | xargs)" == 22 ]]; }
 
-# Firewall: the default zone must end up with services ssh/http/https and no ports. Rich rules
-# and forwards are never touched: if present, the installer stops.
-firewall_plan() {
-    local zone services ports
-    zone="$(firewall_zone)"
-    services="$(firewall-cmd --permanent --zone="$zone" --list-services | tr ' ' '\n' | sed '/^$/d' | sort | xargs)"
-    ports="$(firewall-cmd --permanent --zone="$zone" --list-ports | xargs)"
-    echo "zone=$zone services=[$services] ports=[$ports] target=[http https ssh] ports-target=[]"
+# ------------------------------------------------------------------------------ network and firewall
+# The public interface is the one of the IPv4 default route; its firewalld zone (runtime and
+# permanent must agree; an unassigned interface uses the default zone) is the zone that must end
+# up with exactly ssh/http/https. Several default-route interfaces are ambiguous: stop. IPv6 is
+# not supported yet: a global IPv6 address or an IPv6 default route stops the installer.
+default_route_iface() {
+    local devs
+    devs="$(ip -4 route show default 2>/dev/null | awk '{ for (i = 1; i < NF; i++) if ($i == "dev") print $(i + 1) }' | sort -u | xargs)"
+    [[ -n "$devs" && "$devs" != *" "* ]] || return 1
+    echo "$devs"
 }
-firewall_rich_rules_absent() {
-    local zone; zone="$(firewall_zone)"
-    [[ -z "$(firewall-cmd --permanent --zone="$zone" --list-rich-rules)" ]]
+ipv6_absent() { [[ -z "$(ip -6 route show default 2>/dev/null)" && -z "$(ip -6 addr show scope global 2>/dev/null)" ]]; }
+
+external_zone() {
+    local iface default runtime permanent
+    iface="$(default_route_iface)" || return 1
+    default="$(firewall-cmd --get-default-zone 2>/dev/null)" || return 1
+    runtime="$(firewall-cmd --get-zone-of-interface="$iface" 2>/dev/null)" || runtime="$default"
+    permanent="$(firewall-cmd --permanent --get-zone-of-interface="$iface" 2>/dev/null)" || permanent="$default"
+    [[ -n "$runtime" && "$runtime" == "$permanent" ]] || return 1
+    echo "$runtime"
+}
+
+fw() { firewall-cmd --permanent --zone="$ZONE" "$@"; }
+zone_services() { fw --list-services | tr ' ' '\n' | sed '/^$/d' | sort | xargs; }
+
+# Every zone setting that can open access, except services and ports (which the installer manages).
+zone_problems() {
+    local target problems=() zone line other
+    target="$(fw --get-target)"
+    [[ "$target" == default || "$target" == DROP || "$target" == "%%REJECT%%" || "$target" == REJECT ]] \
+        || problems+=("target $target")
+    [[ -z "$(fw --list-rich-rules)" ]] || problems+=("rich rules")
+    [[ -z "$(fw --list-source-ports | xargs)" ]] || problems+=("source ports: $(fw --list-source-ports | xargs)")
+    [[ -z "$(fw --list-forward-ports | xargs)" ]] || problems+=("forward ports: $(fw --list-forward-ports | xargs)")
+    [[ -z "$(fw --list-protocols | xargs)" ]] || problems+=("protocols: $(fw --list-protocols | xargs)")
+    if fw --query-masquerade >/dev/null 2>&1; then problems+=("masquerade"); fi
+    # another active zone bound to source addresses could accept traffic before this zone
+    zone=""
+    while IFS= read -r line; do
+        if [[ "$line" != " "* ]]; then zone="$line"; continue; fi
+        other="$(xargs <<<"$line")"
+        [[ "$zone" != "$ZONE" && "$other" == sources:* ]] && problems+=("zone $zone has $other")
+    done < <(firewall-cmd --get-active-zones 2>/dev/null)
+    echo "${problems[*]}"
+}
+
+firewall_plan() {
+    echo "zone=$ZONE (interface $(default_route_iface 2>/dev/null)) services=[$(zone_services)] ports=[$(fw --list-ports | xargs)] target=[http https ssh] ports-target=[]"
 }
 
 preflight() {
     section "PREFLIGHT (read-only)"
-    say "  installer $SCRIPT_VERSION, release $RELEASE, host $HOST -> $EXPECTED_IP, repo $REPO_URL"
+    say "  installer $SCRIPT_VERSION ($SELF, sha256 $(sha256sum "$SELF" | cut -d' ' -f1)), release $RELEASE, host $HOST -> $EXPECTED_IP, repo $REPO_URL"
     check "running as root" test "$(id -u)" = 0
     check "architecture x86_64" test "$(uname -m)" = x86_64
     check "Rocky Linux 9 ($OS_RELEASE)" os_is_rocky9
@@ -364,7 +435,7 @@ preflight() {
                "https://acme-v02.api.letsencrypt.org/directory"; do
         check "reachable: $url" endpoint_reachable "$url"
     done
-    if [[ "$REPO_URL" == https://* ]]; then check "reachable: $REPO_URL" endpoint_reachable "$REPO_URL"; fi
+    check "repository: git ls-remote $REPO_URL refs/heads/main (GIT_ASKPASS if set; credentials never printed)" repo_reachable
     check "ports 80/443 free (or held by aegis-edge)" ports_free_or_edge
     check "free space >= $MIN_FREE_GIB GiB under $STATE_DIR ($(free_gib "$STATE_DIR") GiB)" \
         test "$(free_gib "$STATE_DIR")" -ge "$MIN_FREE_GIB"
@@ -374,7 +445,15 @@ preflight() {
     local tool
     for tool in openssl git curl python3 flock ss getent sha256sum; do check "$tool installed" command -v "$tool"; done
     check "firewalld running" test "$(firewall-cmd --state 2>/dev/null || true)" = running
-    check "firewalld: no rich rules in the default zone" firewall_rich_rules_absent
+    check "exactly one IPv4 default-route interface ($(default_route_iface 2>/dev/null || echo ambiguous))" default_route_iface
+    check "no global IPv6 address and no IPv6 default route (IPv6 is not supported yet)" ipv6_absent
+    if ZONE="$(external_zone)"; then
+        ok "firewalld zone of the public interface: $ZONE (runtime = permanent)"
+        local problems; problems="$(zone_problems)"
+        check "zone $ZONE: target not ACCEPT, no rich rules/source ports/forward ports/protocols/masquerade, no source-bound zones${problems:+ (found: $problems)}" test -z "$problems"
+    else
+        check "firewalld zone of the public interface resolved (runtime = permanent)" false
+    fi
     check "sshd listens on port 22 (firewall keeps the ssh service)" sshd_on_22
     local state; state="$(installation_state)"
     check "installation state: $state" test "${state%%:*}" != conflict
@@ -383,7 +462,7 @@ preflight() {
     else
         say "  info: compose config is checked by the install before any container starts (no checkout yet)"
     fi
-    say "  firewall now: $(firewall_plan 2>/dev/null || echo unknown)"
+    [[ -n "${ZONE:-}" ]] && say "  firewall now: $(firewall_plan 2>/dev/null || echo unknown)"
     if (( FAILURES )); then
         echo "PREFLIGHT: $FAILURES check(s) failed" >&2
         return 1
@@ -427,7 +506,7 @@ dry_run_plan() {
         plan "no certificate request without --issue-certificate (edge stays in bootstrap)"
     fi
     plan "systemd: $SYSTEMD_DIR/$SERVICE_UNIT and $TIMER_UNIT from deploy/cloud/systemd; daemon-reload; enable --now $TIMER_UNIT"
-    plan "firewalld $(firewall_plan 2>/dev/null || echo '(unknown)') -> remove extra services and ports, add missing; --reload"
+    plan "firewalld ${ZONE:+$(firewall_plan 2>/dev/null)} -> snapshot $FIREWALLD_DIR, remove extra services and ports, add missing, --reload; on any error restore the snapshot and reload"
     if (( HARDEN_SSH )); then
         plan "sshd drop-in $SSHD_DROPIN_DIR/$SSH_DROPIN (keys only), sshd -t, systemctl reload sshd (sessions stay open)"
     else
@@ -512,6 +591,9 @@ step_checkout() {
         git -C "$PROJECT_DIR" -c advice.detachedHead=false checkout --quiet --detach "$RELEASE" || fail "git checkout failed"
     fi
     [[ "$(git -C "$PROJECT_DIR" rev-parse HEAD)" == "$RELEASE" ]] || fail "HEAD is not $RELEASE"
+    installer_matches_release || fail "this installer ($SELF, sha256 $(sha256sum "$SELF" | cut -d' ' -f1)) differs from install_cloud_demo.sh in $RELEASE"
+    local unexpected; unexpected="$(checkout_unexpected)"
+    [[ -z "$unexpected" ]] || fail "$PROJECT_DIR has unexpected content: $unexpected"
     record_state commit "$RELEASE"
     ok "checkout $RELEASE (detached, in origin/main)"
     verify_release_tree
@@ -591,23 +673,45 @@ step_postgres() {
     wait_healthy aegis-postgres 180
 }
 
+# A login with the password from secrets/app_db_password over TCP (scram), never via argv or the
+# Docker environment: the password goes on stdin into a mktemp pgpass file inside the container,
+# which is removed right after psql.
+app_login_works() {
+    local password
+    password="$(cat "$PROJECT_DIR/secrets/app_db_password")"
+    printf '127.0.0.1:5432:*:aegis_app:%s\n' "$password" | docker exec -i aegis-postgres sh -c '
+        umask 077; f="$(mktemp)"; cat > "$f"
+        PGPASSFILE="$f" psql -X -q -At -w -h 127.0.0.1 -U aegis_app -d "$POSTGRES_DB" -c "SELECT 1" >/dev/null 2>&1
+        rc=$?; rm -f "$f"; exit "$rc"' >/dev/null 2>&1
+}
+
+check_app_role() {
+    local attributes memberships
+    attributes="$(sql_scalar "SELECT concat_ws('|', 'login=' || rolcanlogin, 'superuser=' || rolsuper, 'createdb=' || rolcreatedb, 'createrole=' || rolcreaterole, 'replication=' || rolreplication, 'bypassrls=' || rolbypassrls) FROM pg_roles WHERE rolname = 'aegis_app'")"
+    [[ "$attributes" == "login=true|superuser=false|createdb=false|createrole=false|replication=false|bypassrls=false" ]] \
+        || fail "aegis_app has unexpected attributes ($attributes); expected LOGIN only (not changed)"
+    memberships="$(sql_scalar "SELECT coalesce(string_agg(g.rolname, ',' ORDER BY g.rolname), '') FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.member JOIN pg_roles g ON g.oid = m.roleid WHERE r.rolname = 'aegis_app'")"
+    [[ -z "$memberships" ]] || fail "aegis_app is a member of: $memberships (unexpected; not changed)"
+    app_login_works || fail "aegis_app cannot log in with secrets/app_db_password (password mismatch or no CONNECT); not changed"
+    ok "aegis_app: LOGIN, no SUPERUSER/CREATEDB/CREATEROLE/REPLICATION/BYPASSRLS, no memberships, password verified by a login"
+}
+
 step_role() {
     section "ROLE aegis_app"
     local exists
     exists="$(sql_scalar "SELECT count(*) FROM pg_roles WHERE rolname = 'aegis_app'")"
     if [[ "$exists" == 1 ]]; then
-        ok "aegis_app exists (password unchanged)"
-        return
+        ok "aegis_app exists (never altered by the installer)"
+    else
+        local password
+        password="$(cat "$PROJECT_DIR/secrets/app_db_password")"
+        [[ "$password" =~ ^[0-9a-f]{64}$ ]] || fail "secrets/app_db_password has an unexpected format"
+        # The password travels on stdin only; psql runs quietly and does not echo statements.
+        printf "CREATE ROLE aegis_app LOGIN PASSWORD '%s';\n" "$password" | psql_in >/dev/null
+        unset password
+        ok "aegis_app created (LOGIN; password from secrets/app_db_password)"
     fi
-    local password
-    password="$(cat "$PROJECT_DIR/secrets/app_db_password")"
-    [[ "$password" =~ ^[0-9a-f]{64}$ ]] || fail "secrets/app_db_password has an unexpected format"
-    # The password travels on stdin only; psql runs quietly and does not echo statements.
-    printf "CREATE ROLE aegis_app LOGIN PASSWORD '%s';\n" "$password" | psql_in >/dev/null
-    unset password
-    [[ "$(sql_scalar "SELECT count(*) FROM pg_roles WHERE rolname = 'aegis_app' AND rolcanlogin")" == 1 ]] \
-        || fail "aegis_app was not created"
-    ok "aegis_app created (LOGIN; password from secrets/app_db_password)"
+    check_app_role
 }
 
 migration_applied() {
@@ -649,20 +753,49 @@ step_migrations() {
     ok "security checks v14_6b1, v14_6b2 and release checks v14_6b passed (worker NOLOGIN)"
 }
 
+image_id() { docker image inspect -f '{{.Id}}' "$1" 2>/dev/null || true; }
+container_image() { docker container inspect -f '{{.Image}}' "$1" 2>/dev/null || true; }
+
+# The API and frontend images are trusted only when this installer built them from the verified
+# checkout: their IDs are recorded with the commit. A tag that merely exists proves nothing.
+images_match_record() {
+    [[ "$(state_value image_commit)" == "$RELEASE" \
+       && -n "$(state_value image_api)" && "$(image_id "$API_IMAGE")" == "$(state_value image_api)" \
+       && -n "$(state_value image_frontend)" && "$(image_id "$FRONTEND_IMAGE")" == "$(state_value image_frontend)" ]]
+}
+containers_run_recorded_images() {
+    local name want
+    for name in aegis-api aegis-frontend; do
+        want="$(state_value "image_${name#aegis-}")"
+        [[ -n "$want" && "$(container_image "$name")" == "$want" ]] || return 1
+    done
+}
+
 step_application() {
     section "API AND FRONTEND"
-    local missing=()
-    docker image inspect "$API_IMAGE" >/dev/null 2>&1 || missing+=(api)
-    docker image inspect "$FRONTEND_IMAGE" >/dev/null 2>&1 || missing+=(frontend)
-    if (( ${#missing[@]} )); then
-        compose build --pull "${missing[@]}" || fail "image build failed: ${missing[*]}"
-        ok "built: ${missing[*]}"
+    local name
+    if [[ -n "$(state_value image_api)$(state_value image_frontend)$(state_value image_commit)" ]]; then
+        images_match_record || fail "image drift: $API_IMAGE / $FRONTEND_IMAGE no longer match the IDs recorded for $RELEASE (nothing rebuilt or retagged)"
+        for name in aegis-api aegis-frontend; do
+            if container_exists "$name" && [[ "$(container_image "$name")" != "$(state_value "image_${name#aegis-}")" ]]; then
+                fail "$name runs an image other than the one recorded for $RELEASE (not recreated)"
+            fi
+        done
+        ok "images verified against the install state (built from $RELEASE; not rebuilt)"
     else
-        ok "images present: $API_IMAGE, $FRONTEND_IMAGE (not rebuilt)"
+        for name in aegis-api aegis-frontend; do
+            container_exists "$name" && fail "$name exists but no build of $RELEASE is recorded; its image provenance is unknown"
+        done
+        # Always from the verified checkout: whatever the tags held before is replaced.
+        compose build --pull api frontend || fail "image build failed"
+        record_state image_commit "$RELEASE" image_api "$(image_id "$API_IMAGE")" image_frontend "$(image_id "$FRONTEND_IMAGE")"
+        [[ -n "$(state_value image_api)" && -n "$(state_value image_frontend)" ]] || fail "built images have no ID"
+        ok "built from $RELEASE: api $(state_value image_api), frontend $(state_value image_frontend) (recorded)"
     fi
     up_tracked api frontend
     wait_healthy aegis-api 180
     wait_healthy aegis-frontend 120
+    containers_run_recorded_images || fail "the running API/frontend containers do not use the recorded images"
 }
 
 cert_file() { echo "$(TLS_DIR)/current/fullchain.pem"; }
@@ -744,24 +877,87 @@ step_systemd() {
     ok "$TIMER_UNIT enabled and active (units $( (( changed )) && echo installed || echo unchanged))"
 }
 
+FW_SNAPSHOT=""
+
+firewall_snapshot() {
+    FW_SNAPSHOT="$STATE_DIR/cloud-install/firewalld-before-$(date -u +%Y%m%dT%H%M%SZ)"
+    install -d -m 0700 "$FW_SNAPSHOT"
+    cp -a "$FIREWALLD_DIR/." "$FW_SNAPSHOT/"
+}
+
+# Back to the snapshot byte for byte: files created since are removed one by one (each path is
+# inside FIREWALLD_DIR), the snapshot is copied back, then firewalld reloads it.
+firewall_rollback() {
+    local reason="$1" path rel restored=1
+    echo "  firewall: $reason; restoring the snapshot $FW_SNAPSHOT" >&2
+    while IFS= read -r -d '' path; do
+        rel="${path#"$FIREWALLD_DIR"/}"
+        [[ -e "$FW_SNAPSHOT/$rel" ]] || rm -f -- "$path"
+    done < <(find "$FIREWALLD_DIR" -type f -print0)
+    cp -a "$FW_SNAPSHOT/." "$FIREWALLD_DIR/" || restored=0
+    diff -r "$FW_SNAPSHOT" "$FIREWALLD_DIR" >/dev/null 2>&1 || restored=0
+    if (( restored )) && firewall-cmd --reload >/dev/null 2>&1; then
+        fail "$reason; the previous firewall configuration was restored and reloaded"
+    fi
+    echo "CRITICAL: the firewall configuration could not be restored automatically." >&2
+    echo "CRITICAL: restore it by hand: cp -a $FW_SNAPSHOT/. $FIREWALLD_DIR/ && firewall-cmd --reload" >&2
+    fail "$reason; FIREWALL RESTORE FAILED (see CRITICAL above)"
+}
+
 step_firewall() {
     section "FIREWALL"
-    local zone services ports service port changed=0
-    zone="$(firewall_zone)" || fail "firewall-cmd is not available"
-    firewall_rich_rules_absent || fail "the $zone zone has rich rules; review them manually (not changed)"
-    services=" $(firewall-cmd --permanent --zone="$zone" --list-services) "
-    ports="$(firewall-cmd --permanent --zone="$zone" --list-ports)"
-    local extra=() missing=()
+    ZONE="$(external_zone)" || fail "cannot resolve the firewalld zone of the IPv4 default-route interface (none, several, or runtime != permanent)"
+    ipv6_absent || fail "IPv6 is configured (global address or default route); IPv6 is not supported by this installer yet"
+    local problems; problems="$(zone_problems)"
+    [[ -z "$problems" ]] || fail "zone $ZONE is not safe to manage: $problems (not changed)"
+    local services ports service port extra=() missing=() ops=()
+    services=" $(zone_services) "
+    ports="$(fw --list-ports | xargs)"
     for service in $services; do [[ " ssh http https " == *" $service "* ]] || extra+=("$service"); done
     for service in ssh http https; do [[ "$services" == *" $service "* ]] || missing+=("$service"); done
-    if [[ "$INSTALL_KIND" == installed ]] && { (( ${#extra[@]} + ${#missing[@]} )) || [[ -n "$ports" ]]; }; then
-        fail "firewall drift in zone $zone (extra: ${extra[*]:-none}; missing: ${missing[*]:-none}; ports: ${ports:-none}); not changed"
+    if (( ${#extra[@]} + ${#missing[@]} )) || [[ -n "$ports" ]]; then
+        [[ "$INSTALL_KIND" != installed ]] \
+            || fail "firewall drift in zone $ZONE (extra: ${extra[*]:-none}; missing: ${missing[*]:-none}; ports: ${ports:-none}); not changed"
+        for service in "${missing[@]}"; do ops+=("--add-service=$service"); done
+        for service in "${extra[@]}"; do ops+=("--remove-service=$service"); done
+        for port in $ports; do ops+=("--remove-port=$port"); done
+        firewall_snapshot
+        local op
+        for op in "${ops[@]}"; do
+            fw "$op" >/dev/null 2>&1 || firewall_rollback "firewall-cmd $op failed"
+        done
+        firewall-cmd --reload >/dev/null 2>&1 || firewall_rollback "firewall-cmd --reload failed"
+        ok "zone $ZONE: ${ops[*]} (snapshot $FW_SNAPSHOT)"
+    else
+        ok "zone $ZONE: services ssh http https, no ports (unchanged)"
     fi
-    for service in "${missing[@]}"; do firewall-cmd --permanent --zone="$zone" --add-service="$service" >/dev/null || fail "firewall-cmd --add-service=$service failed"; changed=1; done
-    for service in "${extra[@]}"; do firewall-cmd --permanent --zone="$zone" --remove-service="$service" >/dev/null || fail "firewall-cmd --remove-service=$service failed"; changed=1; done
-    for port in $ports; do firewall-cmd --permanent --zone="$zone" --remove-port="$port" >/dev/null || fail "firewall-cmd --remove-port=$port failed"; changed=1; done
-    if (( changed )); then firewall-cmd --reload >/dev/null || fail "firewall-cmd --reload failed"; fi
-    ok "zone $zone: services ssh http https, no extra ports ($( (( changed )) && echo "added: ${missing[*]:-none}; removed: ${extra[*]:-none} ${ports}" || echo unchanged))"
+    [[ "$(firewall-cmd --zone="$ZONE" --list-services | tr ' ' '\n' | sed '/^$/d' | sort | xargs)" == "http https ssh" \
+       && -z "$(firewall-cmd --zone="$ZONE" --list-ports | xargs)" ]] || fail "the runtime firewall of zone $ZONE does not match after reload"
+}
+
+sshd_effective_ok() {
+    local effective
+    effective="$(sshd -T 2>/dev/null)" || return 1
+    grep -qx 'passwordauthentication no' <<<"$effective" \
+        && grep -qx 'kbdinteractiveauthentication no' <<<"$effective" \
+        && grep -qxE 'permitrootlogin (prohibit-password|without-password)' <<<"$effective"
+}
+
+# Puts the previous state back (the saved file, or no file), checks it with sshd -t and reloads it.
+ssh_rollback() {
+    local reason="$1" dest="$2" backup="$3" mode="$4" tmp
+    if [[ -n "$backup" ]]; then
+        tmp="$(mktemp "$SSHD_DROPIN_DIR/.restore.XXXXXX")"
+        cp -p "$backup" "$tmp" && chmod "$mode" "$tmp" && mv -f "$tmp" "$dest"
+    else
+        rm -f -- "$dest"
+    fi
+    if sshd -t >/dev/null 2>&1 && systemctl reload sshd >/dev/null 2>&1; then
+        [[ -n "$backup" ]] && rm -f -- "$backup"
+        fail "$reason; the previous sshd configuration was restored and reloaded"
+    fi
+    echo "CRITICAL: the previous sshd configuration was put back but sshd -t or the reload failed; do not close this session${backup:+ (copy of the previous file: $backup)}" >&2
+    fail "$reason; SSHD RESTORE NOT CONFIRMED (see CRITICAL above)"
 }
 
 step_ssh() {
@@ -771,21 +967,29 @@ step_ssh() {
     home="$(getent passwd "$user" | cut -d: -f6)"
     keys="$home/.ssh/authorized_keys"
     [[ -n "$home" && -s "$keys" ]] || fail "$user has no ~/.ssh/authorized_keys; key login must work before passwords are disabled"
-    if [[ -e "$dest" ]]; then
-        cmp -s "$src" "$dest" || fail "$dest differs from the release drop-in (not overwritten)"
-        ok "$dest already installed"
+    if [[ -e "$dest" ]] && cmp -s "$src" "$dest"; then
+        sshd_effective_ok || fail "$dest is installed but sshd -T does not show keys-only settings (another drop-in wins?); not changed"
+        ok "$dest already installed; effective sshd configuration verified (sshd -T)"
         return
     fi
+    [[ -e "$dest" && "$INSTALL_KIND" == installed ]] && fail "$dest differs from the release drop-in (drift; not changed)"
     install -d -m 0755 "$SSHD_DROPIN_DIR"
-    install -m 0600 "$src" "$dest"
-    if ! sshd -t; then
-        rm -f -- "$dest"
-        fail "sshd -t rejected the drop-in; it was removed again, sshd is unchanged"
+    local backup="" mode="" tmp
+    if [[ -e "$dest" ]]; then
+        mode="$(stat -c '%a' "$dest")"   # restored exactly; the copy itself is kept 0600
+        backup="$STATE_DIR/cloud-install/sshd-$SSH_DROPIN.before-$(date -u +%Y%m%dT%H%M%SZ)"
+        cp -p "$dest" "$backup"
+        chmod 0600 "$backup"
     fi
-    systemctl reload sshd || fail "systemctl reload sshd failed (drop-in left in place: $dest)"
-    [[ "$(sshd -T | awk '$1 == "passwordauthentication" { print $2 }')" == no ]] \
-        || fail "sshd still allows password authentication (another drop-in wins?)"
-    ok "sshd: keys only (drop-in $dest); existing sessions stay open (reload, not restart)"
+    # The temporary name has no .conf suffix, so sshd never includes a half-written file.
+    tmp="$(mktemp "$SSHD_DROPIN_DIR/.$SSH_DROPIN.XXXXXX")"
+    cp "$src" "$tmp"
+    chmod 0600 "$tmp"
+    mv -f "$tmp" "$dest"
+    sshd -t >/dev/null 2>&1 || ssh_rollback "sshd -t rejected the drop-in" "$dest" "$backup" "$mode"
+    systemctl reload sshd >/dev/null 2>&1 || ssh_rollback "systemctl reload sshd failed" "$dest" "$backup" "$mode"
+    sshd_effective_ok || ssh_rollback "sshd -T does not show keys-only settings after the reload (another drop-in wins?)" "$dest" "$backup" "$mode"
+    ok "sshd: keys only (drop-in $dest${backup:+, previous file kept in $backup}); sessions stay open (reload, not restart)"
 }
 
 # ------------------------------------------------------------------------------ verification (read-only)
@@ -853,9 +1057,8 @@ timer_active() {
     [[ "$(systemctl is-enabled "$TIMER_UNIT" 2>/dev/null || true)" == enabled && "$(systemctl is-active "$TIMER_UNIT" 2>/dev/null || true)" == active ]]
 }
 firewall_exact() {
-    local zone; zone="$(firewall_zone)"
-    [[ "$(firewall-cmd --permanent --zone="$zone" --list-services | tr ' ' '\n' | sed '/^$/d' | sort | xargs)" == "http https ssh" \
-       && -z "$(firewall-cmd --permanent --zone="$zone" --list-ports | xargs)" ]]
+    ZONE="$(external_zone)" || return 1
+    [[ "$(zone_services)" == "http https ssh" && -z "$(fw --list-ports | xargs)" && -z "$(zone_problems)" ]] && ipv6_absent
 }
 
 verify_all() {
@@ -865,6 +1068,8 @@ verify_all() {
     for name in "${CONTAINERS[@]}"; do check "$name healthy, restarts 0" container_ok "$name"; done
     for name in "${FORBIDDEN_CONTAINERS[@]}"; do check "$name absent" container_absent "$name"; done
     check "published ports: only aegis-edge (8080/tcp, 8443/tcp)" only_edge_publishes
+    check "API and frontend images = the IDs recorded when built from the release" images_match_record
+    check "API and frontend containers run the recorded images" containers_run_recorded_images
     check "migrations exactly $EXPECTED_REGISTRY" test "$(registry_versions 2>/dev/null)" = "$EXPECTED_REGISTRY"
     check "API /api/v1/health/ready = 200 (inside the container)" api_ready
     check "API version $API_VERSION" api_version_is
@@ -891,7 +1096,7 @@ verify_all() {
     fi
     check "public TCP listeners only on 22, 80, 443" public_tcp_ports_only
     check "$TIMER_UNIT enabled and active" timer_active
-    check "firewall: services ssh http https, no ports" firewall_exact
+    check "firewall: zone of the public interface has exactly ssh http https, no ports, nothing else open; no IPv6" firewall_exact
     if (( FAILURES )); then echo "VERIFY: $FAILURES check(s) failed" >&2; return 1; fi
     say "VERIFY: all checks passed"
 }
@@ -915,7 +1120,7 @@ write_evidence() {
         else
             echo "certificate: none (bootstrap)"
         fi
-        echo "firewall: $(firewall_plan 2>/dev/null || echo unknown)"
+        echo "firewall: $(ZONE="$(external_zone 2>/dev/null)" firewall_plan 2>/dev/null || echo unknown)"
         echo "timer: $(systemctl is-enabled "$TIMER_UNIT" 2>/dev/null || true)/$(systemctl is-active "$TIMER_UNIT" 2>/dev/null || true)"
     } > "$summary"
     chmod 0600 "$summary"

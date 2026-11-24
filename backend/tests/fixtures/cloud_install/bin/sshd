@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Test double for sshd -t / -T (reads the installer's drop-in directory)."""
+"""Test double for sshd -t / -T: the effective settings follow the installer's drop-in.
+
+FAKE_FAIL: sshd-t (config test fails while the AEGIS drop-in is present), sshd-t-always,
+sshd-other-dropin (an earlier drop-in keeps password authentication on).
+"""
 
 import os
 from pathlib import Path
@@ -11,11 +15,15 @@ from _fake import die, fails, record  # noqa: E402
 argv = sys.argv[1:]
 record("sshd", argv)
 dropin = Path(os.environ["AEGIS_SSHD_DROPIN_DIR"]) / "01-aegis-cloud-demo.conf"
+ours = dropin.exists() and "PasswordAuthentication no" in dropin.read_text()
 if argv == ["-t"]:
-    if fails("sshd-t"):
+    if fails("sshd-t-always") or (fails("sshd-t") and ours):
         die("sshd: simulated config error")
 elif argv == ["-T"]:
+    hardened = ours and not fails("sshd-other-dropin")
     print("port 22")
-    print("passwordauthentication " + ("no" if dropin.exists() and not fails("sshd-other-dropin") else "yes"))
+    print("passwordauthentication " + ("no" if hardened else "yes"))
+    print("kbdinteractiveauthentication " + ("no" if hardened else "yes"))
+    print("permitrootlogin " + ("prohibit-password" if hardened else "yes"))
 else:
     die("fake sshd: unsupported", 99)

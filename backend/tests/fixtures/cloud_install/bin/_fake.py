@@ -17,13 +17,15 @@ STATE_FILE = STATE_DIR / "state.json"
 CALLS = STATE_DIR / "calls.log"
 
 DEFAULT = {
-    "containers": {},          # name -> {"running": bool, "health": str}
-    "images": [],
-    "roles": [],
+    "containers": {},          # name -> {"running": bool, "health": str, "image": id}
+    "images": {},              # tag -> image id
+    "builds": 0,
+    "roles": {},               # name -> {"attrs": {...}, "password": str, "member_of": [...]}
     "registry": [],
     "tables": [],
     "applied": [],             # migration markers in the order they were applied
-    "firewall": {"services": ["cockpit", "dhcpv6-client", "ssh"], "ports": ["9090/tcp"], "rich": []},
+    "firewall_runtime": None,  # copy of the permanent zones taken by --reload
+    "firewall_ops": 0,
     "units": {"enabled": [], "active": []},
     "events": [],
 }

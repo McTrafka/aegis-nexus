@@ -23,8 +23,9 @@ jobs:
   backend:
     name: Backend · pytest
     runs-on: ubuntu-latest
-    # 20 minutes: backend/tests/test_install_cloud_demo.py runs the installer ~80 times on doubles.
-    timeout-minutes: 20
+    # 30 minutes: backend/tests/test_install_cloud_demo.py runs the installer ~130 times on doubles
+    # (about 11 minutes on its own).
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: backend
