@@ -36,8 +36,12 @@ authoritative record of what was imported is the import itself (content hash, va
 - Contract: three additive operations, `info.version` 0.17.0-working (snapshot `openapi-v1.8.json`).
   `/api/v1/version` still reports the application version 0.16.2-working because no migration changed.
 
+## Deployment
+
+`compose.llm.yaml` adds an isolated Ollama service (profile `llm`, internal network only, read-only weights, image pinned by digest
+from `AEGIS_OLLAMA_IMAGE`). Runbook: `RUNBOOK_LINUX.md` (written from the config, not yet run against a real Ollama image).
+
 ## Not done yet
 
-- Ollama service in `compose*.yaml` and an on-prem (Linux) runbook; the existing runbook covers Windows only.
 - Evaluation on real infrastructure descriptions.
 - A persistent job store (needs a migration, so it needs Project Lead approval).
