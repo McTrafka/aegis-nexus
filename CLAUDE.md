@@ -8,3 +8,13 @@ Rules:
 - Read graphify-out/GRAPH_REPORT.md only for broad architecture review or when query/path/explain do not surface enough context.
 - After modifying code, run `graphify update .` to keep the graph current (AST-only, no API cost).
 - A committed graphify-out/graph.json is rewritten whole on every build, so a large diff to it in a pull request is expected. Do not flag it as churn or suggest skipping the graph rebuild or its hooks.
+
+## Роли моделей
+
+Распределение моделей (правило Тимы, экономия лимитов):
+
+- **Opus думает**: архитектура, сложные решения, финальные проверки, координация.
+- **Sonnet пишет**: код и код-ревью.
+- **Haiku читает, ищет и проверяет**: чтение файлов, поиск информации, прогон и проверка тестов и текстов.
+
+Субагенты с нужной моделью лежат в `.claude/agents/` (`reader`, `checker`, `implementer`, `code-reviewer`, `architect`, `verifier`). Подробности и план работ по спринту V14.6: `docs/model-roles.md`.
