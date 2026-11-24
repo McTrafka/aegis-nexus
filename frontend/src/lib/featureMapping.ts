@@ -59,6 +59,50 @@ const IGNORE_NAME = [
   /^(schema|dataset|file)_(version|name)$/i,
 ];
 const GROUP_NAME = /(^|_)group(_id|_key)?$/i;
+
+/** Каноническое имя для сравнения: camelCase → snake_case, регистр и разделители (-, пробел, .) → `_`. */
+export function canonicalColumnName(name: string): string {
+  return name.trim().replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+}
+
+/**
+ * Технические параметры прогона (issue #40): никогда не предлагаются признаком.
+ * Подтверждённые имена: `random_seed` (датасет №2 — backend/tests/test_ml_prepare.py, утверждённый mapping: ignore),
+ * `rng_seed` (#40), `master_seed` и `seeds` (OpenAPI RunCreate), `seed`.
+ */
+const SEED_NAME = /(^|_)((random|rng|master)_?)?seeds?$/;
+
+/**
+ * Подтверждённые post-simulation исходы датасета №2 (issue #40): считаются той же симуляцией, что и target
+ * `impact_score`, поэтому как признак дают target leakage. Закрытый список точных имён — без эвристик по
+ * отдельным словам (ложные срабатывания по токенам — отдельная issue #39). Пользователь может явно вернуть роль feature.
+ */
+export const POST_SIMULATION_OUTCOMES: ReadonlySet<string> = new Set([
+  'affected_component_count',
+  'failed_component_count',
+  'degraded_component_count',
+  'affected_service_count',
+  'cascade_end_step',
+  'max_service_recovery_minutes',
+  'mean_service_availability',
+  'recovery_capped_flag',
+]);
+
+const columnNames = (column: Pick<Column, 'normalized_name' | 'source_name'>) =>
+  [canonicalColumnName(column.normalized_name), canonicalColumnName(column.source_name)];
+
+/** Колонка — seed прогона (любой регистр и разделители). */
+export function isSeedColumn(column: Pick<Column, 'normalized_name' | 'source_name'>): boolean {
+  return columnNames(column).some((n) => SEED_NAME.test(n));
+}
+
+/** Колонка — подтверждённый post-simulation исход (любой регистр и разделители). */
+export function isPostSimulationOutcome(column: Pick<Column, 'normalized_name' | 'source_name'>): boolean {
+  return columnNames(column).some((n) => POST_SIMULATION_OUTCOMES.has(n));
+}
+
+export const SEED_REASON = 'технический параметр прогона (seed)';
+export const OUTCOME_REASON = 'возможный post-simulation исход — нужно решение';
 const IDENTIFIER_NAME = /(^|_)(id|uuid)$/i;
 const UNUSABLE_QUALITY = new Set(['quality.missing_all', 'quality.constant_column', 'quality.mixed_types']);
 const PRIVACY_TYPES = new Set(['secret', 'personal_data', 'target_leakage']);
@@ -116,15 +160,23 @@ export interface Suggestion {
   reason: string;
 }
 
-/** Предлагаемая роль одной колонки (пользователь может изменить; Backend проверит). */
-export function suggestRole(column: Column, version: Version, taken: { group: boolean; time: boolean; features: number }): Suggestion {
+const isTargetColumn = (column: Pick<Column, 'normalized_name' | 'source_name'>, target: string | null | undefined) =>
+  !!target && (column.normalized_name === target || column.source_name === target);
+
+/**
+ * Предлагаемая роль одной колонки без учёта лимита признаков (пользователь может изменить; Backend проверит).
+ * Лимит MAX_FEATURES применяет suggestMapping — после того, как опасные колонки уже исключены.
+ */
+export function suggestRole(column: Column, version: Version, taken: { group: boolean; time: boolean }): Suggestion {
   const name = column.normalized_name;
   const cls = columnClass(column, version.findings);
   const quality = qualityCodes(column, version.findings);
-  if (version.target_column && (name === version.target_column || column.source_name === version.target_column)) {
+  if (isTargetColumn(column, version.target_column)) {
     return { role: 'target', reason: 'профилированная target-колонка версии' };
   }
   if (cls === 'secret') return { role: 'ignore', reason: 'секрет — только ignored' };
+  if (isSeedColumn(column)) return { role: 'ignore', reason: SEED_REASON };
+  if (isPostSimulationOutcome(column)) return { role: 'ignore', reason: OUTCOME_REASON };
   if (GROUP_NAME.test(name) && !taken.group) return { role: 'group', reason: 'группа для split по имени' };
   if (IDENTIFIER_NAME.test(name)) return { role: 'identifier', reason: 'идентификатор по имени' };
   if (IGNORE_NAME.some((re) => re.test(name))) return { role: 'ignore', reason: name.toLowerCase().endsWith('_ru') ? 'перевод (*_ru)' : 'техническое поле' };
@@ -137,7 +189,6 @@ export function suggestRole(column: Column, version: Version, taken: { group: bo
   if (type === 'categorical' && (column.distinct_count_capped || column.distinct_count_lower_bound > 100)) {
     return { role: 'ignore', reason: 'слишком много различных значений (свободный текст?)' };
   }
-  if (taken.features >= MAX_FEATURES) return { role: 'ignore', reason: `лимит ${MAX_FEATURES} признаков` };
   return { role: 'feature', reason: 'признак' };
 }
 
@@ -152,17 +203,38 @@ export interface MappingDraft {
   split: FeatureMappingSplit;
   columns: DraftColumn[];
   based_on_mapping_id?: string | null;
+  /** Предупреждения предложения (только интерфейс, в API не отправляются). */
+  notices?: string[];
 }
 
-/** Начальный черновик по профилю версии: target из профиля, group/identifier по именам, *_ru и технические — ignored. */
+export const limitReason = () => `лимит ${MAX_FEATURES} признаков — выберите признаки вручную`;
+
+/**
+ * Начальный черновик по профилю версии: target из профиля, group/identifier по именам; *_ru, технические поля,
+ * seed и подтверждённые post-simulation исходы — ignored.
+ * Порядок (issue #40): сначала каждая колонка классифицируется (target, секреты, seed, исходы, качество, тип —
+ * всё исключается до лимита), затем лимит MAX_FEATURES применяется только к оставшимся кандидатам, по порядку
+ * колонок (ordinal_no, затем имя) — детерминированно и с явным предупреждением.
+ */
 export function suggestMapping(version: Version): MappingDraft {
-  const ordered = [...version.columns].sort((a, b) => a.ordinal_no - b.ordinal_no);
-  const taken = { group: false, time: false, features: 0 };
-  const columns: DraftColumn[] = ordered.map((column) => {
+  const ordered = [...version.columns].sort((a, b) => a.ordinal_no - b.ordinal_no || (a.normalized_name < b.normalized_name ? -1 : a.normalized_name > b.normalized_name ? 1 : 0));
+  const taken = { group: false, time: false };
+  // 1. filter: роль каждой колонки без лимита
+  const suggestions = ordered.map((column) => {
     const s = suggestRole(column, version, taken);
     if (s.role === 'group') taken.group = true;
     if (s.role === 'time') taken.time = true;
-    if (s.role === 'feature') taken.features += 1;
+    return s;
+  });
+  // 2. limit: только кандидаты в признаки, оставшиеся после фильтра
+  const candidates = suggestions.filter((s) => s.role === 'feature').length;
+  let features = 0;
+  const columns: DraftColumn[] = ordered.map((column, i) => {
+    let s = suggestions[i];
+    if (s.role === 'feature') {
+      features += 1;
+      if (features > MAX_FEATURES) s = { role: 'ignore', reason: limitReason() };
+    }
     const featureType = s.role === 'feature' ? featureTypeFor(column.inferred_type) : s.role === 'time' ? 'datetime' : null;
     return {
       column: column.normalized_name,
@@ -172,6 +244,14 @@ export function suggestMapping(version: Version): MappingDraft {
       reason: s.reason,
     };
   });
+  const notices: string[] = [];
+  if (candidates > MAX_FEATURES) {
+    notices.push(`Кандидатов в признаки ${candidates} — больше лимита ${MAX_FEATURES}: последние ${candidates - MAX_FEATURES} по порядку колонок переведены в ignored. Порядок колонок не означает важность — выберите признаки вручную.`);
+  }
+  const groupColumn = columns.find((c) => c.role === 'group');
+  if (groupColumn) {
+    notices.push(`Группа «${groupColumn.column}» выбрана по имени: подтвердите, что одна сущность (граф, клиент, объект) не входит в несколько групп.`);
+  }
   const targetColumn = ordered.find((c) => c.normalized_name === version.target_column || c.source_name === version.target_column);
   const kind = targetKindFor(targetColumn);
   const hasGroup = columns.some((c) => c.role === 'group');
@@ -192,6 +272,7 @@ export function suggestMapping(version: Version): MappingDraft {
       justification: null,
     },
     columns,
+    notices,
   };
 }
 

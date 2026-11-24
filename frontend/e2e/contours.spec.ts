@@ -224,6 +224,28 @@ for (const vp of [
   });
 }
 
+test('8a. подсказки графиков не расширяют страницу на 390×844 (ни активные, ни скрытые)', async ({ page: pg }) => {
+  // Recharts держит tooltip в DOM и после ухода курсора (visibility: hidden), а при любом
+  // перерендере заполняет его содержимым — скрытый блок шире графика давал горизонтальный скролл.
+  await pg.setViewportSize({ width: 390, height: 844 });
+  await mockApi(pg, { loggedIn: true });
+  await pg.goto(`/console/simulation/runs/${B}`);
+  await expect(pg.getByRole('heading', { level: 1 }).first()).toBeVisible();
+  const overflow = async () => Number(await pg.evaluate('document.documentElement.scrollWidth - document.documentElement.clientWidth'));
+  const charts = pg.locator('figure.chart');
+  await expect(charts.first()).toBeVisible();
+  for (const fig of await charts.all()) {
+    await fig.scrollIntoViewIfNeeded();
+    const box = await fig.boundingBox();
+    if (!box) continue;
+    await pg.mouse.move(box.x + box.width / 2, box.y + box.height / 3);
+    const label = await fig.getAttribute('aria-label');
+    expect(await overflow(), `активная подсказка: ${label}`).toBeLessThanOrEqual(0);
+    await pg.mouse.move(1, 1);
+    expect(await overflow(), `скрытая подсказка: ${label}`).toBeLessThanOrEqual(0);
+  }
+});
+
 test('9. клавиатура: skip-link, переключатель и разделы', async ({ page: pg }) => {
   await mockApi(pg, { loggedIn: true });
   await pg.goto('/workspace');
