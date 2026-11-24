@@ -146,9 +146,15 @@ function MappingEditor({ v, initial, mapping, etag, onDone }: {
     <div className="form">
       <p className="muted small">
         Каждая колонка профиля сопоставляется ровно один раз. Предложение построено по профилю: target — профилированная колонка,
-        group и identifier — по именам, переводы (*_ru) и технические поля — ignored. Классы чувствительности оценены по находкам;
+        group и identifier — по именам, переводы (*_ru), технические поля и seed прогона — ignored, подтверждённые исходы симуляции
+        (post-simulation) — ignored до вашего решения. Классы чувствительности оценены по находкам;
         окончательно правила проверяет Backend и база данных.
       </p>
+      {draft.notices && draft.notices.length > 0 && (
+        <ul className="na__list" aria-label="Предупреждения предложения">
+          {draft.notices.map((n) => <li key={n}><Icon name="alert" size={14} /> {n}</li>)}
+        </ul>
+      )}
       <div className="table-wrap">
         <table className="table">
           <thead><tr><th>Колонка</th><th>Тип в профиле</th><th>Пропуски</th><th>Класс</th><th>Роль</th><th>Тип признака и обработка</th></tr></thead>
