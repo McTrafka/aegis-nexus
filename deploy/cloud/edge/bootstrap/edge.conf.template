@@ -1,0 +1,41 @@
+# AEGIS NEXUS cloud edge — BOOTSTRAP mode (before the first certificate).
+# Only ACME HTTP-01 challenges are served on :80 (container :8080). The application is not
+# exposed over plain HTTP, and nothing listens on :443 yet. Switch to AEGIS_EDGE_MODE=https
+# once deploy/cloud/certbot/deploy-hook.sh has installed the certificate.
+# ${AEGIS_PUBLIC_HOSTNAME} is substituted at container start (NGINX_ENVSUBST_FILTER=^AEGIS_).
+
+server_tokens off;
+
+# Any other Host (scanners hitting the IP address): close the connection; local health check only.
+server {
+    listen 8080 default_server;
+    server_name _;
+
+    location = /edge-health {
+        access_log off;
+        allow 127.0.0.1;
+        deny all;
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+
+    location / {
+        return 444;
+    }
+}
+
+server {
+    listen 8080;
+    server_name ${AEGIS_PUBLIC_HOSTNAME};
+
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/acme;
+        default_type text/plain;
+        try_files $uri =404;
+    }
+
+    location / {
+        default_type text/plain;
+        return 503 "TLS is being set up\n";
+    }
+}

@@ -1,0 +1,78 @@
+# AEGIS NEXUS — cloud demo overlay (public server, TLS at a dedicated edge proxy).
+#
+#   docker compose --env-file .env -f compose.yaml -f compose.backend.yaml -f compose.cloud.yaml ...
+#
+# The base files (compose.yaml, compose.backend.yaml, compose.worker.yaml) stay unchanged: the
+# LAN deployment and the published install_*.sh keep working as they are. This overlay:
+#  * removes the published ports of api and frontend with `!reset` (Docker Compose >= 2.24.0;
+#    deploy/cloud/require-compose.sh refuses older versions, which would silently keep the
+#    192.168.1.192 bindings of compose.backend.yaml);
+#  * adds `edge`, the only service with published ports: host 80 -> 8080, host 443 -> 8443;
+#  * forces Secure cookies and keeps the prepare worker and the LLM draft switched off.
+# Edge mode (deploy/cloud/edge/<mode>/): `bootstrap` serves only ACME HTTP-01 on :80; `https`
+# adds TLS on :443, the HTTP -> HTTPS redirect and HSTS (max-age from .env; 0 = no header).
+# The TLS pair is read from /var/lib/aegis-nexus/edge-tls/current/ — a versioned copy owned by
+# the edge user (uid 101), switched atomically by deploy/cloud/certbot/deploy-hook.sh;
+# /etc/letsencrypt is never mounted.
+
+services:
+  api:
+    ports: !reset []
+    environment:
+      AEGIS_COOKIE_SECURE: "true"
+      AEGIS_ML_WORKER_ENABLED: "false"
+      AEGIS_LLM_DRAFT_ENABLED: "false"
+
+  frontend:
+    ports: !reset []
+
+  edge:
+    image: nginxinc/nginx-unprivileged:1.27.5-alpine@sha256:65e3e85dbaed8ba248841d9d58a899b6197106c23cb0ff1a132b7bfe0547e4c0
+    container_name: aegis-edge
+    init: true
+    restart: unless-stopped
+    user: "101:101"
+    environment:
+      AEGIS_PUBLIC_HOSTNAME: ${AEGIS_PUBLIC_HOSTNAME:?set AEGIS_PUBLIC_HOSTNAME in .env}
+      AEGIS_EDGE_HSTS_MAX_AGE: ${AEGIS_EDGE_HSTS_MAX_AGE:-0}
+      # Only these variables are substituted into the templates (nginx $host etc. stay as is).
+      NGINX_ENVSUBST_FILTER: ^AEGIS_
+    depends_on:
+      frontend:
+        condition: service_healthy
+    networks:
+      - aegis-edge
+    ports:
+      - "${AEGIS_EDGE_BIND_IPV4:-0.0.0.0}:80:8080"
+      - "${AEGIS_EDGE_BIND_IPV4:-0.0.0.0}:443:8443"
+    volumes:
+      - ./deploy/cloud/edge/${AEGIS_EDGE_MODE:?set AEGIS_EDGE_MODE to bootstrap or https}:/etc/nginx/templates:ro,Z
+      # Host paths are overridable only so that CI can run against a throw-away directory;
+      # the production defaults stay under /var/lib/aegis-nexus.
+      - ${AEGIS_EDGE_ACME_DIR:-/var/lib/aegis-nexus/acme-webroot}:/var/www/acme:ro,Z
+      - ${AEGIS_EDGE_TLS_DIR:-/var/lib/aegis-nexus/edge-tls}:/etc/aegis-edge/tls:ro,Z
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+      - /var/cache/nginx:size=16m,mode=0777
+      - /etc/nginx/conf.d:size=1m,mode=0777
+    mem_limit: 96m
+    cpus: 0.5
+    pids_limit: 64
+    stop_grace_period: 15s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test:
+        - CMD
+        - wget
+        - -q
+        - -O
+        - /dev/null
+        - http://127.0.0.1:8080/edge-health
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 5s
