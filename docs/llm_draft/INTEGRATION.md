@@ -25,10 +25,16 @@ and it goes through the regular import. Nothing is created automatically.
 The edit counts are reported by the client, so they are stored as `reviewer_reported`. The
 authoritative record of what was imported is the import itself (content hash, validation report).
 
+## Audit is written first
+
+The draft is released to the user only after its `imports.llm_draft` audit record is stored. If the audit write fails
+the job ends as `failed` with `llm_draft.audit_unavailable` and no draft is exposed.
+
 ## Limits and operations
 
 - Jobs are held **in memory** (no database change): lost on restart, not shared between processes.
-  Run **one API worker** while the feature is enabled. Finished jobs expire after `AEGIS_LLM_JOB_TTL_SECONDS` (3600).
+  With the feature enabled the API takes an exclusive lock on `AEGIS_LLM_LOCK_PATH` (default `<import root>/.llm-draft.lock`);
+  a second API process **refuses to start** instead of failing later. Run **one API worker**. Finished jobs expire after `AEGIS_LLM_JOB_TTL_SECONDS` (3600).
 - At most `AEGIS_LLM_MAX_ACTIVE_JOBS` (3) queued or running jobs; more get **429**.
 - Only local model endpoints are accepted (localhost, private IPs, internal names). No proxy is used.
 - Quality: one run on 30 synthetic cases, dependencies F1 0.58 (recall 0.46, 42 reversed arrows).
