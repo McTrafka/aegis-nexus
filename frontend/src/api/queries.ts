@@ -30,6 +30,7 @@ import type {
   RunCreate,
   RunRead,
   TrainCreate,
+  LlmDraftAccept,
 } from './types';
 
 /** Максимальный limit для коллекций по контракту (limit ≤ 200). */
@@ -394,6 +395,29 @@ export function useImportCommit(id: string) {
       qc.invalidateQueries({ queryKey: ['models'] });
     },
   });
+}
+
+// ---------- LLM draft (experimental, async job) ----------
+export function useLlmDraftCreate() {
+  return useMutation({ mutationFn: (v: { text: string; name?: string }) => api.imports.llmDraftCreate(v.text, v.name) });
+}
+
+/** Опрос задачи раз в 2 с, пока она в очереди или выполняется (≈77 с на случай). */
+export function useLlmDraftJob(jobId: string) {
+  return useQuery({
+    queryKey: ['llm-draft-job', jobId] as const,
+    queryFn: ({ signal }) => api.imports.llmDraftJob(jobId, signal),
+    enabled: !!jobId,
+    retry: 0,
+    refetchInterval: (query) => {
+      const status = query.state.data?.status;
+      return status === 'succeeded' || status === 'failed' ? false : 2000;
+    },
+  });
+}
+
+export function useLlmDraftAccept(jobId: string) {
+  return useMutation({ mutationFn: (body: LlmDraftAccept) => api.imports.llmDraftAccept(jobId, body) });
 }
 
 // ---------- scenario / parameter set editors ----------

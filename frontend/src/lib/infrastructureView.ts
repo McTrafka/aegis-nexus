@@ -1,5 +1,5 @@
 // Рабочая панель → «Инфраструктура»: чистая логика страницы цифровой модели.
-// Только поля OpenAPI 0.16.0-working (ModelRead, ComponentRead, DependencyRead); без UUID в
+// Только поля OpenAPI 0.17.0-working (ModelRead, ComponentRead, DependencyRead); без UUID в
 // пользовательском тексте; ничего не изменяет.
 
 import type { ComponentRead, DependencyRead, ModelRead } from '../api/types';

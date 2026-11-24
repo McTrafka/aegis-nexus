@@ -127,6 +127,9 @@
     ],
     "GET /api/v1/health/live": [],
     "GET /api/v1/health/ready": [],
+    "GET /api/v1/imports/llm-draft/{job_id}": [
+      "import:upload"
+    ],
     "GET /api/v1/imports/{import_id}/preview": [
       "import_report:read"
     ],
@@ -252,6 +255,12 @@
       "control:publish"
     ],
     "POST /api/v1/imports": [
+      "import:upload"
+    ],
+    "POST /api/v1/imports/llm-draft": [
+      "import:upload"
+    ],
+    "POST /api/v1/imports/llm-draft/{job_id}/accept": [
       "import:upload"
     ],
     "POST /api/v1/imports/{import_id}/commit": [

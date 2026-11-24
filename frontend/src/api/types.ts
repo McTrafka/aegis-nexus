@@ -67,6 +67,11 @@ export type DatasetRead = S['DatasetRead'];
 export type ImportUploaded = S['ImportUploaded'];
 export type ImportValidationAccepted = S['ImportValidationAccepted'];
 export type ImportPreview = S['ImportPreview'];
+export type LlmDraftJobAccepted = S['LlmDraftJobAccepted'];
+export type LlmDraftJobRead = S['LlmDraftJobRead'];
+export type LlmDraftResult = S['LlmDraftResult'];
+export type LlmDraftAccept = S['LlmDraftAccept'];
+export type LlmDraftAccepted = S['LlmDraftAccepted'];
 export type ImportCommitted = S['ImportCommitted'];
 
 export type ExternalDatasetAssetRead = S['ExternalDatasetAssetRead'];
@@ -132,7 +137,7 @@ export type ActionRead = S['ActionRead'];
 export type ActionPage = S['ActionPage'];
 
 /**
- * Ответы, которые в OpenAPI 0.16.0-working описаны как `object` без схемы:
+ * Ответы, которые в OpenAPI 0.17.0-working описаны как `object` без схемы:
  * result, cascade-trace, simulation-comparisons, ml-capabilities,
  * simulation-capabilities, publication/approve. Читаются через нормализаторы (src/lib).
  */

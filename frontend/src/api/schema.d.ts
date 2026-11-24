@@ -1,5 +1,5 @@
 // АВТОГЕНЕРИРУЕМЫЙ ФАЙЛ — не редактировать вручную.
-// Источник: AEGIS NEXUS API 0.16.0-working (OpenAPI 3.1.0)
+// Источник: AEGIS NEXUS API 0.17.0-working (OpenAPI 3.1.0)
 // Обновление: npm run gen:api
 
 export interface components {
@@ -553,6 +553,58 @@ export interface components {
     };
     LiveResponse: {
       status: string;
+    };
+    /** What the reviewer kept after editing the draft, and the import that carries it. */
+    LlmDraftAccept: {
+      components_kept: number;
+      dependencies_kept: number;
+      dependencies_removed: number;
+      dependencies_reversed: number;
+      import_id: string;
+    };
+    LlmDraftAccepted: {
+      accepted?: true;
+      import_id: string;
+      job_id: string;
+    };
+    LlmDraftJobAccepted: {
+      job_id: string;
+      status?: "queued";
+      status_url: string;
+    };
+    LlmDraftJobError: {
+      code: string;
+      detail: string;
+    };
+    LlmDraftJobRead: {
+      ai_generated?: true;
+      created_at: string;
+      error?: components["schemas"]["LlmDraftJobError"] | null;
+      finished_at?: string | null;
+      job_id: string;
+      result?: components["schemas"]["LlmDraftResult"] | null;
+      started_at?: string | null;
+      status: "queued" | "running" | "succeeded" | "failed";
+    };
+    LlmDraftRequest: {
+      name?: string | null;
+      text: string;
+    };
+    LlmDraftResult: {
+      ai_generated?: true;
+      counts: {
+        [key: string]: number;
+      };
+      defaults_applied: (string)[];
+      draft: {
+        [key: string]: unknown;
+      };
+      input_sha256: string;
+      llm_model: string;
+      validation: {
+        [key: string]: unknown;
+      };
+      warnings: (string)[];
     };
     LoginRequest: {
       password: string;
