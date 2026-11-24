@@ -1,0 +1,64 @@
+# Experimental LLM draft (text -> import-batch draft): a local Ollama model server.
+#
+# Not part of the default stack. The service sits behind the "llm" profile and the API flag
+# stays off (AEGIS_LLM_DRAFT_ENABLED=false) until it is switched on in .env:
+#   docker compose -f compose.yaml -f compose.backend.yaml -f compose.llm.yaml --profile llm up -d
+# Runbook: docs/llm_draft/RUNBOOK_LINUX.md.
+#
+# Isolation: aegis-internal only (that network is "internal: true": no egress, so the model
+# server cannot call out and nothing can pull weights at runtime), no published ports,
+# read-only root FS, model weights mounted read-only from a directory that was filled offline,
+# no capabilities, no privilege escalation, uid/gid 10001.
+# The image is NOT pinned in this file on purpose: set AEGIS_OLLAMA_IMAGE in .env to a
+# reference pinned by digest (repository@sha256:...) that was checked before transfer.
+#
+# The API keeps draft jobs in the memory of one process, so run a single API worker; with the
+# flag on, a second API process refuses to start (advisory lock, AEGIS_LLM_LOCK_PATH).
+services:
+  ollama:
+    profiles: ["llm"]
+    image: ${AEGIS_OLLAMA_IMAGE:?set AEGIS_OLLAMA_IMAGE to an image reference pinned by digest}
+    container_name: aegis-ollama
+    init: true
+    restart: unless-stopped
+    user: "10001:10001"
+    environment:
+      OLLAMA_HOST: 0.0.0.0:11434
+      OLLAMA_MODELS: /models
+      OLLAMA_KEEP_ALIVE: ${AEGIS_OLLAMA_KEEP_ALIVE:-10m}
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_MAX_LOADED_MODELS: "1"
+      OLLAMA_NOPRUNE: "1"
+      HOME: /tmp
+    networks:
+      - aegis-internal
+    volumes:
+      # Filled offline (see the runbook); read-only here, so the server cannot change weights.
+      - /var/lib/aegis-nexus/ollama/models:/models:ro,z
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    # A 7B model with 4-bit weights needs about 6 GiB; override on smaller or larger hosts.
+    mem_limit: ${AEGIS_OLLAMA_MEM_LIMIT:-8g}
+    cpus: ${AEGIS_OLLAMA_CPUS:-4}
+    pids_limit: 512
+    stop_grace_period: 30s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+
+  # Overlay on the api service from compose.backend.yaml: the LLM settings only.
+  api:
+    environment:
+      AEGIS_LLM_DRAFT_ENABLED: ${AEGIS_LLM_DRAFT_ENABLED:-false}
+      AEGIS_LLM_BASE_URL: http://ollama:11434
+      AEGIS_LLM_MODEL: ${AEGIS_LLM_MODEL:-qwen2.5:7b-instruct}
+      AEGIS_LLM_TIMEOUT_SECONDS: ${AEGIS_LLM_TIMEOUT_SECONDS:-180}
+      AEGIS_LLM_MAX_ACTIVE_JOBS: ${AEGIS_LLM_MAX_ACTIVE_JOBS:-3}
