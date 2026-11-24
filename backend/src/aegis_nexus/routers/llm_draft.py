@@ -7,6 +7,7 @@ Part of the published contract since 0.17.0-working (additive: three operations 
 from __future__ import annotations
 
 from datetime import datetime
+import logging
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -24,6 +25,8 @@ from aegis_nexus.permissions import Permission
 from aegis_nexus.problem import ProblemException
 from aegis_nexus.settings import get_settings
 
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/imports", tags=["Imports"])
 
@@ -188,12 +191,16 @@ def create_llm_draft(
                 draft_name=draft_name,
             )
         except LlmDraftError as exc:
+            # No AI output is released on this path, so a failed audit write only gets logged.
+            try:
+                _audit(
+                    user, correlation_id, action="imports.llm_draft", object_type="import_draft",
+                    object_id=job.id, result="failure",
+                    details={"llm_model": settings.llm_model, "error": exc.code, "input_chars": job.input_chars},
+                )
+            except Exception:  # noqa: BLE001
+                logger.exception("llm_draft: failure audit could not be written (job %s)", job.id)
             QUEUE.finish(job, result=None, error={"code": exc.code, "detail": exc.detail})
-            _audit(
-                user, correlation_id, action="imports.llm_draft", object_type="import_draft",
-                object_id=job.id, result="failure",
-                details={"llm_model": settings.llm_model, "error": exc.code, "input_chars": job.input_chars},
-            )
             return
         payload_result = {
             "llm_model": result.llm_model,
@@ -204,18 +211,31 @@ def create_llm_draft(
             "validation": result.validation,
             "draft": result.draft,
         }
+        # Fail closed: the draft is released to the user only after its audit record is stored.
+        try:
+            _audit(
+                user, correlation_id, action="imports.llm_draft", object_type="import_draft",
+                object_id=job.id, result="success",
+                details={
+                    "llm_model": result.llm_model,
+                    "input_sha256": result.input_sha256,
+                    "input_chars": job.input_chars,
+                    "validation_status": result.validation.get("status"),
+                    **result.counts,
+                },
+            )
+        except Exception:  # noqa: BLE001
+            logger.exception("llm_draft: audit could not be written, draft withheld (job %s)", job.id)
+            QUEUE.finish(
+                job,
+                result=None,
+                error={
+                    "code": "llm_draft.audit_unavailable",
+                    "detail": "The draft was withheld because its audit record could not be stored",
+                },
+            )
+            return
         QUEUE.finish(job, result=payload_result, error=None)
-        _audit(
-            user, correlation_id, action="imports.llm_draft", object_type="import_draft",
-            object_id=job.id, result="success",
-            details={
-                "llm_model": result.llm_model,
-                "input_sha256": result.input_sha256,
-                "input_chars": job.input_chars,
-                "validation_status": result.validation.get("status"),
-                **result.counts,
-            },
-        )
 
     try:
         job = QUEUE.submit(

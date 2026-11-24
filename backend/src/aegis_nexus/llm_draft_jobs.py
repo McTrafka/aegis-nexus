@@ -132,3 +132,49 @@ class DraftJobQueue:
 
 
 QUEUE = DraftJobQueue()
+
+
+class SingleWorkerError(RuntimeError):
+    """Raised when another API process already owns the draft queue."""
+
+
+_lock_handle: Any = None
+
+
+def acquire_single_worker_lock(path: Any) -> None:
+    """Hold an exclusive advisory lock for the life of this process.
+
+    Jobs live in the memory of one process, so a second API worker would answer status
+    requests for jobs it has never seen. With the feature enabled, a second process
+    therefore refuses to start instead of failing at random later. The lock is released by
+    the operating system when the process exits. Idempotent within one process.
+    """
+    global _lock_handle
+    if _lock_handle is not None:
+        return
+    import fcntl
+    from pathlib import Path
+
+    target = Path(path)
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        handle = target.open("a+")
+    except OSError as exc:
+        raise SingleWorkerError(f"LLM draft lock file {target} is not writable: {exc}") from exc
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as exc:
+        handle.close()
+        raise SingleWorkerError(
+            "The LLM draft feature is enabled and another API process already runs it. "
+            "Run a single API worker while AEGIS_LLM_DRAFT_ENABLED=true."
+        ) from exc
+    _lock_handle = handle
+
+
+def release_single_worker_lock() -> None:
+    """Release the lock (tests only; the OS does it on process exit)."""
+    global _lock_handle
+    if _lock_handle is not None:
+        _lock_handle.close()
+        _lock_handle = None

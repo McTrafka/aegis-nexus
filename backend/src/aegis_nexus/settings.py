@@ -89,6 +89,8 @@ class Settings(BaseSettings):
     # Drafts run in a single in-process worker; at most this many may wait or run at once.
     llm_max_active_jobs: int = Field(default=3, ge=1, le=20)
     llm_job_ttl_seconds: int = Field(default=3600, ge=60, le=86400)
+    # Advisory lock file that keeps the in-memory draft queue to one API process.
+    llm_lock_path: Path | None = None
 
     def ml_split_key_id_value(self) -> str | None:
         """The configured split key ID when it is exactly 64 lowercase hex characters, else None."""
