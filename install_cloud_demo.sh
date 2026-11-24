@@ -200,8 +200,11 @@ psql_in() {
 }
 sql_scalar() { printf '%s\n' "$1" | psql_in; }
 
+# Two statements on purpose: PostgreSQL resolves every table named in a statement, even in a
+# branch that never runs, so a single CASE over a missing schema_migrations fails on a new database.
 registry_versions() {
-    sql_scalar "SELECT CASE WHEN to_regclass('public.schema_migrations') IS NULL THEN '' ELSE (SELECT coalesce(string_agg(version, ',' ORDER BY version), '') FROM schema_migrations) END"
+    [[ "$(sql_scalar "SELECT to_regclass('public.schema_migrations') IS NOT NULL")" == t ]] || { echo ""; return 0; }
+    sql_scalar "SELECT coalesce(string_agg(version, ',' ORDER BY version), '') FROM schema_migrations"
 }
 
 env_value() { sed -n "s/^$1=//p" "$PROJECT_DIR/.env" 2>/dev/null | tail -1; }

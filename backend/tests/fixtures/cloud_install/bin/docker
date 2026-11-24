@@ -127,12 +127,16 @@ def psql(sql, st):
             die("ERROR:  CHECK FAILED: simulated", 3)
         st["events"].append("security-check")
         return
-    if "to_regclass('public.schema_migrations')" in sql:
-        print(",".join(sorted(st["registry"])) if st.get("has_registry") else "")
+    # Like PostgreSQL: a statement that names a missing table fails, even in a branch that never runs.
+    if "FROM schema_migrations" in sql and not st.get("has_registry"):
+        die('ERROR:  relation "schema_migrations" does not exist', 3)
+    if "string_agg(version" in sql:
+        print(",".join(sorted(st["registry"])))
         return
     m = re.search(r"to_regclass\('public\.(\w+)'\) IS NOT NULL", sql)
     if m:
-        print("t" if m.group(1) in st["tables"] else "f")
+        tables = set(st["tables"]) | ({"schema_migrations"} if st.get("has_registry") else set())
+        print("t" if m.group(1) in tables else "f")
         return
     if "FROM pg_roles WHERE rolname = 'aegis_app'" in sql:
         print("1" if "aegis_app" in st["roles"] else "0")
