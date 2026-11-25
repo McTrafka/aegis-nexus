@@ -29,8 +29,8 @@ SECRET_APP = "a1" * 32
 SECRET_ADMIN = "b2" * 32
 NAME_RE = re.compile(r"^aegis_cloud_\d{8}T\d{6}Z_[0-9a-f]{12}$")
 
-pytestmark = pytest.mark.skipif(shutil.which("bash") is None or shutil.which("sha256sum") is None,
-                                reason="needs bash and coreutils")
+pytestmark = pytest.mark.skipif(any(shutil.which(tool) is None for tool in ("bash", "git", "sha256sum", "python3")),
+                                reason="needs bash, git, coreutils and python3 (not in the API image)")
 
 
 @pytest.fixture()
