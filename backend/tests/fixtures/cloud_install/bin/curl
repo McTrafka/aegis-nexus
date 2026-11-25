@@ -1,0 +1,52 @@
+#!/usr/bin/env python3
+"""Test double for curl: reachability probes and the edge as configured in $FAKE_PROJECT_DIR/.env."""
+
+import os
+from pathlib import Path
+import sys
+from urllib.parse import urlsplit
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _fake import State, fails, record  # noqa: E402
+
+argv = sys.argv[1:]
+record("curl", argv)
+url = [a for a in argv if a.startswith(("http://", "https://"))][-1]
+fmt = argv[argv.index("-w") + 1] if "-w" in argv else ""
+dump_headers = "-D" in argv and argv[argv.index("-D") + 1] == "-"
+parts = urlsplit(url)
+env = {}
+envfile = Path(os.environ["FAKE_PROJECT_DIR"]) / ".env"
+if envfile.exists():
+    env = dict(line.split("=", 1) for line in envfile.read_text().splitlines() if "=" in line and not line.startswith("#"))
+host = env.get("AEGIS_PUBLIC_HOSTNAME", "")
+headers, location, code = [], "", 200
+
+if parts.hostname != host:  # reachability probes
+    code = 0 if fails("unreachable:" + parts.hostname) else 200
+else:
+    with State() as st:
+        edge = st["containers"].get("aegis-edge", {}).get("running")
+    mode = env.get("AEGIS_EDGE_MODE")
+    if not edge:
+        code = 0
+    elif parts.scheme == "http":
+        if mode == "https":
+            code, location = 301, f"https://{host}{parts.path}"
+        else:
+            code = 503
+    elif mode != "https" or ("--tls-max" in argv and argv[argv.index("--tls-max") + 1] == "1.1"):
+        code = 0
+    elif parts.path.startswith("/api/docs") or parts.path == "/api/openapi.json":
+        code = 404
+    else:
+        age = env.get("AEGIS_EDGE_HSTS_MAX_AGE", "0")
+        if age != "0" or fails("hsts-always"):
+            headers.append(f"Strict-Transport-Security: max-age={age}")
+        code = 404 if fails("spa:" + parts.path) else 200
+
+if dump_headers:
+    sys.stdout.write(f"HTTP/1.1 {code}\r\n" + "".join(h + "\r\n" for h in headers) + "\r\n")
+out = fmt.replace("%{http_code}", f"{code:03d}").replace("%{redirect_url}", location)
+sys.stdout.write(out)
+sys.exit(7 if code == 0 else 0)

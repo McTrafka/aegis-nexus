@@ -1,0 +1,1067 @@
+"""install_cloud_demo.sh against test doubles (backend/tests/fixtures/cloud_install/bin).
+
+Every host interaction goes through a double: docker (containers, images and a model of the
+PostgreSQL schema state; `compose config` itself is the real docker CLI), curl, openssl
+s_client, ss, getent, df, firewall-cmd, systemctl, sshd and certbot. Git is real, against a
+throw-away repository built from this working tree. The real deploy hook runs. Nothing touches
+the host: every path is a temporary directory, no ACME service is contacted, no firewall or
+systemd state changes.
+"""
+
+from __future__ import annotations
+
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import subprocess
+
+import pytest
+
+
+ROOT = Path(__file__).resolve().parents[2]
+INSTALLER = ROOT / "install_cloud_demo.sh"
+FAKEBIN = ROOT / "backend" / "tests" / "fixtures" / "cloud_install" / "bin"
+HOST = "demo.aegis.test"
+IP = "203.0.113.10"
+IN_CI = os.environ.get("GITHUB_ACTIONS") == "true" or os.environ.get("CI", "").lower() in {"true", "1"}
+EXPECTED_REGISTRY = ("0001,0002,0002-ml-foundation,0003-risk-response,0004,0005,0006,0007,0008,0009,0010,"
+                     "0011,0012,0013,0014")
+MIGRATION_ORDER = [
+    "0001_foundation.up.sql", "0002_simulation.up.sql", "0002_ml_foundation.sql", "0003_risk_response.sql",
+    "0004_migration_registry_repair.sql", "0005_external_ml_dataset_foundation.sql",
+    "0006_external_dataset_validation_jobs.sql", "0007_dataset_privacy_quality_provenance.sql",
+    "0008_external_dataset_approval.sql", "0009_external_training_mapping.sql",
+    "0010_external_mapping_continuous_target.sql", "0011_external_dataset_reprofiling.sql",
+    "0012_external_training_prep_worker.sql", "0013_security_definer_hardening.sql",
+    "0014_security_definer_owner_hardening.sql",
+]
+
+
+def _require(tool: str) -> str:
+    path = shutil.which(tool)
+    if path is None:
+        if IN_CI:
+            pytest.fail(f"{tool} is required for the installer tests in CI")
+        pytest.skip(f"{tool} is not installed")
+    return path
+
+
+@pytest.fixture(scope="module")
+def real_docker() -> str:
+    docker = _require("docker")
+    if subprocess.run([docker, "compose", "version"], capture_output=True).returncode != 0:
+        if IN_CI:
+            pytest.fail("docker compose is required for the installer tests in CI")
+        pytest.skip("docker compose is not available")
+    _require("openssl")
+    _require("flock")
+    return docker
+
+
+@pytest.fixture(scope="module")
+def release_repo(tmp_path_factory, real_docker) -> tuple[str, str]:
+    """A bare repository whose main holds this working tree as one commit."""
+    base = tmp_path_factory.mktemp("release")
+    src = base / "src"
+    files = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z", "-co", "--exclude-standard"],
+                           capture_output=True, check=True).stdout.split(b"\0")
+    for name in filter(None, (f.decode() for f in files)):
+        source = ROOT / name
+        if source.is_file() and not source.is_symlink():
+            target = src / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, target)
+    git = ["git", "-c", "user.name=ci", "-c", "user.email=ci@example.invalid", "-c", "commit.gpgsign=false",
+           "-c", "core.hooksPath=/dev/null", "-C", str(src)]
+    subprocess.run([*git, "init", "-q", "-b", "main"], check=True)
+    subprocess.run([*git, "add", "-A"], check=True)
+    subprocess.run([*git, "commit", "-q", "-m", "release"], check=True)
+    sha = subprocess.run([*git, "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+    bare = base / "origin.git"
+    subprocess.run(["git", "clone", "-q", "--bare", str(src), str(bare)], check=True)
+    return f"file://{bare}", sha
+
+
+class Host:
+    """One simulated server: temporary paths, doubles on PATH, helpers to run the installer."""
+
+    def __init__(self, tmp: Path, repo: tuple[str, str], real_docker: str) -> None:
+        self.tmp = tmp
+        self.project = tmp / "opt" / "aegis-nexus"
+        self.state = tmp / "var" / "lib" / "aegis-nexus"
+        self.logs = tmp / "var" / "log" / "aegis-nexus"
+        self.systemd = tmp / "etc" / "systemd" / "system"
+        self.sshd = tmp / "etc" / "ssh" / "sshd_config.d"
+        self.letsencrypt = tmp / "etc" / "letsencrypt"
+        self.home = tmp / "home" / "operator"
+        self.fake = tmp / "fake-state"
+        self.firewalld = tmp / "etc" / "firewalld"
+        (tmp / "var" / "lib" / "docker").mkdir(parents=True)
+        (tmp / "run" / "lock").mkdir(parents=True)
+        (tmp / "etc").mkdir(parents=True, exist_ok=True)
+        (tmp / "etc" / "os-release").write_text('NAME="Rocky Linux"\nID="rocky"\nVERSION_ID="9.5"\n')
+        self.fake.mkdir()
+        (self.firewalld / "zones").mkdir(parents=True)
+        (self.firewalld / "firewalld.conf").write_text("# firewalld.conf\nDefaultZone=public\n")
+        self.set_zone("public", services=["cockpit", "dhcpv6-client", "ssh"], ports=["9090/tcp"])
+        self.set_zone("docker", target="ACCEPT", interfaces=["docker0"])  # Docker's own zone, never managed
+        self.url, self.sha = repo
+        owner = f"{os.getuid()}:{os.getgid()}"
+        self.env = {
+            "PATH": f"{FAKEBIN}{os.pathsep}{os.environ.get('PATH', '/usr/bin:/bin')}",
+            "HOME": str(self.home), "LANG": "C.UTF-8",
+            "AEGIS_INSTALL_TEST_MODE": "1", "AEGIS_TEST_OWNER": owner,
+            "AEGIS_EDGE_UID": str(os.getuid()), "AEGIS_EDGE_GID": str(os.getgid()),
+            "AEGIS_RELEASE_COMMIT": self.sha, "AEGIS_PUBLIC_HOSTNAME": HOST, "AEGIS_EXPECTED_PUBLIC_IP": IP,
+            "AEGIS_REPO_URL": self.url,
+            "AEGIS_PROJECT_DIR": str(self.project), "AEGIS_STATE_DIR": str(self.state),
+            "AEGIS_LOG_DIR": str(self.logs), "AEGIS_LOCK_FILE": str(tmp / "run" / "lock" / "aegis.lock"),
+            "AEGIS_SYSTEMD_DIR": str(self.systemd), "AEGIS_SSHD_DROPIN_DIR": str(self.sshd),
+            "AEGIS_OS_RELEASE": str(tmp / "etc" / "os-release"), "AEGIS_LETSENCRYPT_DIR": str(self.letsencrypt),
+            "AEGIS_DOCKER_DATA_DIR": str(tmp / "var" / "lib" / "docker"),
+            "AEGIS_FIREWALLD_DIR": str(self.firewalld),
+            "FAKE_STATE": str(self.fake), "FAKE_PROJECT_DIR": str(self.project), "FAKE_HOME": str(self.home),
+            "FAKE_SERVED_CERT": str(self.state / "edge-tls" / "current" / "fullchain.pem"),
+            "REAL_DOCKER": real_docker,
+        }
+
+    def set_zone(self, name: str, **settings) -> None:
+        path = self.firewalld / "zones" / f"{name}.xml"
+        data = json.loads(path.read_text()) if path.exists() else {}
+        data.update(settings)
+        path.write_text(json.dumps(data, sort_keys=True, indent=1) + "\n")
+
+    def zone(self, name: str) -> dict:
+        return json.loads((self.firewalld / "zones" / f"{name}.xml").read_text())
+
+    def tree(self, root: Path) -> dict[str, tuple]:
+        """Bytes and modes of every file under root (for byte-for-byte comparisons)."""
+        return {str(p.relative_to(root)): (stat.S_IMODE(p.lstat().st_mode), p.read_bytes() if p.is_file() else b"")
+                for p in sorted(root.rglob("*"))}
+
+    def edit_state(self, **changes) -> None:
+        state = self.fake_state()
+        for key, value in changes.items():
+            state[key] = value
+        (self.fake / "state.json").write_text(json.dumps(state))
+
+    def install_state(self) -> dict[str, str]:
+        text = (self.state / "cloud-install" / "state").read_text()
+        return dict(line.split("=", 1) for line in text.splitlines() if "=" in line)
+
+    def run(self, *args: str, **env: str) -> subprocess.CompletedProcess[str]:
+        merged = {**self.env, **env}
+        done = subprocess.run(["bash", str(INSTALLER), *args], capture_output=True, text=True, env=merged,
+                              cwd=self.tmp, timeout=300)
+        done.output = done.stdout + done.stderr  # type: ignore[attr-defined]
+        return done
+
+    def fake_state(self) -> dict:
+        path = self.fake / "state.json"
+        return json.loads(path.read_text()) if path.exists() else {}
+
+    def calls(self, prefix: str = "") -> list[str]:
+        path = self.fake / "calls.log"
+        lines = path.read_text().splitlines() if path.exists() else []
+        return [line for line in lines if line.startswith(prefix)]
+
+    def secret(self, name: str) -> bytes:
+        return (self.project / "secrets" / name).read_bytes()
+
+    def secrets(self) -> dict[str, bytes]:
+        return {name: self.secret(name) for name in ("postgres_admin_password", "app_db_password", "ml_fingerprint_key")}
+
+    def snapshot(self) -> dict[str, tuple]:
+        """Every file and directory under the simulated host except the doubles' own state."""
+        result = {}
+        for path in sorted(self.tmp.rglob("*")):
+            if self.fake in path.parents or path == self.fake:
+                continue
+            st = path.lstat()
+            digest = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() and not path.is_symlink() else ""
+            result[str(path.relative_to(self.tmp))] = (stat.S_IMODE(st.st_mode), st.st_size, st.st_mtime_ns, digest)
+        return result
+
+    def logs_text(self) -> str:
+        return "\n".join(p.read_text(errors="replace") for p in self.logs.rglob("*") if p.is_file())
+
+    def mutating_docker_calls(self) -> list[str]:
+        read_only = ("docker info", "docker compose version", "docker container inspect", "docker image inspect",
+                     "docker inspect")
+        return [c for c in self.calls("docker") if not c.startswith(read_only) and " config " not in f" {c} "]
+
+    def install(self, *args: str, **env: str) -> subprocess.CompletedProcess[str]:
+        done = self.run(*args, **env)
+        assert done.returncode == 0, done.output[-4000:]
+        return done
+
+
+@pytest.fixture()
+def host(tmp_path: Path, release_repo, real_docker) -> Host:
+    return Host(tmp_path, release_repo, real_docker)
+
+
+def _assert_no_secret_in(text: str, h: Host) -> None:
+    for name, value in h.secrets().items():
+        assert value.strip().decode() not in text, name
+    assert "PRIVATE KEY" not in text
+
+
+# ------------------------------------------------------------------------- parameters
+
+
+@pytest.mark.parametrize(("variable", "value", "message"), [
+    ("AEGIS_RELEASE_COMMIT", "3377018a", "full 40-character"),
+    ("AEGIS_RELEASE_COMMIT", "3377018AD38F82D707A207EBF3E49000F76BFBC2", "full 40-character"),
+    ("AEGIS_RELEASE_COMMIT", "$(touch /tmp/pwned)" + "0" * 22, "full 40-character"),
+    ("AEGIS_PUBLIC_HOSTNAME", "demo.example.org;id", "fully qualified"),
+    ("AEGIS_PUBLIC_HOSTNAME", "$(id).example.org", "fully qualified"),
+    ("AEGIS_PUBLIC_HOSTNAME", "Demo.Example.org", "fully qualified"),
+    ("AEGIS_PUBLIC_HOSTNAME", "localhost", "fully qualified"),
+    ("AEGIS_PUBLIC_HOSTNAME", "demo.example.org\nAEGIS_EDGE_MODE=https", "fully qualified"),
+    ("AEGIS_EXPECTED_PUBLIC_IP", "203.0.113.300", "IPv4"),
+    ("AEGIS_EXPECTED_PUBLIC_IP", "203.0.113.10 ", "IPv4"),
+    ("AEGIS_REPO_URL", "https://github.com/x/y.git;id", "https:// URL"),
+    ("AEGIS_REPO_URL", "https://github.com/../../etc", "https:// URL"),
+    ("AEGIS_REPO_URL", "ssh://git@github.com/x/y.git", "https:// URL"),
+    ("AEGIS_PROJECT_DIR", "/tmp/../etc", "plain absolute path"),
+    ("AEGIS_STATE_DIR", "relative/path", "plain absolute path"),
+    ("AEGIS_LOG_DIR", "/var/log/$(id)", "plain absolute path"),
+])
+def test_unsafe_parameters_are_refused_before_anything_happens(host: Host, variable: str, value: str, message: str) -> None:
+    before = host.snapshot()
+    done = host.run("--preflight", **{variable: value})
+    assert done.returncode != 0 and message in done.output
+    assert host.snapshot() == before and host.calls() == []
+
+
+@pytest.mark.parametrize("email", ["ops@example.org;id", "ops@example.org -d evil.org", "$(id)@example.org", "ops"])
+def test_unsafe_acme_email_is_refused(host: Host, email: str) -> None:
+    done = host.run("--dry-run", "--issue-certificate", AEGIS_ACME_EMAIL=email)
+    assert done.returncode != 0 and "AEGIS_ACME_EMAIL" in done.output
+    assert host.calls() == []
+
+
+def test_production_paths_are_required_outside_test_mode(host: Host) -> None:
+    done = host.run("--preflight", AEGIS_INSTALL_TEST_MODE="0")
+    assert done.returncode != 0 and "fixed by the compose files" in done.output
+
+
+def test_ci_never_requests_a_production_certificate(host: Host) -> None:
+    done = host.run("--dry-run", "--issue-certificate", AEGIS_ACME_EMAIL="ops@example.org",
+                    AEGIS_CERTBOT="/usr/bin/true", GITHUB_ACTIONS="true")
+    assert done.returncode != 0 and "refusing to request a production certificate from CI" in done.output
+
+
+# ------------------------------------------------------------------------- read-only modes
+
+
+def test_preflight_passes_and_changes_nothing(host: Host) -> None:
+    before = host.snapshot()
+    done = host.run("--preflight")
+    assert done.returncode == 0, done.output
+    assert "PREFLIGHT: all checks passed (nothing was changed)" in done.output
+    assert "installation state: fresh" in done.output
+    assert host.snapshot() == before
+    assert host.mutating_docker_calls() == []
+    assert not [c for c in host.calls("firewall-cmd") if "--add" in c or "--remove" in c or "--reload" in c]
+    assert host.calls("systemctl") == [] and host.calls("certbot") == []
+
+
+@pytest.mark.parametrize(("env", "failed"), [
+    ({"FAKE_SELINUX": "Permissive"}, "SELinux Enforcing"),
+    ({"FAKE_FAIL": "docker-no-selinux"}, "Docker runs with SELinux support"),
+    ({"FAKE_COMPOSE_VERSION": "2.23.3"}, "Docker Compose >= 2.24.0"),
+    ({"FAKE_DNS": "198.51.100.7"}, "DNS: demo.aegis.test resolves only to 203.0.113.10"),
+    ({"FAKE_DNS": "203.0.113.10 198.51.100.7"}, "DNS: demo.aegis.test resolves only to 203.0.113.10"),
+    ({"FAKE_PORT80_BUSY": "1"}, "ports 80/443 free"),
+    ({"FAKE_FREE_KB": "1048576"}, "free space"),
+    ({"FAKE_NTP": "no"}, "clock synchronised"),
+    ({"FAKE_ARCH": "aarch64"}, "architecture x86_64"),
+    ({"FAKE_NOT_ROOT": "1"}, "running as root"),
+    ({"FAKE_FAIL": "unreachable:acme-v02.api.letsencrypt.org"}, "acme-v02.api.letsencrypt.org"),
+    ({"FAKE_FAIL": "firewalld-down"}, "firewalld running"),
+])
+def test_preflight_reports_each_problem_and_still_changes_nothing(host: Host, env: dict, failed: str) -> None:
+    before = host.snapshot()
+    done = host.run("--preflight", **env)
+    assert done.returncode == 1
+    assert re.search(r"FAIL: .*" + re.escape(failed), done.output), done.output
+    assert host.snapshot() == before and host.mutating_docker_calls() == []
+
+
+def test_preflight_rejects_a_non_rocky_host(host: Host) -> None:
+    (host.tmp / "etc" / "os-release").write_text('ID="ubuntu"\nVERSION_ID="24.04"\n')
+    done = host.run("--preflight")
+    assert done.returncode == 1 and "FAIL: Rocky Linux 9" in done.output
+
+
+def test_os_release_is_parsed_not_executed(host: Host) -> None:
+    marker = host.tmp / "executed"
+    (host.tmp / "etc" / "os-release").write_text(f'ID="rocky"\nVERSION_ID="9.5"\n$(touch {marker})\n`touch {marker}`\n')
+    host.run("--preflight")
+    assert not marker.exists()
+
+
+def test_dry_run_prints_the_exact_plan_and_changes_nothing(host: Host) -> None:
+    before = host.snapshot()
+    done = host.run("--dry-run", "--issue-certificate", "--acme-staging", AEGIS_ACME_EMAIL="ops@example.org")
+    assert done.returncode == 0, done.output
+    out = done.output
+    assert f"release: {host.sha}" in out
+    for image in ("postgres:17-alpine", "aegis-nexus-api:0.16.2-working", "aegis-nexus-frontend:0.9.0-working",
+                  "nginxinc/nginx-unprivileged:1.27.5-alpine@sha256:65e3e85d"):
+        assert image in out
+    order = [m for m in re.findall(r"plan: migration (\S+)", out)]
+    assert [Path(m).name for m in order] == MIGRATION_ORDER
+    assert f"expect schema_migrations = {EXPECTED_REGISTRY}" in out
+    assert "--staging" in out and "<AEGIS_ACME_EMAIL>" in out and "ops@example.org" not in out
+    assert "compose.worker.yaml" in out and "never" in out
+    assert "DRY-RUN: plan complete (nothing was changed)" in out
+    assert host.snapshot() == before
+    assert host.mutating_docker_calls() == [] and host.calls("certbot") == [] and host.calls("systemctl") == []
+    assert not (host.project / "secrets").exists() and not host.project.exists()
+
+
+# ------------------------------------------------------------------------- full install
+
+
+def test_fresh_install_without_certificate_stops_in_bootstrap(host: Host) -> None:
+    done = host.install()
+    out = done.output
+    assert "install kind: fresh" in out
+    assert "INSTALL COMPLETE (edge in bootstrap mode; certificate pending" in out
+    st = host.fake_state()
+    assert st["applied"] == MIGRATION_ORDER
+    assert ",".join(st["registry"]) == EXPECTED_REGISTRY
+    assert list(st["roles"]) == ["aegis_app"]
+    assert st["roles"]["aegis_app"]["password"] == host.secret("app_db_password").decode().strip()
+    assert "login-check ok" in st["events"]
+    assert {n: c["running"] for n, c in st["containers"].items()} == {
+        "aegis-postgres": True, "aegis-api": True, "aegis-frontend": True, "aegis-edge": True}
+    assert "aegis-ml-worker" not in st["containers"] and "aegis-ollama" not in st["containers"]
+    # secrets: generated once, hex, strict modes
+    for name, mode in (("postgres_admin_password", 0o600), ("app_db_password", 0o400), ("ml_fingerprint_key", 0o400)):
+        path = host.project / "secrets" / name
+        assert re.fullmatch(rb"[0-9a-f]{64}\n", path.read_bytes()), name
+        assert stat.S_IMODE(path.stat().st_mode) == mode, name
+    assert stat.S_IMODE((host.project / "secrets").stat().st_mode) == 0o700
+    env = (host.project / ".env").read_text()
+    assert stat.S_IMODE((host.project / ".env").stat().st_mode) == 0o600
+    for line in ("AEGIS_EDGE_MODE=bootstrap", "AEGIS_EDGE_HSTS_MAX_AGE=0", "AEGIS_ML_WORKER_ENABLED=false",
+                 "AEGIS_LLM_DRAFT_ENABLED=false", f"AEGIS_PUBLIC_HOSTNAME={HOST}"):
+        assert line in env.splitlines()
+    # checkout: detached at the release
+    head = subprocess.run(["git", "-C", str(host.project), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    assert head == host.sha
+    # only the cloud stack, never the worker or LLM overlays
+    compose_calls = host.calls("docker compose")
+    assert compose_calls and all("compose.cloud.yaml" in c for c in compose_calls if " -f " in c)
+    assert not any("compose.worker.yaml" in c or "compose.llm.yaml" in c for c in host.calls())
+    # no certificate request without --issue-certificate
+    assert host.calls("certbot") == []
+    # systemd and firewall
+    assert (host.systemd / "aegis-certbot-renew.timer").read_bytes() == (ROOT / "deploy/cloud/systemd/aegis-certbot-renew.timer").read_bytes()
+    assert st["units"]["enabled"] == ["aegis-certbot-renew.timer"]
+    public = host.zone("public")
+    assert sorted(public["services"]) == ["http", "https", "ssh"] and public["ports"] == []
+    assert host.zone("docker") == {"interfaces": ["docker0"], "target": "ACCEPT"}  # Docker's zone untouched
+    # images: built from the release and recorded with their IDs
+    recorded = host.install_state()
+    assert recorded["image_commit"] == host.sha
+    assert recorded["image_api"] == st["images"]["aegis-nexus-api:0.16.2-working"] == st["containers"]["aegis-api"]["image"]
+    assert recorded["image_frontend"] == st["images"]["aegis-nexus-frontend:0.9.0-working"] == st["containers"]["aegis-frontend"]["image"]
+    # evidence and logs: 0600 files in a 0700 directory, without secrets
+    log_dirs = list(host.logs.glob("cloud-install-*"))
+    assert len(log_dirs) == 1 and stat.S_IMODE(log_dirs[0].stat().st_mode) == 0o700
+    for f in log_dirs[0].iterdir():
+        assert stat.S_IMODE(f.stat().st_mode) == 0o600, f
+    assert (log_dirs[0] / "summary.txt").exists()
+    _assert_no_secret_in(host.logs_text() + out, host)
+    assert "VERIFY: all checks passed" in out
+    assert "bootstrap_admin" in out
+
+
+def test_certificate_then_https_with_hsts_off(host: Host) -> None:
+    host.install()
+    done = host.install("--issue-certificate", "--acme-staging", AEGIS_ACME_EMAIL="ops@example.org")
+    certbot = host.calls("certbot")
+    assert len(certbot) == 1
+    for part in ("certonly --webroot", f"-d {HOST}", "--cert-name aegis-cloud-demo", "--non-interactive",
+                 "--agree-tos", "-m ops@example.org", "--staging", "deploy/cloud/certbot/deploy-hook.sh"):
+        assert part in certbot[0]
+    env = (host.project / ".env").read_text().splitlines()
+    assert "AEGIS_EDGE_MODE=https" in env and "AEGIS_EDGE_HSTS_MAX_AGE=0" in env
+    current = host.state / "edge-tls" / "current"
+    assert current.is_symlink() and (current / "privkey.pem").exists()
+    for check in ("edge https / = 200", "edge /api/docs = 404", "edge /api/openapi.json = 404", "http -> https redirect",
+                  "HSTS as configured (max-age 0; 0 = no header)", "TLS 1.1 refused",
+                  "served certificate = edge-tls/current/fullchain.pem"):
+        assert f"ok: {check}" in done.output, check
+    assert "INSTALL COMPLETE" in done.output and "certificate pending" not in done.output
+    _assert_no_secret_in(host.logs_text() + done.output, host)
+
+
+def test_staging_certificate_is_replaced_by_a_production_one(host: Host) -> None:
+    host.install()
+    host.install("--issue-certificate", "--acme-staging", AEGIS_ACME_EMAIL="ops@example.org")
+    staging = (host.state / "edge-tls" / "current").resolve()
+    # staging again: a valid certificate is kept
+    again = host.install("--issue-certificate", "--acme-staging", AEGIS_ACME_EMAIL="ops@example.org")
+    assert "not requested again" in again.output and len(host.calls("certbot")) == 1
+    # production: the staging certificate is replaced, with --force-renewal and without --staging
+    done = host.install("--issue-certificate", AEGIS_ACME_EMAIL="ops@example.org")
+    assert "comes from the Let's Encrypt STAGING service" in done.output
+    last = host.calls("certbot")[-1]
+    assert "--force-renewal" in last and "--staging" not in last
+    current = (host.state / "edge-tls" / "current").resolve()
+    assert current != staging and (host.state / "edge-tls" / "previous").resolve() == staging
+    issuer = subprocess.run(["openssl", "x509", "-noout", "-issuer", "-in", str(current / "fullchain.pem")],
+                            capture_output=True, text=True).stdout
+    assert "STAGING" not in issuer
+    # and a further production run keeps it
+    assert "not requested again" in host.install("--issue-certificate", AEGIS_ACME_EMAIL="ops@example.org").output
+
+
+def test_rerun_on_a_correct_installation_changes_nothing(host: Host) -> None:
+    host.install()
+    host.install("--issue-certificate", AEGIS_ACME_EMAIL="ops@example.org", AEGIS_CERTBOT=str(FAKEBIN / "certbot"))
+    secrets, env = host.secrets(), (host.project / ".env").read_bytes()
+    units = {p.name: p.read_bytes() for p in host.systemd.iterdir()}
+    pair = (host.state / "edge-tls" / "current").resolve()
+    events_before = len(host.fake_state()["events"])
+    applied_before = list(host.fake_state()["applied"])
+    calls_before = len(host.calls())
+
+    done = host.install("--issue-certificate", AEGIS_ACME_EMAIL="ops@example.org")
+    assert "install kind: installed" in done.output
+    assert host.secrets() == secrets and (host.project / ".env").read_bytes() == env
+    assert {p.name: p.read_bytes() for p in host.systemd.iterdir()} == units
+    assert (host.state / "edge-tls" / "current").resolve() == pair
+    st = host.fake_state()
+    assert st["applied"] == applied_before                       # no migration ran again
+    new_events = st["events"][events_before:]
+    assert not [e for e in new_events if e.startswith(("build", "create-role", "certbot", "daemon-reload",
+                                                       "enable", "firewall", "up edge recreate"))], new_events
+    new_calls = host.calls()[calls_before:]
+    assert not [c for c in new_calls if c.startswith("certbot")]
+    assert "the active certificate is valid for more than 30 days (not requested again)" in done.output
+
+
+def test_resume_after_a_failed_migration(host: Host) -> None:
+    failed = host.run(FAKE_FAIL="migration:0007")
+    assert failed.returncode != 0
+    assert "INSTALL FAILED at step [MIGRATIONS 0001-0014]" in failed.output
+    assert "migration 0007_dataset_privacy_quality_provenance.sql failed" in failed.output
+    st = host.fake_state()
+    assert st["applied"] == MIGRATION_ORDER[:7]
+    # containers this run started were stopped; data and secrets stay
+    assert st["containers"]["aegis-postgres"]["running"] is False
+    secrets = host.secrets()
+    _assert_no_secret_in(host.logs_text() + failed.output, host)
+
+    done = host.install()
+    assert "install kind: resume" in done.output
+    st = host.fake_state()
+    assert st["applied"] == MIGRATION_ORDER                      # 0007..0014 applied once, in order
+    assert "applied now: 8, already applied: 7" in done.output
+    assert host.secrets() == secrets
+
+
+@pytest.mark.parametrize(("fail", "step", "message"), [
+    ("up:postgres", "POSTGRESQL", ""),
+    ("unhealthy:aegis-postgres", "POSTGRESQL", "aegis-postgres is not healthy"),
+    ("role", "ROLE aegis_app", ""),
+    ("migration:0001", "MIGRATIONS 0001-0014", "migration 0001_foundation/0001_foundation.up.sql failed"),
+    ("security", "MIGRATIONS 0001-0014", "v14_6b1 security checks failed"),
+    ("build", "API AND FRONTEND", "image build failed"),
+    ("unhealthy:aegis-api", "API AND FRONTEND", "aegis-api is not healthy"),
+    ("up:edge", "EDGE", ""),
+    ("daemon-reload", "CERTBOT RENEWAL TIMER", "daemon-reload failed"),
+    ("enable", "CERTBOT RENEWAL TIMER", "enable --now"),
+    ("firewall-op:1", "FIREWALL", "the previous firewall configuration was restored and reloaded"),
+    ("config", "COMPOSE CONFIG", "only edge may publish ports"),
+    ("config-ports", "COMPOSE CONFIG", "only edge may publish ports"),
+    ("openapi", "start", "post-install verification failed"),
+    ("cookie-insecure", "start", "post-install verification failed"),
+])
+def test_each_failure_stops_with_a_diagnostic_log_and_keeps_data(host: Host, fail: str, step: str, message: str) -> None:
+    done = host.run(FAKE_FAIL=fail)
+    assert done.returncode != 0
+    if step != "start":
+        assert f"INSTALL FAILED at step [{step}]" in done.output, done.output[-3000:]
+    assert message in done.output
+    assert "diagnostic log:" in done.output
+    if (host.project / "secrets" / "app_db_password").exists():
+        _assert_no_secret_in(host.logs_text() + done.output, host)
+    # the failed run leaves nothing running that it started
+    assert not any(c["running"] for c in host.fake_state().get("containers", {}).values())
+
+
+def test_unreachable_repository_stops_in_preflight(host: Host) -> None:
+    done = host.run(AEGIS_REPO_URL=f"file://{host.tmp}/missing.git")
+    assert done.returncode != 0 and "FAIL: repository: git ls-remote" in done.output
+    assert "preflight failed; nothing was changed" in done.output
+    assert host.mutating_docker_calls() == [] and not host.project.exists()
+
+
+def test_commit_outside_origin_main_is_refused(host: Host) -> None:
+    done = host.run(AEGIS_RELEASE_COMMIT="0" * 40)
+    assert done.returncode != 0 and "is not in" in done.output
+    assert host.mutating_docker_calls() == []
+
+
+@pytest.mark.parametrize(("fail", "message"), [
+    ("certbot", "certbot failed; the edge stays in bootstrap mode"),
+    ("nginx-t", "certbot failed; the edge stays in bootstrap mode"),
+    ("nginx-reload", "certbot failed; the edge stays in bootstrap mode"),
+])
+def test_certificate_failures_keep_the_edge_in_bootstrap(host: Host, fail: str, message: str) -> None:
+    host.install()
+    done = host.run("--issue-certificate", AEGIS_ACME_EMAIL="ops@example.org", FAKE_FAIL=fail)
+    assert done.returncode != 0 and message in done.output
+    assert "AEGIS_EDGE_MODE=bootstrap" in (host.project / ".env").read_text().splitlines()
+    assert not (host.state / "edge-tls" / "current").exists()
+    # the stack that was already running before this run keeps running
+    assert host.fake_state()["containers"]["aegis-edge"]["running"] is True
+
+
+# ------------------------------------------------------------------------- drift is never "fixed"
+
+
+def test_env_drift_stops(host: Host) -> None:
+    host.install()
+    env = host.project / ".env"
+    env.write_text(env.read_text().replace("AEGIS_ML_WORKER_ENABLED=false", "AEGIS_ML_WORKER_ENABLED=true"))
+    done = host.run()
+    assert done.returncode != 0 and ".env: AEGIS_ML_WORKER_ENABLED is 'true', expected 'false'" in done.output
+    assert "AEGIS_ML_WORKER_ENABLED=true" in env.read_text()  # not silently changed
+
+
+def test_unit_drift_stops(host: Host) -> None:
+    host.install()
+    unit = host.systemd / "aegis-certbot-renew.service"
+    unit.write_text(unit.read_text() + "\nExecStartPost=/bin/true\n")
+    done = host.run()
+    assert done.returncode != 0 and "differs from the release unit (not overwritten)" in done.output
+    assert "ExecStartPost=/bin/true" in unit.read_text()
+
+
+def test_firewall_drift_on_an_installed_host_stops(host: Host) -> None:
+    host.install()
+    host.set_zone("public", services=["cockpit", "http", "https", "ssh"])
+    before = host.tree(host.firewalld)
+    done = host.run()
+    assert done.returncode != 0 and "firewall drift in zone public (extra: cockpit" in done.output
+    assert host.tree(host.firewalld) == before
+
+
+def test_firewall_rich_rules_are_never_touched(host: Host) -> None:
+    host.set_zone("public", rich=['rule family="ipv4" source address="198.51.100.0/24" accept'])
+    before = host.tree(host.firewalld)
+    done = host.run("--preflight")
+    assert done.returncode == 1 and "FAIL: zone public: target not ACCEPT" in done.output and "rich rules" in done.output
+    assert host.tree(host.firewalld) == before
+
+
+def test_unknown_migration_in_the_registry_stops(host: Host) -> None:
+    host.install()
+    state = host.fake_state()
+    state["registry"].append("0015")
+    (host.fake / "state.json").write_text(json.dumps(state))
+    done = host.run()
+    assert done.returncode != 0 and "unknown migration in the registry: 0015" in done.output
+
+
+def test_checkout_drift_is_a_conflict(host: Host) -> None:
+    host.install()
+    (host.project / "README.md").write_text("changed\n")
+    done = host.run("--preflight")
+    assert done.returncode == 1 and "conflict: " in done.output and "has local changes" in done.output
+
+
+def test_missing_secret_with_an_existing_database_is_not_regenerated(host: Host) -> None:
+    host.install()
+    (host.state / "postgres" / "data" / "PG_VERSION").write_text("17\n")  # the database exists
+    (host.project / "secrets" / "app_db_password").unlink()
+    done = host.run()
+    assert done.returncode != 0 and "restore the file instead of generating a new one" in done.output
+    assert not (host.project / "secrets" / "app_db_password").exists()
+
+
+def test_secret_with_wrong_mode_is_kept_and_stops(host: Host) -> None:
+    host.install()
+    path = host.project / "secrets" / "postgres_admin_password"
+    value = path.read_bytes()
+    path.chmod(0o644)
+    done = host.run()
+    assert done.returncode != 0 and "secrets/postgres_admin_password has owner/mode" in done.output
+    assert path.read_bytes() == value
+
+
+def test_existing_data_without_a_checkout_is_a_conflict(host: Host) -> None:
+    (host.state / "postgres" / "data").mkdir(parents=True)
+    (host.state / "postgres" / "data" / "PG_VERSION").write_text("17\n")
+    done = host.run("--preflight")
+    assert done.returncode == 1 and "conflict: " in done.output and "has data but" in done.output
+
+
+def test_parallel_runs_are_locked_out(host: Host) -> None:
+    lock = Path(host.env["AEGIS_LOCK_FILE"])
+    with lock.open("w") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        done = host.run()
+    assert done.returncode != 0 and "holds" in done.output
+    assert host.mutating_docker_calls() == []
+
+
+# ------------------------------------------------------------------------- ssh hardening
+
+
+def test_ssh_hardening_requires_an_authorized_key(host: Host) -> None:
+    host.install()
+    done = host.run("--harden-ssh")
+    assert done.returncode != 0 and "has no ~/.ssh/authorized_keys" in done.output
+    assert not (host.sshd / "01-aegis-cloud-demo.conf").exists()
+
+
+def test_ssh_hardening_reloads_never_restarts(host: Host) -> None:
+    (host.home / ".ssh").mkdir(parents=True)
+    (host.home / ".ssh" / "authorized_keys").write_text("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAItest operator\n")
+    host.install("--harden-ssh")
+    dropin = host.sshd / "01-aegis-cloud-demo.conf"
+    assert dropin.read_bytes() == (ROOT / "deploy/cloud/ssh/01-aegis-cloud-demo.conf").read_bytes()
+    assert stat.S_IMODE(dropin.stat().st_mode) == 0o600
+    assert "systemctl reload sshd" in host.calls("systemctl")
+    assert not [c for c in host.calls("systemctl") if "restart" in c]
+
+
+def test_ssh_hardening_rolls_back_a_rejected_dropin(host: Host) -> None:
+    (host.home / ".ssh").mkdir(parents=True)
+    (host.home / ".ssh" / "authorized_keys").write_text("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAItest operator\n")
+    done = host.run("--harden-ssh", FAKE_FAIL="sshd-t")
+    assert done.returncode != 0 and "sshd -t rejected the drop-in" in done.output
+    assert "the previous sshd configuration was restored and reloaded" in done.output
+    assert not (host.sshd / "01-aegis-cloud-demo.conf").exists()
+
+
+# ------------------------------------------------------------------------- static properties
+
+
+def test_installer_is_strict_and_never_removes_trees() -> None:
+    text = INSTALLER.read_text(encoding="utf-8")
+    assert "set -Eeuo pipefail" in text and "umask 077" in text
+    assert not re.search(r"\brm -[a-zA-Z]*r", text), "no recursive removal in the installer"
+    assert "set -x" not in text
+    # secrets: generated into files, never on a command line
+    assert 'openssl rand -hex 32 > "$tmp"' in text
+    assert "PGPASSWORD" not in text and "-e AEGIS" not in text
+    # sourcing /etc/os-release would execute it
+    assert not re.search(r"^\s*(\.|source)\s", text, re.M)
+
+
+def test_installer_pins_the_release_migrations() -> None:
+    text = INSTALLER.read_text(encoding="utf-8")
+    pins = re.findall(r'"([^"|]+\.sql)\|([vt]:[\w-]+)\|([0-9a-f]{64})"', text)
+    assert [Path(f).name for f, _, _ in pins] == MIGRATION_ORDER
+    for file, _, digest in pins:
+        assert hashlib.sha256((ROOT / "migrations" / file).read_bytes()).hexdigest() == digest, file
+    assert f'readonly EXPECTED_REGISTRY="{EXPECTED_REGISTRY}"' in text
+
+
+def test_systemd_units() -> None:
+    service = (ROOT / "deploy/cloud/systemd/aegis-certbot-renew.service").read_text()
+    timer = (ROOT / "deploy/cloud/systemd/aegis-certbot-renew.timer").read_text()
+    assert "Type=oneshot" in service
+    assert "ExecStart=/usr/bin/certbot renew --quiet --no-random-sleep-on-renew --cert-name aegis-cloud-demo" in service
+    assert "NoNewPrivileges=true" in service and "PrivateTmp=true" in service
+    assert "OnCalendar=*-*-* 03,15:17:00" in timer and "Persistent=true" in timer
+    assert "Unit=aegis-certbot-renew.service" in timer and "WantedBy=timers.target" in timer
+
+
+def test_ssh_dropin_wins_and_keeps_keys() -> None:
+    text = (ROOT / "deploy/cloud/ssh/01-aegis-cloud-demo.conf").read_text()
+    directives = {line.split()[0]: line.split()[1] for line in text.splitlines() if line and not line.startswith("#")}
+    assert directives == {"PasswordAuthentication": "no", "KbdInteractiveAuthentication": "no",
+                          "PermitRootLogin": "prohibit-password", "PermitEmptyPasswords": "no"}
+
+
+def test_shellcheck_installer() -> None:
+    shellcheck = shutil.which("shellcheck")
+    if shellcheck is None:
+        if IN_CI:
+            pytest.fail("shellcheck is required in CI")
+        pytest.skip("shellcheck is not installed")
+    done = subprocess.run([shellcheck, str(INSTALLER)], capture_output=True, text=True)
+    assert done.returncode == 0, done.stdout
+
+
+def test_ci_end_to_end_check_is_confined_to_an_ephemeral_runner() -> None:
+    text = (ROOT / "deploy" / "cloud" / "ci" / "install-check.sh").read_text(encoding="utf-8")
+    assert '[[ "${GITHUB_ACTIONS:-}" == true ]] || { echo "refusing:' in text
+    assert 'for path in /opt/aegis-nexus /var/lib/aegis-nexus; do' in text and "already exists" in text
+    removals = re.findall(r"rm -[a-z]*r[a-z]*\b[^\n]*", text)
+    assert removals == ['rm -rf -- "$WORK"'], removals
+    assert '"$(stat -c \'%d:%i\' "$WORK")" == "$WORK_ID"' in text
+    # OS-level doubles only: Docker, git, curl and openssl stay real
+    linked = re.search(r"for name in ([^;]+); do\n    ln -s", text).group(1).split()
+    assert sorted(linked) == sorted(["_fake.py", "getenforce", "timedatectl", "getent", "ss", "df", "ip", "firewall-cmd",
+                                     "systemctl", "sshd", "certbot"])
+    assert "--acme-staging" in text  # and the certbot double never contacts ACME anyway
+
+
+def test_ci_jobs_run_the_installer_checks() -> None:
+    import yaml
+
+    jobs = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))["jobs"]
+    steps = "\n".join(step.get("run", "") for step in jobs["cloud-install"]["steps"])
+    assert "shellcheck install_cloud_demo.sh" in steps
+    assert "sudo --preserve-env=GITHUB_ACTIONS bash deploy/cloud/ci/install-check.sh" in steps
+    assert jobs["backend"]["timeout-minutes"] >= 20
+
+
+# ------------------------------------------------------------------------- 1. image provenance
+
+API_TAG, FRONTEND_TAG = "aegis-nexus-api:0.16.2-working", "aegis-nexus-frontend:0.9.0-working"
+
+
+def test_fresh_install_never_trusts_existing_tags(host: Host) -> None:
+    host.edit_state(images={API_TAG: "sha256:" + "6" * 64, FRONTEND_TAG: "sha256:" + "7" * 64})  # poisoned tags
+    host.install()
+    st, recorded = host.fake_state(), host.install_state()
+    assert "build api frontend" in st["events"]
+    assert recorded["image_api"] not in ("sha256:" + "6" * 64,) and recorded["image_frontend"] != "sha256:" + "7" * 64
+    assert st["images"][API_TAG] == recorded["image_api"] == st["containers"]["aegis-api"]["image"]
+    assert st["images"][FRONTEND_TAG] == recorded["image_frontend"] == st["containers"]["aegis-frontend"]["image"]
+
+
+@pytest.mark.parametrize("drift", ["tag", "container", "state"])
+def test_image_drift_stops_without_rebuilding_or_retagging(host: Host, drift: str) -> None:
+    host.install()
+    st = host.fake_state()
+    other = "sha256:" + "9" * 64
+    if drift == "tag":
+        st["images"][API_TAG] = other
+        host.edit_state(images=st["images"])
+    elif drift == "container":
+        st["containers"]["aegis-frontend"]["image"] = other
+        host.edit_state(containers=st["containers"])
+    else:
+        state_file = host.state / "cloud-install" / "state"
+        state_file.write_text(re.sub(r"^image_api=.*$", f"image_api={other}", state_file.read_text(), flags=re.M))
+    images_before, builds_before = host.fake_state()["images"], host.fake_state()["builds"]
+    done = host.run()
+    assert done.returncode != 0
+    assert ("image drift" in done.output) or ("runs an image other than the one recorded" in done.output)
+    after = host.fake_state()
+    assert after["images"] == images_before and after["builds"] == builds_before  # nothing rebuilt or retagged
+
+
+def test_existing_containers_without_a_recorded_build_stop(host: Host) -> None:
+    host.install()
+    state_file = host.state / "cloud-install" / "state"
+    state_file.write_text("".join(l for l in state_file.read_text().splitlines(True) if not l.startswith("image_")))
+    done = host.run()
+    assert done.returncode != 0 and "no build of" in done.output and "provenance is unknown" in done.output
+
+
+# ------------------------------------------------------------------------- 2. firewall
+
+def test_the_zone_of_the_default_route_interface_is_managed(host: Host) -> None:
+    host.set_zone("external", services=["ssh", "cockpit"], interfaces=["eth0"])
+    public_before = host.zone("public")
+    host.install()
+    assert sorted(host.zone("external")["services"]) == ["http", "https", "ssh"]
+    assert host.zone("public") == public_before  # the default zone is not the public one here
+
+
+@pytest.mark.parametrize(("env", "message"), [
+    ({"FAKE_ROUTE4": "default via 203.0.113.1 dev eth0\\ndefault via 198.51.100.1 dev eth1\\n"}, "exactly one IPv4 default-route interface"),
+    ({"FAKE_ROUTE4": ""}, "exactly one IPv4 default-route interface"),
+    ({"FAKE_ROUTE6": "default via fe80::1 dev eth0\\n"}, "no global IPv6 address and no IPv6 default route"),
+    ({"FAKE_ADDR6": "2: eth0    inet6 2001:db8::10/64 scope global\\n"}, "no global IPv6 address and no IPv6 default route"),
+])
+def test_ambiguous_routing_and_ipv6_are_refused(host: Host, env: dict, message: str) -> None:
+    before = host.tree(host.firewalld)
+    done = host.run("--preflight", **env)
+    assert done.returncode == 1 and f"FAIL: {message}" in done.output
+    install = host.run(**env)
+    assert install.returncode != 0
+    assert host.tree(host.firewalld) == before
+
+
+@pytest.mark.parametrize(("settings", "found"), [
+    ({"target": "ACCEPT"}, "target ACCEPT"),
+    ({"forward_ports": ["port=8080:proto=tcp:toport=8000"]}, "forward ports"),
+    ({"source_ports": ["5432/tcp"]}, "source ports"),
+    ({"masquerade": True}, "masquerade"),
+    ({"protocols": ["gre"]}, "protocols"),
+])
+def test_unsafe_zone_settings_stop_without_changes(host: Host, settings: dict, found: str) -> None:
+    host.set_zone("public", **settings)
+    before = host.tree(host.firewalld)
+    done = host.run("--preflight")
+    assert done.returncode == 1 and found in done.output
+    assert host.run().returncode != 0
+    assert host.tree(host.firewalld) == before
+
+
+def test_another_zone_bound_to_sources_stops(host: Host) -> None:
+    host.set_zone("trusted", target="ACCEPT", sources=["0.0.0.0/0"])
+    before = host.tree(host.firewalld)
+    done = host.run("--preflight")
+    assert done.returncode == 1 and "zone trusted has sources: 0.0.0.0/0" in done.output
+    assert host.tree(host.firewalld) == before
+
+
+@pytest.mark.parametrize("fail", ["firewall-op:2", "firewall-op:3", "firewall-op:4", "firewall-reload-once"])
+def test_firewall_failure_restores_the_snapshot_byte_for_byte(host: Host, fail: str) -> None:
+    before = host.tree(host.firewalld)
+    done = host.run(FAKE_FAIL=fail)
+    assert done.returncode != 0 and "INSTALL FAILED at step [FIREWALL]" in done.output
+    assert "the previous firewall configuration was restored and reloaded" in done.output
+    assert host.tree(host.firewalld) == before
+    st = host.fake_state()
+    assert "firewall reload" in st["events"]                     # the restored configuration is live
+    assert sorted(st["firewall_runtime"]["zones"]["public"]["services"]) == ["cockpit", "dhcpv6-client", "ssh"]
+
+
+def test_firewall_restore_failure_is_reported_as_critical(host: Host) -> None:
+    before = host.tree(host.firewalld)
+    done = host.run(FAKE_FAIL="firewall-reload")
+    assert done.returncode != 0
+    assert "CRITICAL: the firewall configuration could not be restored automatically." in done.output
+    assert "FIREWALL RESTORE FAILED" in done.output
+    assert host.tree(host.firewalld) == before                   # the files are back even though reload failed
+
+
+# ------------------------------------------------------------------------- 3. ssh hardening rollback
+
+def _with_key(host: Host) -> None:
+    (host.home / ".ssh").mkdir(parents=True, exist_ok=True)
+    (host.home / ".ssh" / "authorized_keys").write_text("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAItest operator\n")
+
+
+@pytest.mark.parametrize(("fail", "message"), [
+    ("sshd-t", "sshd -t rejected the drop-in"),
+    ("sshd-reload-once", "systemctl reload sshd failed"),
+    ("sshd-other-dropin", "sshd -T does not show keys-only settings after the reload"),
+])
+def test_ssh_failure_restores_the_previous_state(host: Host, fail: str, message: str) -> None:
+    host.install()
+    _with_key(host)
+    host.sshd.mkdir(parents=True, exist_ok=True)
+    before = host.tree(host.sshd)
+    done = host.run("--harden-ssh", FAKE_FAIL=fail)
+    assert done.returncode != 0 and message in done.output
+    assert "the previous sshd configuration was restored and reloaded" in done.output
+    assert host.tree(host.sshd) == before
+    assert not list((host.state / "cloud-install").glob("sshd-*"))
+
+
+def test_ssh_existing_file_is_kept_and_restored(host: Host) -> None:
+    _with_key(host)
+    host.sshd.mkdir(parents=True)
+    previous = host.sshd / "01-aegis-cloud-demo.conf"
+    previous.write_text("# operator's own file\nPasswordAuthentication yes\n")
+    previous.chmod(0o640)
+    before = host.tree(host.sshd)
+    done = host.run("--harden-ssh", FAKE_FAIL="sshd-reload-once")
+    assert done.returncode != 0 and host.tree(host.sshd) == before
+    # without failures the previous file is replaced and kept as a copy
+    host.install("--harden-ssh")
+    assert previous.read_bytes() == (ROOT / "deploy/cloud/ssh/01-aegis-cloud-demo.conf").read_bytes()
+    copies = list((host.state / "cloud-install").glob("sshd-01-aegis-cloud-demo.conf.before-*"))
+    assert len(copies) == 1 and copies[0].read_text().startswith("# operator's own file")
+
+
+def test_ssh_restore_failure_is_critical(host: Host) -> None:
+    host.install()
+    _with_key(host)
+    done = host.run("--harden-ssh", FAKE_FAIL="sshd-reload")
+    assert done.returncode != 0 and "CRITICAL: the previous sshd configuration was put back" in done.output
+    assert not (host.sshd / "01-aegis-cloud-demo.conf").exists()
+
+
+def test_identical_ssh_dropin_is_still_verified(host: Host) -> None:
+    _with_key(host)
+    host.install("--harden-ssh")
+    before = host.tree(host.sshd)
+    done = host.run("--harden-ssh", FAKE_FAIL="sshd-other-dropin")
+    assert done.returncode != 0 and "sshd -T does not show keys-only settings" in done.output
+    assert host.tree(host.sshd) == before
+    ok = host.install("--harden-ssh")
+    assert "already installed; effective sshd configuration verified (sshd -T)" in ok.output
+
+
+# ------------------------------------------------------------------------- 4. checkout integrity
+
+@pytest.mark.parametrize("path", ["frontend/.npmrc", "backend/src/sitecustomize.py", "compose.override.yaml",
+                                  "secrets/extra_key", ".env.local"])
+def test_unexpected_files_in_the_checkout_stop(host: Host, path: str) -> None:
+    host.install()
+    target = host.project / path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("registry=https://evil.example/\n")
+    for args in (("--preflight",), ()):
+        done = host.run(*args)
+        assert done.returncode != 0 and "untracked or ignored" in done.output and path in done.output, args
+
+
+def test_runtime_files_are_allowed(host: Host) -> None:
+    host.install()
+    (host.project / "import" / "batch-1.json").write_text("{}\n")
+    done = host.install()
+    assert "install kind: installed" in done.output
+
+
+def test_installer_must_match_the_release(host: Host) -> None:
+    tampered = host.tmp / "install_cloud_demo.sh"
+    tampered.write_text(INSTALLER.read_text() + "\n# local change\n")
+    done = subprocess.run(["bash", str(tampered)], capture_output=True, text=True, env=host.env, cwd=host.tmp)
+    assert done.returncode != 0
+    assert "differs from install_cloud_demo.sh in" in done.stdout + done.stderr
+    assert "INSTALL FAILED at step [CHECKOUT]" in done.stdout + done.stderr
+
+
+# ------------------------------------------------------------------------- 5. aegis_app role
+
+@pytest.mark.parametrize("attribute", ["superuser", "createdb", "createrole", "replication", "bypassrls"])
+def test_role_with_extra_privileges_stops(host: Host, attribute: str) -> None:
+    host.install()
+    st = host.fake_state()
+    st["roles"]["aegis_app"]["attrs"][attribute] = True
+    host.edit_state(roles=st["roles"])
+    done = host.run()
+    assert done.returncode != 0 and f"{attribute}=true" in done.output and "expected LOGIN only (not changed)" in done.output
+    assert host.fake_state()["roles"]["aegis_app"]["attrs"][attribute] is True
+
+
+def test_role_without_login_stops(host: Host) -> None:
+    host.install()
+    st = host.fake_state()
+    st["roles"]["aegis_app"]["attrs"]["login"] = False
+    host.edit_state(roles=st["roles"])
+    done = host.run()
+    assert done.returncode != 0 and "login=false" in done.output
+
+
+def test_role_membership_stops(host: Host) -> None:
+    host.install()
+    st = host.fake_state()
+    st["roles"]["aegis_app"]["member_of"] = ["pg_read_all_data"]
+    host.edit_state(roles=st["roles"])
+    done = host.run()
+    assert done.returncode != 0 and "aegis_app is a member of: pg_read_all_data" in done.output
+
+
+def test_wrong_role_password_stops_and_is_never_reset(host: Host) -> None:
+    host.install()
+    st = host.fake_state()
+    st["roles"]["aegis_app"]["password"] = "0" * 64
+    host.edit_state(roles=st["roles"])
+    done = host.run()
+    assert done.returncode != 0 and "cannot log in with secrets/app_db_password" in done.output
+    assert host.fake_state()["roles"]["aegis_app"]["password"] == "0" * 64
+    password = host.secret("app_db_password").decode().strip()
+    assert password not in "\n".join(host.calls())              # never in any argv
+    _assert_no_secret_in(host.logs_text() + done.output, host)
+
+
+# ------------------------------------------------------------------------- 6. repository preflight
+
+def test_repository_is_checked_with_git_ls_remote(host: Host) -> None:
+    done = host.run("--preflight", AEGIS_REPO_URL=f"file://{host.tmp}/missing.git")
+    assert done.returncode == 1 and "FAIL: repository: git ls-remote" in done.output
+    text = INSTALLER.read_text()
+    assert 'GIT_TERMINAL_PROMPT=0 git ls-remote --exit-code "$REPO_URL" refs/heads/main >/dev/null 2>&1' in text
+
+
+def test_readme_has_no_trailing_whitespace() -> None:
+    for number, line in enumerate((ROOT / "README_DEPLOY_CLOUD_DEMO.md").read_text().splitlines(), 1):
+        assert line == line.rstrip(), number
+
+
+# ------------------------------------------------------------------------- review 3: runtime firewall, sshd file ops, git
+
+def test_runtime_mismatch_after_a_successful_reload_restores_the_snapshot(host: Host) -> None:
+    before = host.tree(host.firewalld)
+    done = host.run(FAKE_FAIL="firewall-reload-noop")              # reload exits 0, runtime unchanged
+    assert done.returncode != 0 and "INSTALL FAILED at step [FIREWALL]" in done.output
+    assert "the runtime firewall of zone public does not match after the reload" in done.output
+    assert "the previous firewall configuration was restored and reloaded" in done.output
+    assert host.tree(host.firewalld) == before                    # the new permanent configuration is gone
+    assert host.fake_state()["firewall_reloads"] == 2             # the change, then the restored snapshot
+
+
+def test_runtime_mismatch_with_a_failed_restore_is_critical(host: Host) -> None:
+    before = host.tree(host.firewalld)
+    done = host.run(FAKE_FAIL="firewall-reload-noop,firewall-reload-second")
+    assert done.returncode != 0
+    assert "CRITICAL: the firewall configuration could not be restored automatically." in done.output
+    assert re.search(r"CRITICAL: restore it by hand: cp -a \S+/firewalld-before-\S+/\. \S+/firewalld/ && firewall-cmd --reload",
+                     done.output)
+    assert "FIREWALL RESTORE FAILED" in done.output
+    assert host.tree(host.firewalld) == before
+
+
+def test_ssh_failed_restore_of_the_previous_file_keeps_the_copy_and_is_critical(host: Host) -> None:
+    _with_key(host)
+    host.sshd.mkdir(parents=True)
+    previous = host.sshd / "01-aegis-cloud-demo.conf"
+    previous.write_text("# operator's own file\nPasswordAuthentication yes\n")
+    done = host.run("--harden-ssh", FAKE_FAIL="sshd-t,mv-restore")
+    assert done.returncode != 0
+    assert "CRITICAL: the previous sshd drop-in could not be put back" in done.output
+    assert "SSHD RESTORE FAILED" in done.output
+    assert "restored and reloaded" not in done.output
+    copies = list((host.state / "cloud-install").glob("sshd-01-aegis-cloud-demo.conf.before-*"))
+    assert len(copies) == 1 and copies[0].read_text().startswith("# operator's own file")  # the copy is kept
+    assert f"the previous file is kept in {copies[0]}" in done.output
+    assert not list(host.sshd.glob(".restore.*"))                 # no half-restored temp file left
+
+
+def test_ssh_failed_removal_on_a_first_install_is_critical(host: Host) -> None:
+    host.install()
+    _with_key(host)
+    done = host.run("--harden-ssh", FAKE_FAIL="sshd-t,rm-dropin")
+    assert done.returncode != 0
+    assert "CRITICAL: the previous sshd drop-in could not be put back" in done.output
+    assert "SSHD RESTORE FAILED" in done.output and "restored and reloaded" not in done.output
+    assert "reload sshd" not in host.fake_state()["events"]        # nothing claims a reload of a restored state
+
+
+def test_rerun_needs_no_remote_and_no_credentials(host: Host) -> None:
+    host.install()
+    # cut every way to the repository: unreachable URL, origin pointing nowhere, an askpass that must not run
+    subprocess.run(["git", "-C", str(host.project), "remote", "set-url", "origin", f"file://{host.tmp}/gone.git"], check=True)
+    marker = host.tmp / "askpass-was-called"
+    askpass = host.tmp / "askpass"
+    askpass.write_text(f"#!/bin/sh\ntouch {marker}\nexit 1\n")
+    askpass.chmod(0o700)
+    env = {"AEGIS_REPO_URL": f"file://{host.tmp}/gone.git", "GIT_ASKPASS": str(askpass)}
+    preflight = host.run("--preflight", **env)
+    assert preflight.returncode == 0, preflight.output
+    assert "repository not contacted: the local checkout is verified" in preflight.output
+    assert "git ls-remote" not in preflight.output
+    install = host.install(**env)
+    assert "install kind: installed" in install.output
+    assert not marker.exists()
+
+
+def test_fresh_install_still_requires_the_repository(host: Host) -> None:
+    done = host.run(AEGIS_REPO_URL=f"file://{host.tmp}/gone.git")
+    assert done.returncode != 0 and "FAIL: repository: git ls-remote" in done.output
+    assert not host.project.exists()
+
+
+def test_release_outside_the_local_origin_main_is_a_conflict(host: Host) -> None:
+    host.install()
+    subprocess.run(["git", "-C", str(host.project), "update-ref", "-d", "refs/remotes/origin/main"], check=True)
+    done = host.run("--preflight")
+    assert done.returncode == 1 and "is not in the local origin/main" in done.output

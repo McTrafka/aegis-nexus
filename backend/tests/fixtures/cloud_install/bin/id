@@ -1,0 +1,5 @@
+#!/bin/sh
+# Test double for `id -u` (the installer's root check); anything else is the real id.
+if [ "$1" = "-u" ] && [ -z "$FAKE_NOT_ROOT" ]; then echo 0; exit 0; fi
+[ "$1" = "-u" ] && { echo 1000; exit 0; }
+exec /usr/bin/id "$@"

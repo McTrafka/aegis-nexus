@@ -1,0 +1,26 @@
+#!/usr/bin/env python3
+"""Test double for `openssl s_client` (prints the certificate the edge serves); everything else
+is the real openssl."""
+
+import os
+from pathlib import Path
+import shutil
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _fake import State, record  # noqa: E402
+
+argv = sys.argv[1:]
+if argv[:1] == ["s_client"]:
+    record("openssl", argv)
+    with State() as st:
+        edge = st["containers"].get("aegis-edge", {}).get("running")
+    served = Path(os.environ.get("FAKE_SERVED_CERT", ""))
+    if edge and served.is_file():
+        sys.stdout.write(served.read_text())
+        sys.exit(0)
+    sys.exit(1)
+here = os.path.dirname(os.path.abspath(__file__))
+path = os.pathsep.join(p for p in os.environ["PATH"].split(os.pathsep) if os.path.abspath(p) != here)
+real = shutil.which("openssl", path=path)
+os.execv(real, [real, *argv])

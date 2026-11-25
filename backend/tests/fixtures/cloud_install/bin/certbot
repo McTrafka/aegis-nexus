@@ -1,0 +1,30 @@
+#!/usr/bin/env python3
+"""Test double for certbot certonly: a self-signed lineage, then the real deploy hook."""
+
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _fake import State, die, fails, record  # noqa: E402
+
+argv = sys.argv[1:]
+record("certbot", argv)
+if argv[:1] != ["certonly"]:
+    die("fake certbot: only certonly", 99)
+if fails("certbot"):
+    die("Certbot failed to authenticate some domains (simulated)")
+domain = argv[argv.index("-d") + 1]
+name = argv[argv.index("--cert-name") + 1]
+hook = argv[argv.index("--deploy-hook") + 1]
+lineage = Path(os.environ["AEGIS_LETSENCRYPT_DIR"]) / "live" / name
+lineage.mkdir(parents=True, exist_ok=True)
+subject = f"/O=(STAGING) Fake LE/CN={domain}" if "--staging" in argv else f"/O=Fake LE/CN={domain}"
+subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "90", "-subj", subject,
+                "-addext", f"subjectAltName=DNS:{domain}", "-keyout", str(lineage / "privkey.pem"),
+                "-out", str(lineage / "fullchain.pem")], check=True, capture_output=True)
+with State() as st:
+    st["events"].append("certbot " + ("staging" if "--staging" in argv else "production"))
+done = subprocess.run([hook], env={**os.environ, "RENEWED_LINEAGE": str(lineage)})
+sys.exit(done.returncode)

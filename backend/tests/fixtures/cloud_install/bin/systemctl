@@ -1,0 +1,38 @@
+#!/usr/bin/env python3
+"""Test double for systemctl (unit enablement only; nothing on the host changes)."""
+
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _fake import State, die, fails, record  # noqa: E402
+
+argv = sys.argv[1:]
+record("systemctl", argv)
+with State() as st:
+    units = st["units"]
+    if argv[0] == "daemon-reload":
+        if fails("daemon-reload"):
+            die("Failed to reload daemon")
+        st["events"].append("daemon-reload")
+    elif argv[0] == "is-enabled":
+        print("enabled" if argv[1] in units["enabled"] else "disabled")
+        sys.exit(0 if argv[1] in units["enabled"] else 1)
+    elif argv[0] == "is-active":
+        print("active" if argv[1] in units["active"] else "inactive")
+        sys.exit(0 if argv[1] in units["active"] else 3)
+    elif argv[:2] == ["enable", "--now"]:
+        if fails("enable"):
+            die("Failed to enable unit")
+        unit_file = os.path.join(os.environ["AEGIS_SYSTEMD_DIR"], argv[2])
+        if not os.path.isfile(unit_file):
+            die("Unit file does not exist")
+        units["enabled"].append(argv[2]); units["active"].append(argv[2])
+        st["events"].append("enable " + argv[2])
+    elif argv[:2] == ["reload", "sshd"]:
+        st["sshd_reloads"] = st.get("sshd_reloads", 0) + 1
+        if fails("sshd-reload") or (fails("sshd-reload-once") and st["sshd_reloads"] == 1):
+            die("Failed to reload sshd")
+        st["events"].append("reload sshd")
+    else:
+        die("fake systemctl: unsupported " + " ".join(argv), 99)

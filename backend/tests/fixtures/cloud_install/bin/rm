@@ -1,0 +1,6 @@
+#!/bin/sh
+# Test double: the real rm, except FAKE_FAIL=rm-dropin fails removing the AEGIS sshd drop-in.
+case ",$FAKE_FAIL," in
+  *,rm-dropin,*) for a; do case "$a" in */01-aegis-cloud-demo.conf) echo "rm: simulated failure" >&2; exit 1 ;; esac; done ;;
+esac
+exec /usr/bin/rm "$@"
