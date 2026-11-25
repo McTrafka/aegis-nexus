@@ -30,7 +30,10 @@ WORK_ID="$(stat -c '%d:%i' "$WORK")"
 COMPOSE=(docker compose --project-directory /opt/aegis-nexus --env-file /opt/aegis-nexus/.env
          -f /opt/aegis-nexus/compose.yaml -f /opt/aegis-nexus/compose.backend.yaml -f /opt/aegis-nexus/compose.cloud.yaml)
 cleanup() {
-    if [[ -f /opt/aegis-nexus/.env ]]; then "${COMPOSE[@]}" down --timeout 10 >/dev/null 2>&1 || true; fi
+    # AEGIS_CI_KEEP_STACK=1: leave the installed stack running for deploy/cloud/ci/backup-check.sh.
+    if [[ -f /opt/aegis-nexus/.env && "${AEGIS_CI_KEEP_STACK:-0}" != 1 ]]; then
+        "${COMPOSE[@]}" down --timeout 10 >/dev/null 2>&1 || true
+    fi
     if [[ "$WORK" == "${TMPDIR:-/tmp}"/aegis-install-ci.* && -d "$WORK" && ! -L "$WORK" \
           && "$(stat -c '%d:%i' "$WORK")" == "$WORK_ID" ]]; then
         rm -rf -- "$WORK"

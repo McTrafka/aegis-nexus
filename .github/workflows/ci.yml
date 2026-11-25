@@ -962,6 +962,29 @@ jobs:
       - name: Install, certificate (double), re-run and verify
         run: sudo --preserve-env=GITHUB_ACTIONS bash deploy/cloud/ci/install-check.sh
 
+  cloud-backup:
+    # PR 4: backup of the cloud demo database WITH owners and ACLs, then restore verification in a
+    # NEW temporary PostgreSQL 17 (roles, owners, ACLs, migrations 0001-0014 and the unchanged
+    # scripts/v14_6b2_restore_verify.sh). Real failures too: pg_dump / pg_dumpall errors, no space
+    # (tmpfs), damaged dump, wrong sha256, failed restore. The production containers and database
+    # must stay unchanged and no secret may reach argv, logs or evidence. Kept out of
+    # "Backend · pytest" on purpose (that job is close to its time limit).
+    name: Cloud demo · backup and restore
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    needs: [backend, frontend]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: shellcheck (backup, restore verification and CI scripts)
+        run: shellcheck deploy/cloud/backup.sh deploy/cloud/restore-verify.sh deploy/cloud/ci/backup-check.sh deploy/cloud/ci/install-check.sh
+
+      - name: Fresh install (stack kept running)
+        run: sudo --preserve-env=GITHUB_ACTIONS env AEGIS_CI_KEEP_STACK=1 bash deploy/cloud/ci/install-check.sh
+
+      - name: Backup, restore verification and failure cases
+        run: sudo --preserve-env=GITHUB_ACTIONS bash deploy/cloud/ci/backup-check.sh
+
   security:
     name: Security · secret scan
     runs-on: ubuntu-latest
