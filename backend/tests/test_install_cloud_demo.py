@@ -985,3 +985,83 @@ def test_repository_is_checked_with_git_ls_remote(host: Host) -> None:
 def test_readme_has_no_trailing_whitespace() -> None:
     for number, line in enumerate((ROOT / "README_DEPLOY_CLOUD_DEMO.md").read_text().splitlines(), 1):
         assert line == line.rstrip(), number
+
+
+# ------------------------------------------------------------------------- review 3: runtime firewall, sshd file ops, git
+
+def test_runtime_mismatch_after_a_successful_reload_restores_the_snapshot(host: Host) -> None:
+    before = host.tree(host.firewalld)
+    done = host.run(FAKE_FAIL="firewall-reload-noop")              # reload exits 0, runtime unchanged
+    assert done.returncode != 0 and "INSTALL FAILED at step [FIREWALL]" in done.output
+    assert "the runtime firewall of zone public does not match after the reload" in done.output
+    assert "the previous firewall configuration was restored and reloaded" in done.output
+    assert host.tree(host.firewalld) == before                    # the new permanent configuration is gone
+    assert host.fake_state()["firewall_reloads"] == 2             # the change, then the restored snapshot
+
+
+def test_runtime_mismatch_with_a_failed_restore_is_critical(host: Host) -> None:
+    before = host.tree(host.firewalld)
+    done = host.run(FAKE_FAIL="firewall-reload-noop,firewall-reload-second")
+    assert done.returncode != 0
+    assert "CRITICAL: the firewall configuration could not be restored automatically." in done.output
+    assert re.search(r"CRITICAL: restore it by hand: cp -a \S+/firewalld-before-\S+/\. \S+/firewalld/ && firewall-cmd --reload",
+                     done.output)
+    assert "FIREWALL RESTORE FAILED" in done.output
+    assert host.tree(host.firewalld) == before
+
+
+def test_ssh_failed_restore_of_the_previous_file_keeps_the_copy_and_is_critical(host: Host) -> None:
+    _with_key(host)
+    host.sshd.mkdir(parents=True)
+    previous = host.sshd / "01-aegis-cloud-demo.conf"
+    previous.write_text("# operator's own file\nPasswordAuthentication yes\n")
+    done = host.run("--harden-ssh", FAKE_FAIL="sshd-t,mv-restore")
+    assert done.returncode != 0
+    assert "CRITICAL: the previous sshd drop-in could not be put back" in done.output
+    assert "SSHD RESTORE FAILED" in done.output
+    assert "restored and reloaded" not in done.output
+    copies = list((host.state / "cloud-install").glob("sshd-01-aegis-cloud-demo.conf.before-*"))
+    assert len(copies) == 1 and copies[0].read_text().startswith("# operator's own file")  # the copy is kept
+    assert f"the previous file is kept in {copies[0]}" in done.output
+    assert not list(host.sshd.glob(".restore.*"))                 # no half-restored temp file left
+
+
+def test_ssh_failed_removal_on_a_first_install_is_critical(host: Host) -> None:
+    host.install()
+    _with_key(host)
+    done = host.run("--harden-ssh", FAKE_FAIL="sshd-t,rm-dropin")
+    assert done.returncode != 0
+    assert "CRITICAL: the previous sshd drop-in could not be put back" in done.output
+    assert "SSHD RESTORE FAILED" in done.output and "restored and reloaded" not in done.output
+    assert "reload sshd" not in host.fake_state()["events"]        # nothing claims a reload of a restored state
+
+
+def test_rerun_needs_no_remote_and_no_credentials(host: Host) -> None:
+    host.install()
+    # cut every way to the repository: unreachable URL, origin pointing nowhere, an askpass that must not run
+    subprocess.run(["git", "-C", str(host.project), "remote", "set-url", "origin", f"file://{host.tmp}/gone.git"], check=True)
+    marker = host.tmp / "askpass-was-called"
+    askpass = host.tmp / "askpass"
+    askpass.write_text(f"#!/bin/sh\ntouch {marker}\nexit 1\n")
+    askpass.chmod(0o700)
+    env = {"AEGIS_REPO_URL": f"file://{host.tmp}/gone.git", "GIT_ASKPASS": str(askpass)}
+    preflight = host.run("--preflight", **env)
+    assert preflight.returncode == 0, preflight.output
+    assert "repository not contacted: the local checkout is verified" in preflight.output
+    assert "git ls-remote" not in preflight.output
+    install = host.install(**env)
+    assert "install kind: installed" in install.output
+    assert not marker.exists()
+
+
+def test_fresh_install_still_requires_the_repository(host: Host) -> None:
+    done = host.run(AEGIS_REPO_URL=f"file://{host.tmp}/gone.git")
+    assert done.returncode != 0 and "FAIL: repository: git ls-remote" in done.output
+    assert not host.project.exists()
+
+
+def test_release_outside_the_local_origin_main_is_a_conflict(host: Host) -> None:
+    host.install()
+    subprocess.run(["git", "-C", str(host.project), "update-ref", "-d", "refs/remotes/origin/main"], check=True)
+    done = host.run("--preflight")
+    assert done.returncode == 1 and "is not in the local origin/main" in done.output

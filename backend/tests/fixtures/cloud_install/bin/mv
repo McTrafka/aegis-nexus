@@ -1,0 +1,6 @@
+#!/bin/sh
+# Test double: the real mv, except FAKE_FAIL=mv-restore fails moving an sshd .restore.* file.
+case ",$FAKE_FAIL," in
+  *,mv-restore,*) for a; do case "$a" in */.restore.*) echo "mv: simulated failure" >&2; exit 1 ;; esac; done ;;
+esac
+exec /usr/bin/mv "$@"

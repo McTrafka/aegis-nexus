@@ -71,7 +71,7 @@ printf '#!/bin/sh\ncase "$1" in Username*) echo x-access-token;; *) cat /root/.a
 chmod 0700 /root/.aegis-git/askpass
 export GIT_ASKPASS=/root/.aegis-git/askpass
 ```
-После установки удалите токен (`/root/.aegis-git`). Повторному запуску сеть для Git не нужна.
+После установки удалите токен (`/root/.aegis-git`). Повторному запуску и продолжению (`resume`) ни сеть для Git, ни токен не нужны.
 
 ## 5. Порядок установки
 
@@ -92,14 +92,14 @@ export AEGIS_EXPECTED_PUBLIC_IP=<ipv4>
 | 6 | `AEGIS_ACME_EMAIL=<email> bash install_cloud_demo.sh --issue-certificate` — боевой сертификат. Staging-сертификат заменяется с `--force-renewal` | да |
 | 7 | `bash install_cloud_demo.sh --verify` | нет |
 | 8 | Создание администраторов (§7) | да |
-| (опц.) | `bash install_cloud_demo.sh --harden-ssh` — sshd: только ключи, `reload` (сессии не рвутся). Drop-in ставится через временный файл и атомарный rename; прежний файл сохраняется. При ошибке `sshd -t`, reload или `sshd -T` прежнее состояние восстанавливается, затем снова выполняются `sshd -t` и reload. Уже установленный drop-in всё равно проверяется через `sshd -T` | да |
+| (опц.) | `bash install_cloud_demo.sh --harden-ssh` — sshd: только ключи, `reload` (сессии не рвутся). Drop-in ставится через временный файл и атомарный rename; прежний файл сохраняется. При ошибке `sshd -t`, reload или `sshd -T` прежнее состояние восстанавливается (каждая файловая операция проверяется), затем снова выполняются `sshd -t` и reload. Если прежний файл вернуть или новый удалить не удалось — **CRITICAL**, копия прежнего файла сохраняется. Уже установленный drop-in всё равно проверяется через `sshd -T` | да |
 
 **Preflight** (только чтение) проверяет:
 - запуск от root, x86_64, Rocky 9;
 - SELinux Enforcing, Docker с SELinux, Compose ≥ 2.24.0;
 - NTP; DNS: имя указывает только на ожидаемый IP;
 - доступность Docker Hub, npm, PyPI и ACME;
-- репозиторий: `GIT_TERMINAL_PROMPT=0 git ls-remote <repo> refs/heads/main` с настроенным `GIT_ASKPASS` — только чтение, учётные данные не выводятся;
+- репозиторий — **только для свежей установки** (`fresh`): `GIT_TERMINAL_PROMPT=0 git ls-remote <repo> refs/heads/main` с настроенным `GIT_ASKPASS` — только чтение, учётные данные не выводятся. При `resume` и `installed` удалённый репозиторий и учётные данные не нужны: локальный checkout проверяется на месте (detached на RELEASE, RELEASE в локальном `origin/main`, нет лишних файлов, установщик совпадает с релизом);
 - порты 80/443 свободны (или их держит aegis-edge);
 - не меньше 20 ГиБ свободного места;
 - наличие certbot и утилит; firewalld запущен; ровно один интерфейс с IPv4-маршрутом по умолчанию; нет IPv6; зона этого интерфейса безопасна (п. 11 ниже); sshd на порту 22;
@@ -137,7 +137,12 @@ export AEGIS_EXPECTED_PUBLIC_IP=<ipv4>
     - **IPv6 пока не поддерживается:** глобальный IPv6-адрес или IPv6 default route — остановка. Решение по IPv6 принимается отдельно.
     - **Зона не должна ничего открывать сама:** target не ACCEPT; нет rich rules, source/forward ports, protocols и masquerade. Ни одна другая активная зона не привязана к sources.
     - **Итог:** в зоне остаются ровно `ssh http https`, без портов.
-    - **Снимок и откат:** перед изменениями делается точная копия `/etc/firewalld` в `/var/lib/aegis-nexus/cloud-install/firewalld-before-<utc>`. При ошибке любой операции или reload снимок восстанавливается и снова выполняется reload. Если и это не удалось, выводится **CRITICAL** с командой ручного восстановления.
+    - **Снимок и откат:** перед изменениями делается точная копия `/etc/firewalld` в `/var/lib/aegis-nexus/cloud-install/firewalld-before-<utc>`. Снимок восстанавливается, и снова выполняется reload, если:
+      - не прошла любая операция;
+      - не прошёл reload;
+      - reload прошёл, но runtime-конфигурация зоны не совпала с ожидаемой (новая permanent-конфигурация не остаётся).
+
+      Если и восстановление не удалось, выводится **CRITICAL** с командой ручного восстановления.
     - **Повторный запуск:** на установленном хосте любое расхождение только останавливает установщик.
 12. **Verify** и **evidence:** `summary.txt`; лог проверяется на отсутствие значений секретов и приватных ключей.
 

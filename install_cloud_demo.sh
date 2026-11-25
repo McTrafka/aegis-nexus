@@ -264,6 +264,8 @@ installation_state() {
     unexpected="$(checkout_unexpected)"
     [[ -z "$unexpected" ]] || { echo "conflict: $PROJECT_DIR has local changes: $unexpected"; return; }
     installer_matches_release || { echo "conflict: this installer ($SELF) differs from install_cloud_demo.sh in $RELEASE"; return; }
+    git -C "$PROJECT_DIR" merge-base --is-ancestor "$RELEASE" refs/remotes/origin/main 2>/dev/null \
+        || { echo "conflict: $RELEASE is not in the local origin/main of $PROJECT_DIR"; return; }
     recorded="$(state_value commit)"
     [[ -z "$recorded" || "$recorded" == "$RELEASE" ]] || { echo "conflict: the install state records commit $recorded"; return; }
     if [[ "$(state_value completed)" == "$RELEASE" ]]; then echo installed; else echo resume; fi
@@ -435,7 +437,6 @@ preflight() {
                "https://acme-v02.api.letsencrypt.org/directory"; do
         check "reachable: $url" endpoint_reachable "$url"
     done
-    check "repository: git ls-remote $REPO_URL refs/heads/main (GIT_ASKPASS if set; credentials never printed)" repo_reachable
     check "ports 80/443 free (or held by aegis-edge)" ports_free_or_edge
     check "free space >= $MIN_FREE_GIB GiB under $STATE_DIR ($(free_gib "$STATE_DIR") GiB)" \
         test "$(free_gib "$STATE_DIR")" -ge "$MIN_FREE_GIB"
@@ -457,6 +458,13 @@ preflight() {
     check "sshd listens on port 22 (firewall keeps the ssh service)" sshd_on_22
     local state; state="$(installation_state)"
     check "installation state: $state" test "${state%%:*}" != conflict
+    # Only a fresh install clones. A resume or re-run works from the verified local checkout
+    # (detached at RELEASE, in its origin/main, clean, same installer): no remote, no credentials.
+    if [[ "$state" == fresh ]]; then
+        check "repository: git ls-remote $REPO_URL refs/heads/main (GIT_ASKPASS if set; credentials never printed)" repo_reachable
+    elif [[ "$state" == resume || "$state" == installed ]]; then
+        say "  info: repository not contacted: the local checkout is verified (no Git credentials needed)"
+    fi
     if [[ "$state" == resume || "$state" == installed ]]; then
         check "compose config: only edge publishes ports, 4 services, flags and images" check_compose_config
     else
@@ -931,8 +939,16 @@ step_firewall() {
     else
         ok "zone $ZONE: services ssh http https, no ports (unchanged)"
     fi
+    if ! runtime_firewall_ok; then
+        # The new permanent configuration must not stay when the live firewall does not match it.
+        [[ -n "$FW_SNAPSHOT" ]] && firewall_rollback "the runtime firewall of zone $ZONE does not match after the reload"
+        fail "the runtime firewall of zone $ZONE does not match the permanent configuration (nothing was changed)"
+    fi
+}
+
+runtime_firewall_ok() {
     [[ "$(firewall-cmd --zone="$ZONE" --list-services | tr ' ' '\n' | sed '/^$/d' | sort | xargs)" == "http https ssh" \
-       && -z "$(firewall-cmd --zone="$ZONE" --list-ports | xargs)" ]] || fail "the runtime firewall of zone $ZONE does not match after reload"
+       && -z "$(firewall-cmd --zone="$ZONE" --list-ports | xargs)" ]]
 }
 
 sshd_effective_ok() {
@@ -944,16 +960,27 @@ sshd_effective_ok() {
 }
 
 # Puts the previous state back (the saved file, or no file), checks it with sshd -t and reloads it.
+# Called from `cmd || ssh_rollback ...`, where set -e is off: every step is checked explicitly.
 ssh_rollback() {
-    local reason="$1" dest="$2" backup="$3" mode="$4" tmp
+    local reason="$1" dest="$2" backup="$3" mode="$4" tmp="" restored=1
     if [[ -n "$backup" ]]; then
-        tmp="$(mktemp "$SSHD_DROPIN_DIR/.restore.XXXXXX")"
-        cp -p "$backup" "$tmp" && chmod "$mode" "$tmp" && mv -f "$tmp" "$dest"
+        if tmp="$(mktemp "$SSHD_DROPIN_DIR/.restore.XXXXXX")" \
+           && cp -p -- "$backup" "$tmp" && chmod "$mode" -- "$tmp" && mv -f -- "$tmp" "$dest" \
+           && cmp -s -- "$backup" "$dest" && [[ "$(stat -c '%a' "$dest")" == "$mode" ]]; then
+            tmp=""
+        else
+            restored=0
+        fi
+        if [[ -n "$tmp" && -e "$tmp" ]]; then rm -f -- "$tmp" || true; fi
     else
-        rm -f -- "$dest"
+        if ! rm -f -- "$dest" || [[ -e "$dest" || -L "$dest" ]]; then restored=0; fi
+    fi
+    if (( ! restored )); then
+        echo "CRITICAL: the previous sshd drop-in could not be put back ($dest)$( [[ -n "$backup" ]] && echo "; the previous file is kept in $backup" ); do not close this session" >&2
+        fail "$reason; SSHD RESTORE FAILED (see CRITICAL above)"
     fi
     if sshd -t >/dev/null 2>&1 && systemctl reload sshd >/dev/null 2>&1; then
-        [[ -n "$backup" ]] && rm -f -- "$backup"
+        if [[ -n "$backup" ]]; then rm -f -- "$backup" || echo "  WARNING: could not remove the copy $backup" >&2; fi
         fail "$reason; the previous sshd configuration was restored and reloaded"
     fi
     echo "CRITICAL: the previous sshd configuration was put back but sshd -t or the reload failed; do not close this session${backup:+ (copy of the previous file: $backup)}" >&2

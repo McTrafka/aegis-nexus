@@ -4,7 +4,8 @@
 The permanent configuration lives in files, like /etc/firewalld: $AEGIS_FIREWALLD_DIR/zones/<zone>.xml
 (JSON here) and firewalld.conf (the default zone). --reload copies it into the runtime state.
 Failures: FAKE_FAIL=firewall-op:<n> fails the n-th change, firewall-reload fails every reload,
-firewall-reload-once only the first one.
+firewall-reload-once only the first one, firewall-reload-second only the second one, and
+firewall-reload-noop makes a reload succeed without changing the runtime configuration.
 """
 
 import json
@@ -100,8 +101,12 @@ with State() as st:
         elif arg == "--reload":
             reloads = st.setdefault("firewall_reloads", 0) + 1
             st["firewall_reloads"] = reloads
-            if fails("firewall-reload") or (fails("firewall-reload-once") and reloads == 1):
+            if fails("firewall-reload") or (fails("firewall-reload-once") and reloads == 1) \
+                    or (fails("firewall-reload-second") and reloads == 2):
                 die("Error: simulated reload failure")
+            if fails("firewall-reload-noop"):  # exit 0, but the runtime keeps the old configuration
+                st["events"].append("firewall reload (noop)")
+                continue
             st["firewall_runtime"] = conf
             st["events"].append("firewall reload")
         else:
