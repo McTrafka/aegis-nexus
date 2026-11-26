@@ -1,0 +1,82 @@
+# shellcheck shell=bash
+# shellcheck disable=SC2034  # the variables are read by the scripts that source this file
+# AEGIS NEXUS cloud demo — checks shared by restore-verify.sh and restore-stand.sh (sourced, not run).
+# The caller defines fail() and pass(). Nothing here changes any state.
+
+readonly EXPECTED_REGISTRY="0001,0002,0002-ml-foundation,0003-risk-response,0004,0005,0006,0007,0008,0009,0010,0011,0012,0013,0014"
+
+# backup_integrity <dir>: exactly four files, SHA256SUMS, manifest format and the file checksums
+# recorded in it. Sets DB_NAME DB_OWNER DB_ACL FINGERPRINT REGISTRY TABLES PREP_JOBS ROLES
+# MEMBERSHIPS IMAGE_ID IMAGE_REF RELEASE_COMMIT.
+backup_integrity() {
+    local dir="$1" values
+    [[ -d "$dir" && ! -L "$dir" ]] || fail "$dir is not a directory"
+    [[ "$(cd "$dir" && find . -mindepth 1 -printf '%P\n' | sort | xargs)" == "SHA256SUMS aegis_nexus.dump manifest.json roles.sql" ]] \
+        || fail "$dir must contain exactly aegis_nexus.dump, roles.sql, manifest.json and SHA256SUMS"
+    [[ "$(awk '{ print $2 }' "$dir/SHA256SUMS" | sort | xargs)" == "aegis_nexus.dump manifest.json roles.sql" ]] \
+        || fail "SHA256SUMS must list exactly aegis_nexus.dump, roles.sql and manifest.json"
+    ( cd "$dir" && sha256sum --check --strict --quiet SHA256SUMS ) || fail "sha256 mismatch: the backup is damaged or was changed"
+    pass "SHA256SUMS: aegis_nexus.dump, roles.sql, manifest.json"
+    values="$(python3 -I - "$dir" <<'PY'
+import hashlib, json, os, re, sys
+backup = sys.argv[1]
+m = json.load(open(os.path.join(backup, "manifest.json"), encoding="utf-8"))
+assert m["format"] == "aegis-cloud-backup/1", "format"
+assert m["name"] == os.path.basename(backup), "name"
+for name in ("aegis_nexus.dump", "roles.sql"):
+    data = open(os.path.join(backup, name), "rb").read()
+    assert hashlib.sha256(data).hexdigest() == m["files"][name]["sha256"], name
+db = m["database"]
+for key, pattern in (("name", r"[a-z_][a-z0-9_]{0,62}"), ("owner", r"[a-z_][a-z0-9_]{0,62}"),
+                     ("owner_acl_fingerprint", r"[0-9a-f]{32}\|[0-9]+"), ("acl", r"[A-Za-z0-9_=/,\"*]*")):
+    assert re.fullmatch(pattern, db[key]), key
+assert re.fullmatch(r"[0-9a-f]{40}", m["release_commit"]), "commit"
+pg = m["containers"]["aegis-postgres"]
+assert re.fullmatch(r"sha256:[0-9a-f]{64}", pg["image_id"]), "image"
+refs = [r for r in pg.get("repo_digests", []) if re.fullmatch(r"[a-z0-9./_-]+@sha256:[0-9a-f]{64}", r)]
+print("\x1f".join([db["name"], db["owner"], db["acl"] or "-", db["owner_acl_fingerprint"], db["migrations"],
+                   str(int(db["public_tables"])), str(int(db["prep_jobs"])), ";".join(m["roles"]),
+                   ";".join(m["memberships"]) or "-", pg["image_id"], refs[0] if refs else "-", m["release_commit"]]))
+PY
+)" || fail "manifest.json does not match the backup files or the format"
+    IFS=$'\x1f' read -r DB_NAME DB_OWNER DB_ACL FINGERPRINT REGISTRY TABLES PREP_JOBS ROLES MEMBERSHIPS IMAGE_ID IMAGE_REF RELEASE_COMMIT <<<"$values"
+    [[ "$DB_ACL" == - ]] && DB_ACL=""
+    [[ "$MEMBERSHIPS" == - ]] && MEMBERSHIPS=""
+    [[ "$IMAGE_REF" == - ]] && IMAGE_REF=""
+    [[ "$REGISTRY" == "$EXPECTED_REGISTRY" ]] || fail "the manifest records migrations '$REGISTRY', expected 0001-0014"
+    pass "manifest.json: format, file checksums, migrations 0001-0014"
+}
+
+# postgres_image_present: the PostgreSQL image recorded at backup time must be on this host,
+# by image ID. Never pulls anything; the refusal says how to get exactly that image.
+postgres_image_present() {
+    if docker image inspect "$IMAGE_ID" >/dev/null 2>&1; then
+        pass "PostgreSQL image $IMAGE_ID of the backup is on this host"
+        return 0
+    fi
+    if [[ -n "$IMAGE_REF" ]]; then
+        fail "the PostgreSQL image $IMAGE_ID of the backup is not on this host; get exactly this image with: docker pull $IMAGE_REF (then docker image inspect -f '{{.Id}}' $IMAGE_REF must print $IMAGE_ID)"
+    fi
+    fail "the PostgreSQL image $IMAGE_ID of the backup is not on this host and the backup records no registry digest; copy it from the source host (docker save $IMAGE_ID | docker load) or restore on a host that has it"
+}
+
+# database_acl_sql <db>: owner and database-level privileges, the ACL items sorted (the order of
+# datacl after pg_restore --create is not the order of the source).
+database_acl_sql() {
+    echo "SELECT pg_get_userbyid(d.datdba) || '|' || coalesce((SELECT string_agg(a::text, ',' ORDER BY a::text) FROM unnest(d.datacl) a), '') FROM pg_database d WHERE d.datname = '$1'"
+}
+
+# role_summary_sql / membership_sql: the same summaries backup.sh records in the manifest.
+readonly ROLE_SUMMARY_SQL="SELECT string_agg(rolname || ':' || concat_ws(',', 'login=' || rolcanlogin, 'super=' || rolsuper, 'createdb=' || rolcreatedb, 'createrole=' || rolcreaterole, 'replication=' || rolreplication, 'bypassrls=' || rolbypassrls, 'inherit=' || rolinherit), ';' ORDER BY rolname) FROM pg_roles WHERE rolname !~ '^pg_'"
+readonly MEMBERSHIP_SQL="SELECT coalesce(string_agg(m.rolname || '>' || g.rolname, ';' ORDER BY m.rolname, g.rolname), '') FROM pg_auth_members a JOIN pg_roles m ON m.oid = a.member JOIN pg_roles g ON g.oid = a.roleid WHERE m.rolname !~ '^pg_' AND g.rolname !~ '^pg_'"
+
+# fingerprint_sql <repo dir>: FINGERPRINT_SQL taken verbatim from scripts/v14_6b2_restore_verify.sh.
+fingerprint_sql() {
+    python3 -I -c '
+import re, sys
+text = open(sys.argv[1], encoding="utf-8").read()
+m = re.search(r"^FINGERPRINT_SQL=\"(.*?)\"\n", text, re.S | re.M)
+if not m:
+    sys.exit("FINGERPRINT_SQL not found")
+print(m.group(1).replace("\\\"", "\""))' "$1/scripts/v14_6b2_restore_verify.sh"
+}

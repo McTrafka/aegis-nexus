@@ -24,6 +24,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 BACKUP = ROOT / "deploy" / "cloud" / "backup.sh"
 VERIFY = ROOT / "deploy" / "cloud" / "restore-verify.sh"
+STAND = ROOT / "deploy" / "cloud" / "restore-stand.sh"
 FAKEBIN = ROOT / "backend" / "tests" / "fixtures" / "cloud_backup" / "bin"
 SECRET_APP = "a1" * 32
 SECRET_ADMIN = "b2" * 32
@@ -126,6 +127,8 @@ def test_backup_success_format_modes_and_manifest(stack: dict) -> None:
     assert set(manifest["containers"]) == {"aegis-postgres", "aegis-api", "aegis-frontend", "aegis-edge"}
     assert manifest["dump"] == {"format": "pg_dump custom", "owners": True, "acl": True, "acl_entries": 3,
                                 "role_passwords": False}
+    assert manifest["database"]["acl"] == "=c/aegis_db_owner,aegis_db_owner=CTc/aegis_db_owner"
+    assert manifest["containers"]["aegis-postgres"]["repo_digests"] == ["postgres@sha256:" + "ef" * 32]
     for file in ("aegis_nexus.dump", "roles.sql"):
         assert manifest["files"][file]["sha256"] == hashlib.sha256((backup / file).read_bytes()).hexdigest()
     assert "OK " in result.stdout and "restore-verify.sh" in result.stdout
@@ -276,6 +279,9 @@ def test_restore_verify_refuses_when_the_backup_image_is_missing(stack: dict) ->
     result = run(VERIFY, stack, str(backup), FAKE_FAIL="no_image")
     assert result.returncode != 0
     assert "is not on this host" in result.stderr
+    # the refusal names exactly the registry digest recorded at backup time; nothing is pulled
+    assert "get exactly this image with: docker pull postgres@sha256:" + "ef" * 32 in result.stderr
+    assert "pull" not in calls(stack)
     assert "docker run" not in calls(stack)
 
 
@@ -330,6 +336,71 @@ def test_ci_runs_the_backup_cycle_outside_backend_pytest() -> None:
     job = backup_jobs[0]
     assert "name: Cloud demo · backup and restore" in job
     assert "AEGIS_CI_KEEP_STACK=1" in job and "install-check.sh" in job
+    assert "restore-stand-check.sh prepare" in job
+    assert 'AEGIS_CI_AFTER_INSTALL="deploy/cloud/ci/restore-stand-check.sh restore"' in job
     assert "timeout-minutes:" in job
     backend = [j for j in jobs if "name: Backend · pytest" in j]
     assert backend and "backup-check.sh" not in backend[0]
+
+
+# ------------------------------------------------------------------ restore-stand.sh: refusals before any change
+
+
+def stand_changes(stack: dict) -> list[str]:
+    """Every docker call that would change the stand (stop, start, rename, restore, password)."""
+    changing = re.compile(r"docker (stop|start|rm|run)\b|pg_restore --create|ALTER|DROP")
+    sql = (stack["fake"] / "sql.log").read_text() if (stack["fake"] / "sql.log").exists() else ""
+    return [line for line in (calls(stack) + sql).splitlines() if changing.search(line)]
+
+
+@pytest.mark.parametrize(
+    ("args", "extra", "message"),
+    [
+        ((), {}, "--new-stand is required"),
+        (("--new-stand",), {"FAKE_FAIL": "stand_image"}, "the backup was made with sha256:"),
+        (("--new-stand", "--ml-fingerprint-key", "/nonexistent"), {}, "--ml-fingerprint-key must name a regular file"),
+    ],
+)
+def test_restore_stand_refuses_before_any_change(stack: dict, args: tuple, extra: dict, message: str) -> None:
+    backup = make_backup(stack)
+    (stack["fake"] / "sql.log").write_text("")
+    before = calls(stack)
+    result = run(STAND, stack, str(backup), *args, **extra)
+    assert result.returncode != 0
+    assert message in result.stderr
+    stack["fake"].joinpath("calls.log").write_text(calls(stack)[len(before):])
+    assert stand_changes(stack) == []
+    assert_no_secret(stack, result.stdout, result.stderr)
+
+
+def test_restore_stand_refuses_another_release(stack: dict) -> None:
+    backup = make_backup(stack)
+    project = Path(stack["env"]["AEGIS_PROJECT_DIR"])
+    subprocess.run(["git", "-C", str(project), "-c", "user.email=ci@example.org", "-c", "user.name=ci",
+                    "commit", "-q", "--allow-empty", "-m", "next"], check=True)
+    result = run(STAND, stack, str(backup), "--new-stand")
+    assert result.returncode != 0 and "install exactly that commit first" in result.stderr
+
+
+def test_restore_stand_runs_the_trial_restore_first_and_stops_on_its_failure(stack: dict) -> None:
+    backup = make_backup(stack)
+    (stack["fake"] / "sql.log").write_text("")
+    before = calls(stack)
+    result = run(STAND, stack, str(backup), "--new-stand")
+    assert result.returncode != 0
+    assert "ERROR [trial restore]" in result.stderr
+    new = calls(stack)[len(before):]
+    assert "docker run" in new                      # the temporary server of restore-verify.sh
+    assert "docker stop" not in new and "pg_restore --create" not in new.replace("aegis-restore-verify", "")
+    (evidence,) = (stack["root"] / "evidence").glob(f"{backup.name}.restore-stand-*.json")
+    data = json.loads(evidence.read_text())
+    assert data["result"] == "FAIL" and data["failed_step"] == "trial restore" and data["rolled_back"] == "no"
+    assert data["empty_database_kept_as"] is None
+
+
+def test_restore_stand_never_applies_roles_sql() -> None:
+    text = STAND.read_text()
+    code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+    assert "/roles.sql" not in code                  # the file is never read, let alone applied
+    assert "roles.sql is never applied over existing roles" in code
+    assert "DROP DATABASE IF EXISTS" in code and code.count("DROP DATABASE") == 1   # rollback of its own restore only

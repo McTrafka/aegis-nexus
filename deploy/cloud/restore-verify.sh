@@ -7,12 +7,14 @@
 # (same image ID as the backed-up server, no network, no published port, its own throw-away data
 # directory), which is removed at the end. Order (README_DEPLOY_CLOUD_DEMO.md §10):
 #   1. SHA256SUMS (sha256sum --check --strict), exactly the four files, manifest format and the
-#      sha256 of the dump and roles.sql recorded in manifest.json;
-#   2. temporary PostgreSQL 17: POSTGRES_USER/POSTGRES_DB as in the manifest;
+#      sha256 of the dump and roles.sql recorded in manifest.json; the PostgreSQL image ID of the
+#      backup must be on this host (never pulled; the refusal names the registry digest to pull);
+#   2. temporary PostgreSQL 17: POSTGRES_USER = the database owner of the manifest, only "postgres";
 #   3. pg_restore --list: owners and ACLs present (10 functions owned by aegis_function_owner);
 #   4. cluster roles first: roles.sql (without its CREATE ROLE of the bootstrap superuser, which
 #      the temporary server already has); role attributes and memberships == manifest;
-#   5. pg_restore --exit-on-error, owners and ACLs kept; database-level REVOKE TEMPORARY of 0013;
+#   5. pg_restore --create --exit-on-error: database, owners and ACLs as in the dump (including the
+#      database-level REVOKE TEMPORARY of 0013); database owner and privileges == manifest;
 #   6. owner/ACL fingerprint == manifest (taken from the live database at backup time),
 #      schema_migrations == 0001-0014 == manifest, public tables == manifest;
 #   7. the existing scripts/v14_6b2_restore_verify.sh, run unchanged against the temporary server
@@ -27,7 +29,8 @@ SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 REPO_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 BACKUP_ROOT="${AEGIS_BACKUP_ROOT:-/var/backups/aegis-nexus/cloud}"
 WORK_ROOT="${AEGIS_RESTORE_WORK_ROOT:-/var/tmp}"
-readonly EXPECTED_REGISTRY="0001,0002,0002-ml-foundation,0003-risk-response,0004,0005,0006,0007,0008,0009,0010,0011,0012,0013,0014"
+# shellcheck source=deploy/cloud/backup-common.sh
+source "$SCRIPT_DIR/backup-common.sh"
 readonly LABEL="aegis.restore-verify"
 BACKUP="${1:-}"
 STEP="start"
@@ -112,36 +115,8 @@ trap cleanup EXIT
 
 # ------------------------------------------------------------------ 1. integrity before anything runs
 STEP="integrity"
-[[ -d "$BACKUP" && ! -L "$BACKUP" ]] || fail "$BACKUP is not a directory"
-[[ "$(cd "$BACKUP" && find . -mindepth 1 -printf '%P\n' | sort | xargs)" == "SHA256SUMS aegis_nexus.dump manifest.json roles.sql" ]] \
-    || fail "$BACKUP must contain exactly aegis_nexus.dump, roles.sql, manifest.json and SHA256SUMS"
-[[ "$(awk '{ print $2 }' "$BACKUP/SHA256SUMS" | sort | xargs)" == "aegis_nexus.dump manifest.json roles.sql" ]] \
-    || fail "SHA256SUMS must list exactly aegis_nexus.dump, roles.sql and manifest.json"
-( cd "$BACKUP" && sha256sum --check --strict --quiet SHA256SUMS ) || fail "sha256 mismatch: the backup is damaged or was changed"
-pass "SHA256SUMS: aegis_nexus.dump, roles.sql, manifest.json"
-MANIFEST_VALUES="$(python3 -I - "$BACKUP" <<'PY'
-import hashlib, json, os, re, sys
-backup = sys.argv[1]
-m = json.load(open(os.path.join(backup, "manifest.json"), encoding="utf-8"))
-assert m["format"] == "aegis-cloud-backup/1", "format"
-assert m["name"] == os.path.basename(backup), "name"
-for name in ("aegis_nexus.dump", "roles.sql"):
-    data = open(os.path.join(backup, name), "rb").read()
-    assert hashlib.sha256(data).hexdigest() == m["files"][name]["sha256"], name
-db = m["database"]
-for key, pattern in (("name", r"[a-z_][a-z0-9_]{0,62}"), ("owner", r"[a-z_][a-z0-9_]{0,62}"),
-                     ("owner_acl_fingerprint", r"[0-9a-f]{32}\|[0-9]+")):
-    assert re.fullmatch(pattern, db[key]), key
-image = m["containers"]["aegis-postgres"]["image_id"]
-assert re.fullmatch(r"sha256:[0-9a-f]{64}", image), "image"
-print("\x1f".join([db["name"], db["owner"], db["owner_acl_fingerprint"], db["migrations"], str(int(db["public_tables"])),
-                 str(int(db["prep_jobs"])), ";".join(m["roles"]), ";".join(m["memberships"]), image]))
-PY
-)" || fail "manifest.json does not match the backup files or the format"
-IFS=$'\x1f' read -r DB_NAME DB_OWNER FINGERPRINT REGISTRY TABLES PREP_JOBS ROLES MEMBERSHIPS IMAGE_ID <<<"$MANIFEST_VALUES"
-[[ "$REGISTRY" == "$EXPECTED_REGISTRY" ]] || fail "the manifest records migrations '$REGISTRY', expected 0001-0014"
-pass "manifest.json: format, file checksums, migrations 0001-0014"
-docker image inspect "$IMAGE_ID" >/dev/null 2>&1 || fail "the PostgreSQL image $IMAGE_ID of the backup is not on this host"
+backup_integrity "$BACKUP"
+postgres_image_present
 
 # ------------------------------------------------------------------ 2. a new temporary PostgreSQL 17
 STEP="temporary server"
@@ -152,14 +127,14 @@ SCRATCH="aegis-restore-verify-$(date -u +%Y%m%dt%H%M%Sz)-${WORK##*.}"
 SCRATCH="${SCRATCH,,}"
 [[ "$SCRATCH" != aegis-postgres ]] || fail "refusing to use the production container name"
 docker run -d --name "$SCRATCH" --label "$LABEL=$SCRATCH" --network none --security-opt no-new-privileges:true \
-    --pids-limit 256 --memory 1g -e POSTGRES_USER="$DB_OWNER" -e POSTGRES_DB="$DB_NAME" \
+    --pids-limit 256 --memory 1g -e POSTGRES_USER="$DB_OWNER" -e POSTGRES_DB=postgres \
     -e POSTGRES_HOST_AUTH_METHOD=trust -v "$WORK/pgdata:/var/lib/postgresql/data:Z" "$IMAGE_ID" >/dev/null \
     || fail "could not start the temporary PostgreSQL"
 ready=0
 for _ in $(seq 1 90); do
     # the image starts a temporary init server first: wait for the second "ready" line
     if [[ "$(docker logs "$SCRATCH" 2>&1 | grep -c 'database system is ready to accept connections')" -ge 2 ]] \
-       && docker exec "$SCRATCH" pg_isready -q -U "$DB_OWNER" -d "$DB_NAME" >/dev/null 2>&1; then
+       && docker exec "$SCRATCH" pg_isready -q -U "$DB_OWNER" -d postgres >/dev/null 2>&1; then
         ready=1; break
     fi
     sleep 1
@@ -169,8 +144,10 @@ for tool in psql pg_restore createdb dropdb; do
     printf '#!/bin/sh\nexec docker exec -i "%s" %s "$@"\n' "$SCRATCH" "$tool" > "$WORK/bin/$tool"
     chmod 0700 "$WORK/bin/$tool"
 done
-scratch_sql() { docker exec -i "$SCRATCH" psql -X -q -At -v ON_ERROR_STOP=1 -U "$DB_OWNER" -d "$DB_NAME" "$@"; }
-SCRATCH_VERSION="$(scratch_sql <<<"SHOW server_version")"
+# the database itself is created by pg_restore --create (step 5); before that only "postgres" exists
+admin_sql() { docker exec -i "$SCRATCH" psql -X -q -At -v ON_ERROR_STOP=1 -U "$DB_OWNER" -d postgres; }
+scratch_sql() { docker exec -i "$SCRATCH" psql -X -q -At -v ON_ERROR_STOP=1 -U "$DB_OWNER" -d "$DB_NAME"; }
+SCRATCH_VERSION="$(admin_sql <<<"SHOW server_version")"
 [[ "$SCRATCH_VERSION" == 17.* ]] || fail "the temporary server is PostgreSQL $SCRATCH_VERSION, not 17"
 pass "temporary PostgreSQL $SCRATCH_VERSION ($SCRATCH, no network)"
 
@@ -184,28 +161,26 @@ pass "dump lists $ACL_ENTRIES ACL entries and 10 functions owned by aegis_functi
 
 # ------------------------------------------------------------------ 4. roles first
 STEP="roles"
-grep -vx "CREATE ROLE $DB_OWNER;" "$BACKUP/roles.sql" | scratch_sql >/dev/null || fail "roles.sql could not be applied"
-GOT_ROLES="$(scratch_sql <<<"SELECT string_agg(rolname || ':' || concat_ws(',', 'login=' || rolcanlogin, 'super=' || rolsuper, 'createdb=' || rolcreatedb, 'createrole=' || rolcreaterole, 'replication=' || rolreplication, 'bypassrls=' || rolbypassrls, 'inherit=' || rolinherit), ';' ORDER BY rolname) FROM pg_roles WHERE rolname !~ '^pg_'")"
+grep -vx "CREATE ROLE $DB_OWNER;" "$BACKUP/roles.sql" | admin_sql >/dev/null || fail "roles.sql could not be applied"
+GOT_ROLES="$(admin_sql <<<"$ROLE_SUMMARY_SQL")"
 [[ "$GOT_ROLES" == "$ROLES" ]] || fail "restored role attributes differ from the manifest"
-GOT_MEMBERSHIPS="$(scratch_sql <<<"SELECT coalesce(string_agg(m.rolname || '>' || g.rolname, ';' ORDER BY m.rolname, g.rolname), '') FROM pg_auth_members a JOIN pg_roles m ON m.oid = a.member JOIN pg_roles g ON g.oid = a.roleid WHERE m.rolname !~ '^pg_' AND g.rolname !~ '^pg_'")"
+GOT_MEMBERSHIPS="$(admin_sql <<<"$MEMBERSHIP_SQL")"
 [[ "$GOT_MEMBERSHIPS" == "$MEMBERSHIPS" ]] || fail "restored role memberships differ from the manifest"
 pass "roles and memberships restored as recorded (no passwords in the backup)"
 
 # ------------------------------------------------------------------ 5. the database, owners and ACLs kept
 STEP="restore"
-docker exec -i "$SCRATCH" pg_restore --exit-on-error --no-tablespaces -U "$DB_OWNER" -d "$DB_NAME" \
+# --create: the database is created as in the dump (owner, encoding, locale, database-level
+# privileges including the REVOKE TEMPORARY of 0013), exactly as restore-stand.sh does it.
+docker exec -i "$SCRATCH" pg_restore --create --exit-on-error --no-tablespaces -U "$DB_OWNER" -d postgres \
     < "$BACKUP/aegis_nexus.dump" >/dev/null || fail "pg_restore failed"
-scratch_sql -c "REVOKE TEMPORARY ON DATABASE \"$DB_NAME\" FROM PUBLIC, aegis_app, aegis_worker" </dev/null >/dev/null \
-    || fail "database-level REVOKE TEMPORARY (0013) failed"
-pass "pg_restore --exit-on-error with owners and ACLs; REVOKE TEMPORARY ON DATABASE (0013)"
+[[ "$(admin_sql <<<"$(database_acl_sql "$DB_NAME")")" == "$DB_OWNER|$DB_ACL" ]] \
+    || fail "database owner or database-level privileges differ from the manifest"
+pass "pg_restore --create --exit-on-error with owners and ACLs; database owner and privileges = manifest"
 
 # ------------------------------------------------------------------ 6. same owners, ACLs, migrations
 STEP="compare"
-FINGERPRINT_SQL="$(python3 -I -c '
-import re, sys
-text = open(sys.argv[1], encoding="utf-8").read()
-m = re.search(r"^FINGERPRINT_SQL=\"(.*?)\"\n", text, re.S | re.M)
-print(m.group(1).replace("\\\"", "\""))' "$REPO_DIR/scripts/v14_6b2_restore_verify.sh")"
+FINGERPRINT_SQL="$(fingerprint_sql "$REPO_DIR")"
 [[ "$(scratch_sql <<<"$FINGERPRINT_SQL")" == "$FINGERPRINT" ]] || fail "owners/ACLs of the restored database differ from the live database at backup time"
 [[ "$(scratch_sql <<<"SELECT string_agg(version, ',' ORDER BY version) FROM schema_migrations")" == "$EXPECTED_REGISTRY" ]] \
     || fail "schema_migrations of the restored database is not 0001-0014"

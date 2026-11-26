@@ -965,7 +965,8 @@ jobs:
   cloud-backup:
     # PR 4: backup of the cloud demo database WITH owners and ACLs, then restore verification in a
     # NEW temporary PostgreSQL 17 (roles, owners, ACLs, migrations 0001-0014 and the unchanged
-    # scripts/v14_6b2_restore_verify.sh). Real failures too: pg_dump / pg_dumpall errors, no space
+    # scripts/v14_6b2_restore_verify.sh), then the manual recovery of README 10.5 onto a second,
+    # fresh stand on the same runner after the source stand and its PostgreSQL image are removed. Real failures too: pg_dump / pg_dumpall errors, no space
     # (tmpfs), damaged dump, wrong sha256, failed restore. The production containers and database
     # must stay unchanged and no secret may reach argv, logs or evidence. Kept out of
     # "Backend · pytest" on purpose (that job is close to its time limit).
@@ -977,13 +978,19 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: shellcheck (backup, restore verification and CI scripts)
-        run: shellcheck deploy/cloud/backup.sh deploy/cloud/restore-verify.sh deploy/cloud/ci/backup-check.sh deploy/cloud/ci/install-check.sh
+        run: shellcheck -x deploy/cloud/backup-common.sh deploy/cloud/backup.sh deploy/cloud/restore-verify.sh deploy/cloud/restore-stand.sh deploy/cloud/ci/backup-check.sh deploy/cloud/ci/restore-stand-check.sh deploy/cloud/ci/install-check.sh
 
       - name: Fresh install (stack kept running)
         run: sudo --preserve-env=GITHUB_ACTIONS env AEGIS_CI_KEEP_STACK=1 bash deploy/cloud/ci/install-check.sh
 
       - name: Backup, restore verification and failure cases
         run: sudo --preserve-env=GITHUB_ACTIONS bash deploy/cloud/ci/backup-check.sh
+
+      - name: "Recovery onto a new stand (README 10.5): source data, backup, source removed, image by digest"
+        run: sudo --preserve-env=GITHUB_ACTIONS bash deploy/cloud/ci/restore-stand-check.sh prepare
+
+      - name: "Recovery onto a new stand: second fresh install, restore-stand.sh, failures rolled back, install --verify"
+        run: sudo --preserve-env=GITHUB_ACTIONS env AEGIS_CI_KEEP_STACK=1 AEGIS_CI_AFTER_INSTALL="deploy/cloud/ci/restore-stand-check.sh restore" bash deploy/cloud/ci/install-check.sh
 
   security:
     name: Security · secret scan

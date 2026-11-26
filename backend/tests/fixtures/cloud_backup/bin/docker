@@ -4,7 +4,7 @@
 Models the running cloud stack as far as deploy/cloud/backup.sh and restore-verify.sh need it.
 Every call is appended to $FAKE_DIR/calls.log (argv) and every SQL text read by psql to
 $FAKE_DIR/sql.log. Failures are injected with FAKE_FAIL (comma-separated): pg_dump,
-pg_dump_partial, pg_dumpall, listing, roles_password, unhealthy, no_image.
+pg_dump_partial, pg_dumpall, listing, roles_password, unhealthy, no_image, stand_image.
 """
 import os
 import sys
@@ -35,9 +35,17 @@ if argv[:2] == ["container", "inspect"]:
     health = "starting" if "unhealthy" in FAIL and name == "aegis-postgres" else "healthy"
     if fmt.startswith("{{if .State.Health}}"):
         out(health + "\n")
+    if fmt.startswith("{{.State.Status}}/"):
+        out("running/" + health + "\n")
+    if fmt == "{{.Image}}":
+        out("sha256:" + ("cd" if "stand_image" in FAIL else "ab") * 32 + "\n")
     out(f"aegis-nexus-{name}:local|sha256:{'ab' * 32}|running|{health}|0\n")
 if argv[:2] == ["image", "inspect"]:
-    sys.exit(1 if "no_image" in FAIL else 0)
+    if "no_image" in FAIL:
+        sys.exit(1)
+    if "-f" in argv and "RepoDigests" in argv[argv.index("-f") + 1]:
+        out("postgres@sha256:" + "ef" * 32 + "\n")
+    sys.exit(0)
 if argv[0] == "run":
     sys.stderr.write("fake docker: a temporary server must not be started in this test\n")
     sys.exit(1)
@@ -81,6 +89,8 @@ if "psql" in text:
     sql = sys.stdin.read()
     with open(os.path.join(FAKE, "sql.log"), "a", encoding="utf-8") as log:
         log.write(sql.replace("\n", " ") + "\n")
+    if "pg_get_userbyid(d.datdba)" in sql:
+        out("aegis_db_owner|=c/aegis_db_owner,aegis_db_owner=CTc/aegis_db_owner\n")
     if "schema_migrations" in sql:
         out(REGISTRY + "\n")
     if "md5(string_agg" in sql:

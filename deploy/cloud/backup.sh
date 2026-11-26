@@ -25,7 +25,8 @@ STATE_DIR="${AEGIS_STATE_DIR:-/var/lib/aegis-nexus}"
 BACKUP_ROOT="${AEGIS_BACKUP_ROOT:-/var/backups/aegis-nexus/cloud}"
 MARGIN_MIB="${AEGIS_BACKUP_MARGIN_MIB:-512}"
 readonly FORMAT="aegis-cloud-backup/1"
-readonly EXPECTED_REGISTRY="0001,0002,0002-ml-foundation,0003-risk-response,0004,0005,0006,0007,0008,0009,0010,0011,0012,0013,0014"
+# shellcheck source=deploy/cloud/backup-common.sh
+source "$SCRIPT_DIR/backup-common.sh"
 readonly CONTAINERS=(aegis-postgres aegis-api aegis-frontend aegis-edge)
 WORK=""
 WORK_ID=""
@@ -71,29 +72,22 @@ done
 live_sql() {
     docker exec -i aegis-postgres sh -c 'exec psql -X -q -At -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
 }
-# The owner/privilege fingerprint is taken verbatim from scripts/v14_6b2_restore_verify.sh, so the
-# backup records exactly what that verification compares.
-fingerprint_sql() {
-    python3 -I -c '
-import re, sys
-text = open(sys.argv[1], encoding="utf-8").read()
-m = re.search(r"^FINGERPRINT_SQL=\"(.*?)\"\n", text, re.S | re.M)
-if not m:
-    sys.exit("FINGERPRINT_SQL not found")
-print(m.group(1).replace("\\\"", "\""))' "$REPO_DIR/scripts/v14_6b2_restore_verify.sh"
-}
-
 REGISTRY="$(live_sql <<<"SELECT string_agg(version, ',' ORDER BY version) FROM schema_migrations")"
 [[ "$REGISTRY" == "$EXPECTED_REGISTRY" ]] || fail "schema_migrations is '$REGISTRY', expected 0001-0014"
-FINGERPRINT="$(fingerprint_sql | live_sql)"
+FINGERPRINT="$(fingerprint_sql "$REPO_DIR" | live_sql)"
 [[ "$FINGERPRINT" =~ ^[0-9a-f]{32}\|[0-9]+$ ]] || fail "cannot compute the owner/ACL fingerprint"
 SERVER_VERSION="$(live_sql <<<"SHOW server_version")"
 [[ "$SERVER_VERSION" == 17.* ]] || fail "PostgreSQL $SERVER_VERSION is not 17"
 TABLES="$(live_sql <<<"SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public'")"
 PREP_JOBS="$(live_sql <<<"SELECT count(*) FROM ml_training_prep_job")"
 DB_BYTES="$(live_sql <<<"SELECT pg_database_size(current_database())")"
-ROLES="$(live_sql <<<"SELECT string_agg(rolname || ':' || concat_ws(',', 'login=' || rolcanlogin, 'super=' || rolsuper, 'createdb=' || rolcreatedb, 'createrole=' || rolcreaterole, 'replication=' || rolreplication, 'bypassrls=' || rolbypassrls, 'inherit=' || rolinherit), ';' ORDER BY rolname) FROM pg_roles WHERE rolname !~ '^pg_'")"
-MEMBERSHIPS="$(live_sql <<<"SELECT coalesce(string_agg(m.rolname || '>' || g.rolname, ';' ORDER BY m.rolname, g.rolname), '') FROM pg_auth_members a JOIN pg_roles m ON m.oid = a.member JOIN pg_roles g ON g.oid = a.roleid WHERE m.rolname !~ '^pg_' AND g.rolname !~ '^pg_'")"
+ROLES="$(live_sql <<<"$ROLE_SUMMARY_SQL")"
+MEMBERSHIPS="$(live_sql <<<"$MEMBERSHIP_SQL")"
+# Database-level privileges (e.g. the REVOKE TEMPORARY of 0013): restored by pg_restore --create.
+DB_ACL="$(live_sql <<<"$(database_acl_sql "$DB_NAME")")"
+[[ "$DB_ACL" == "$DB_OWNER|"* ]] || fail "cannot read the database owner and privileges"
+DB_ACL="${DB_ACL#*|}"
+[[ "$DB_ACL" =~ ^[A-Za-z0-9_=/,\"*]*$ ]] || fail "unexpected database ACL"
 for value in "$TABLES" "$PREP_JOBS" "$DB_BYTES"; do [[ "$value" =~ ^[0-9]+$ ]] || fail "unexpected database metadata"; done
 
 # Free space: two copies of the database (dump + roles + margin) must fit.
@@ -137,6 +131,8 @@ CONTAINER_LINES=""
 for name in "${CONTAINERS[@]}"; do
     CONTAINER_LINES+="$name|$(inspect "$name" '{{.Config.Image}}|{{.Image}}|{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{end}}|{{.RestartCount}}')"$'\n'
 done
+# Registry digest(s) of the PostgreSQL image: another host can pull exactly this image by digest.
+PG_DIGESTS="$(docker image inspect -f '{{join .RepoDigests ","}}' "$(docker container inspect -f '{{.Image}}' aegis-postgres)")"
 API_VERSION="$(docker exec aegis-api python -c 'import json, urllib.request as u; print(json.load(u.urlopen("http://127.0.0.1:8000/api/v1/version", timeout=5))["version"])')"
 OPENAPI="$(docker exec aegis-api python -c 'import hashlib, json, urllib.request as u; print(hashlib.sha256(json.dumps(json.load(u.urlopen("http://127.0.0.1:8000/api/openapi.json", timeout=5)), sort_keys=True).encode()).hexdigest())')"
 [[ "$OPENAPI" =~ ^[0-9a-f]{64}$ ]] || fail "cannot read the OpenAPI digest"
@@ -145,7 +141,7 @@ OPENAPI="$(docker exec aegis-api python -c 'import hashlib, json, urllib.request
 M_FORMAT="$FORMAT" M_NAME="$NAME" M_STAMP="$STAMP" M_COMMIT="$COMMIT" M_API="$API_VERSION" \
 M_SERVER="$SERVER_VERSION" M_CONTAINERS="$CONTAINER_LINES" M_OPENAPI="$OPENAPI" M_DB="$DB_NAME" \
 M_OWNER="$DB_OWNER" M_BYTES="$DB_BYTES" M_TABLES="$TABLES" M_PREP="$PREP_JOBS" M_REGISTRY="$REGISTRY" \
-M_FINGERPRINT="$FINGERPRINT" M_ROLES="$ROLES" M_MEMBERSHIPS="$MEMBERSHIPS" M_ACL="$ACL_ENTRIES" \
+M_FINGERPRINT="$FINGERPRINT" M_ROLES="$ROLES" M_MEMBERSHIPS="$MEMBERSHIPS" M_ACL="$ACL_ENTRIES" M_DB_ACL="$DB_ACL" M_PG_DIGESTS="$PG_DIGESTS" \
 python3 -I - "$WORK" <<'PY'
 import hashlib, json, os, sys
 work, env = sys.argv[1], os.environ
@@ -157,6 +153,7 @@ for line in env["M_CONTAINERS"].splitlines():
     name, image, image_id, status, health, restarts = line.split("|")
     containers[name] = {"image": image, "image_id": image_id, "status": status, "health": health or None,
                         "restarts": int(restarts) if restarts.isdigit() else None}
+containers["aegis-postgres"]["repo_digests"] = [d for d in env["M_PG_DIGESTS"].split(",") if d]
 manifest = {
     "format": env["M_FORMAT"],
     "name": env["M_NAME"],
@@ -167,7 +164,8 @@ manifest = {
     "openapi_sha256": env["M_OPENAPI"],
     "database": {"name": env["M_DB"], "owner": env["M_OWNER"], "size_bytes": int(env["M_BYTES"]),
                  "public_tables": int(env["M_TABLES"]), "prep_jobs": int(env["M_PREP"]),
-                 "migrations": env["M_REGISTRY"], "owner_acl_fingerprint": env["M_FINGERPRINT"]},
+                 "migrations": env["M_REGISTRY"], "owner_acl_fingerprint": env["M_FINGERPRINT"],
+                 "acl": env["M_DB_ACL"]},
     "roles": env["M_ROLES"].split(";"),
     "memberships": [m for m in env["M_MEMBERSHIPS"].split(";") if m],
     "files": {name: {"sha256": digest(name), "bytes": os.path.getsize(os.path.join(work, name))}
