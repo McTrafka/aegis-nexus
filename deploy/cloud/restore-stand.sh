@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # AEGIS NEXUS cloud demo — restore a backup onto a NEW, EMPTY cloud stand (README §10.5).
 #
-#   sudo bash /opt/aegis-nexus/deploy/cloud/restore-stand.sh <backup dir> --new-stand [--ml-fingerprint-key FILE]
+#   sudo bash /opt/aegis-nexus/deploy/cloud/restore-stand.sh <backup dir> --new-stand --ml-fingerprint-key FILE
 #
 # Precondition: install_cloud_demo.sh of exactly the backup's release commit has completed on this
 # host, with the PostgreSQL image of the backup (same image ID), and nothing has been used yet.
@@ -9,20 +9,26 @@
 # the password of secrets/app_db_password, aegis_worker from 0012, aegis_function_owner from 0014)
 # and an empty schema 0001-0014. Therefore roles.sql is NOT applied: the existing roles must equal
 # the roles recorded in the backup, otherwise nothing is changed. Order:
-#   1. backup integrity, release commit, database name/owner and PostgreSQL image ID = manifest;
+#   1. backup integrity (files.tar against its inventory included), release commit, database
+#      name/owner and PostgreSQL image ID = manifest; the ML fingerprint key of the SOURCE stand is
+#      required and must match ml_fingerprint_key_check of the manifest (HMAC of a fixed label);
 #   2. trial restore of the same backup in a temporary PostgreSQL 17 (restore-verify.sh) = PASS;
 #   3. the stand is new and empty: only "postgres" and the stand database, migrations 0001-0014,
-#      no row in any table but schema_migrations; roles and memberships = manifest;
+#      no row in any table but schema_migrations; roles and memberships = manifest; the quarantine
+#      (<state>/ml-quarantine) and import (<project>/import) directories have no entries;
 #   4. aegis-edge, aegis-frontend, aegis-api stopped (PostgreSQL keeps running); no other session;
 #   5. the empty database is RENAMED to <db>_preinstall_<utc> (kept; never dropped by this script);
 #   6. pg_restore --create --exit-on-error: the database is created as in the dump, with its owner,
 #      database-level privileges (REVOKE TEMPORARY of 0013), object owners and ACLs;
 #   7. database owner/ACL, owner/ACL fingerprint, migrations, tables and roles = manifest;
-#   8. aegis_app password set from secrets/app_db_password (stdin only) and checked by a TCP login;
-#   9. optional: secrets/ml_fingerprint_key replaced by the key of the source stand (same owner/mode);
-#  10. aegis-api, aegis-frontend, aegis-edge started in this order and healthy; API ready.
-# Any failure in steps 4-10 rolls back: the restored database is dropped, the empty one renamed back,
-# the previous key put back and the stopped containers started again. Evidence (no secrets, no data):
+#   8. the stored files: files.tar staged inside each directory, checked, renamed into place; then
+#      EVERY ml_dataset_asset / import_job row of the restored database must resolve to its file(s)
+#      with the sha256 of the row, otherwise the restore fails (and rolls back);
+#   9. aegis_app password set from secrets/app_db_password (stdin only) and checked by a TCP login;
+#  10. secrets/ml_fingerprint_key replaced by the key of the source stand (same owner and mode);
+#  11. aegis-api, aegis-frontend, aegis-edge started in this order and healthy; API ready.
+# Any failure in steps 4-11 rolls back: the restored files are removed, the restored database is
+# dropped, the empty one renamed back, the previous key put back and the stopped containers started. Evidence (no secrets, no data):
 # $AEGIS_BACKUP_ROOT/evidence/<backup>.restore-stand-<utc>.json. Next: install_cloud_demo.sh --verify.
 set -Eeuo pipefail
 umask 077
@@ -57,6 +63,9 @@ STOPPED=()
 RENAMED=""
 KEY_OLD=""
 KEY_REPLACED=0
+MOVED=""
+QUARANTINE_ROOT="$STATE_DIR/ml-quarantine"
+IMPORT_ROOT="$PROJECT_DIR/import"
 ROLLED_BACK="no"
 KEPT_DB=""
 STAND_IMAGE=""
@@ -97,7 +106,7 @@ write_evidence() {
     local tmp
     tmp="$(mktemp "$BACKUP_ROOT/evidence/.evidence.XXXXXX")" || return 1
     E_RESULT="$RESULT" E_STEP="$STEP" E_CHECKS="$(printf '%s\n' "${CHECKS[@]}")" E_NAME="$NAME" \
-    E_ROLLED="$ROLLED_BACK" E_KEPT="$KEPT_DB" E_IMAGE="$STAND_IMAGE" E_KEY="$KEY_REPLACED" \
+    E_ROLLED="$ROLLED_BACK" E_KEPT="$KEPT_DB" E_IMAGE="$STAND_IMAGE" E_KEY="$KEY_REPLACED" E_OBJECTS="${STORED_OBJECTS:-}" \
     python3 -I - "$BACKUP/manifest.json" "$tmp" <<'PY' || return 1
 import json, os, sys
 env = os.environ
@@ -119,6 +128,7 @@ evidence = {
     "stand_postgres_image_id": env["E_IMAGE"] or None,
     "empty_database_kept_as": env["E_KEPT"] or None,
     "ml_fingerprint_key_replaced": env["E_KEY"] == "1",
+    "stored_objects_in_backup": int(env["E_OBJECTS"]) if env["E_OBJECTS"].isdigit() else None,
     "checks_passed": [c for c in env["E_CHECKS"].splitlines() if c],
 }
 with open(sys.argv[2], "w", encoding="utf-8") as handle:
@@ -128,8 +138,22 @@ PY
     chmod 0600 "$tmp" && mv -f "$tmp" "$EVIDENCE"
 }
 
+# remove_moved: the stored objects this run renamed into place (and only those: from its own list).
+remove_moved() {
+    local area key root
+    [[ -n "$MOVED" && -f "$MOVED" ]] || return 0
+    while IFS=$'\t' read -r area key; do
+        [[ "$key" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$ ]] || return 1
+        case "$area" in ml-quarantine) root="$QUARANTINE_ROOT" ;; import) root="$IMPORT_ROOT" ;; *) return 1 ;; esac
+        rm -rf -- "${root:?}/$key" || return 1
+    done < "$MOVED"
+    rm -f -- "$MOVED"
+    MOVED=""
+}
+
 rollback() {
     local ok=1 name
+    remove_moved || ok=0
     if [[ -n "$RENAMED" ]]; then
         # Only when the empty database is still there under its kept name: the database now carrying
         # the stand name is the one this run created.
@@ -146,6 +170,9 @@ rollback() {
         if tmp="$(mktemp "$PROJECT_DIR/secrets/.restore.XXXXXX")" && printf '%s\n' "$KEY_OLD" > "$tmp" \
            && chown --reference="$target" "$tmp" && chmod --reference="$target" "$tmp" && mv -f "$tmp" "$target"; then
             KEY_REPLACED=0
+MOVED=""
+QUARANTINE_ROOT="$STATE_DIR/ml-quarantine"
+IMPORT_ROOT="$PROJECT_DIR/import"
         else
             ok=0
         fi
@@ -155,7 +182,7 @@ rollback() {
     done
     if (( ok )); then
         ROLLED_BACK="yes"
-        echo "restore-stand: rolled back: the empty stand database, its key and its containers are as before" >&2
+        echo "restore-stand: rolled back: the stored files, the empty stand database, its key and its containers are as before" >&2
     else
         ROLLED_BACK="incomplete"
         echo "restore-stand: CRITICAL: the rollback did not complete. Check by hand:" >&2
@@ -170,7 +197,7 @@ cleanup() {
     trap - EXIT
     if (( code != 0 )); then
         RESULT=FAIL
-        if [[ -n "$RENAMED" || "$KEY_REPLACED" == 1 || ${#STOPPED[@]} -gt 0 ]]; then rollback; fi
+        if [[ -n "$RENAMED" || -n "$MOVED" || "$KEY_REPLACED" == 1 || ${#STOPPED[@]} -gt 0 ]]; then rollback; fi
     fi
     KEY_OLD=""
     if [[ -n "$EVIDENCE" ]]; then
@@ -183,7 +210,7 @@ trap cleanup EXIT
 # ------------------------------------------------------------------ 1. backup and stand identity (read-only)
 STEP="arguments"
 for name in PROJECT_DIR STATE_DIR BACKUP_ROOT; do valid_path "${!name}" || fail "$name is not a plain absolute path"; done
-[[ -n "$BACKUP" ]] || fail "usage: $0 /path/to/aegis_cloud_<utc>_<commit12> --new-stand [--ml-fingerprint-key FILE]"
+[[ -n "$BACKUP" ]] || fail "usage: $0 /path/to/aegis_cloud_<utc>_<commit12> --new-stand --ml-fingerprint-key FILE"
 (( CONFIRMED )) || fail "--new-stand is required: this replaces the (empty) database of a newly installed stand"
 BACKUP="$(readlink -f "$BACKUP")"
 valid_path "$BACKUP" || fail "the backup path is not a plain absolute path"
@@ -191,13 +218,17 @@ NAME="$(basename "$BACKUP")"
 [[ "$NAME" =~ ^aegis_cloud_[0-9]{8}T[0-9]{6}Z_[0-9a-f]{12}$ ]] || fail "not a backup directory name: $NAME"
 EVIDENCE="$BACKUP_ROOT/evidence/$NAME.restore-stand-$(date -u +%Y%m%dT%H%M%SZ).json"
 [[ "$(id -u)" == 0 ]] || fail "run as root"
-if [[ -n "$KEY_FILE" ]]; then
-    [[ -f "$KEY_FILE" && ! -L "$KEY_FILE" ]] || fail "--ml-fingerprint-key must name a regular file"
-    grep -qxE '[0-9a-f]{64}' "$KEY_FILE" && [[ "$(wc -l < "$KEY_FILE")" -le 1 ]] || fail "--ml-fingerprint-key: unexpected format (64 hex characters expected)"
-fi
+# The ML fingerprint key of the source stand is not in the backup and is always required: the
+# restored rows hold HMAC fingerprints made with it, and the stand's own new key would not match.
+[[ -n "$KEY_FILE" ]] || fail "--ml-fingerprint-key FILE is required: the ml_fingerprint_key of the source stand (kept apart from the backup)"
+[[ -f "$KEY_FILE" && ! -L "$KEY_FILE" ]] || fail "--ml-fingerprint-key must name a regular file"
+grep -qxE '[0-9a-f]{64}' "$KEY_FILE" && [[ "$(wc -l < "$KEY_FILE")" -le 1 ]] || fail "--ml-fingerprint-key: unexpected format (64 hex characters expected)"
 
 STEP="integrity"
 backup_integrity "$BACKUP"
+[[ "$(python3 -I "$BACKUP_FILES_PY" key-check "$KEY_FILE")" == "$KEY_CHECK" ]] \
+    || fail "--ml-fingerprint-key is not the ml_fingerprint_key of the source stand (its check value differs from the manifest)"
+pass "--ml-fingerprint-key is the key of the source stand (check value = manifest)"
 STEP="stand"
 [[ -d "$PROJECT_DIR/.git" ]] || fail "$PROJECT_DIR is not a cloud installation"
 COMMIT="$(git -C "$PROJECT_DIR" rev-parse HEAD)"
@@ -212,6 +243,11 @@ STAND_IMAGE="$(docker container inspect -f '{{.Image}}' aegis-postgres)"
 [[ "$STAND_IMAGE" == "$IMAGE_ID" ]] \
     || fail "the stand runs PostgreSQL image $STAND_IMAGE, the backup was made with $IMAGE_ID; install with that image (README §10.5: docker pull ${IMAGE_REF:-<digest>} and tag it postgres:17-alpine before install_cloud_demo.sh)"
 pass "release $COMMIT, database $DB_NAME owned by $DB_OWNER and PostgreSQL image $IMAGE_ID = backup"
+for dir in "$QUARANTINE_ROOT" "$IMPORT_ROOT"; do
+    [[ -d "$dir" && ! -L "$dir" ]] || fail "$dir is missing or a symbolic link"
+    [[ -z "$(find "$dir" -mindepth 1 -maxdepth 1 -print -quit)" ]] || fail "$dir is not empty: not a new stand, nothing was changed"
+done
+pass "quarantine and import directories of the stand are empty"
 
 # ------------------------------------------------------------------ 2. trial restore first (temporary server)
 STEP="trial restore"
@@ -272,7 +308,18 @@ STEP="compare"
 [[ "$(stand_sql postgres <<<"$ROLE_SUMMARY_SQL")" == "$ROLES" ]] || fail "roles changed during the restore"
 pass "database owner and privileges, owner/ACL fingerprint (${FINGERPRINT#*|} entries), migrations 0001-0014, $TABLES tables, roles = backup"
 
-# ------------------------------------------------------------------ 8. aegis_app password from its own secret
+# ------------------------------------------------------------------ 8. the stored files the rows refer to
+STEP="stored files"
+MOVED="$(mktemp /var/tmp/aegis-restore-stand-moved.XXXXXX)"
+python3 -I "$BACKUP_FILES_PY" unpack "$BACKUP/files.tar" "$BACKUP/manifest.json" "$QUARANTINE_ROOT" "$IMPORT_ROOT" "$MOVED" >/dev/null \
+    || fail "the stored files could not be restored"
+stand_sql "$DB_NAME" <<<"$STORAGE_REFS_SQL" > "$MOVED.refs" || fail "cannot list the stored-file references"
+CHECKED="$(python3 -I "$BACKUP_FILES_PY" check "$MOVED.refs" "$QUARANTINE_ROOT" "$IMPORT_ROOT")" \
+    || { rm -f -- "$MOVED.refs"; fail "the restored database refers to files that are missing or differ"; }
+rm -f -- "$MOVED.refs"
+pass "stored files: $CHECKED"
+
+# ------------------------------------------------------------------ 9. aegis_app password from its own secret
 STEP="aegis_app password"
 password="$(cat "$PROJECT_DIR/secrets/app_db_password")"
 [[ "$password" =~ ^[0-9a-f]{64}$ ]] || fail "secrets/app_db_password has an unexpected format"
@@ -282,22 +329,20 @@ unset password
 app_login_works || fail "aegis_app cannot log in to $DB_NAME with secrets/app_db_password"
 pass "aegis_app password set from secrets/app_db_password (stdin) and verified by a TCP login to $DB_NAME"
 
-# ------------------------------------------------------------------ 9. optional: the ML fingerprint key of the source stand
+# ------------------------------------------------------------------ 10. the ML fingerprint key of the source stand
 STEP="ml_fingerprint_key"
-if [[ -n "$KEY_FILE" ]]; then
-    target="$PROJECT_DIR/secrets/ml_fingerprint_key"
-    [[ -f "$target" && ! -L "$target" ]] || fail "secrets/ml_fingerprint_key is missing on the stand"
-    KEY_OLD="$(cat "$target")"
-    tmp="$(mktemp "$PROJECT_DIR/secrets/.restore.XXXXXX")"
-    if ! { cat "$KEY_FILE" > "$tmp" && chown --reference="$target" "$tmp" && chmod --reference="$target" "$tmp"; }; then
-        rm -f -- "$tmp"; fail "could not prepare the new secrets/ml_fingerprint_key"
-    fi
-    KEY_REPLACED=1
-    mv -f "$tmp" "$target" || fail "could not replace secrets/ml_fingerprint_key"
-    pass "secrets/ml_fingerprint_key replaced by the key of the source stand (owner and mode kept)"
+target="$PROJECT_DIR/secrets/ml_fingerprint_key"
+[[ -f "$target" && ! -L "$target" ]] || fail "secrets/ml_fingerprint_key is missing on the stand"
+KEY_OLD="$(cat "$target")"
+tmp="$(mktemp "$PROJECT_DIR/secrets/.restore.XXXXXX")"
+if ! { cat "$KEY_FILE" > "$tmp" && chown --reference="$target" "$tmp" && chmod --reference="$target" "$tmp"; }; then
+    rm -f -- "$tmp"; fail "could not prepare the new secrets/ml_fingerprint_key"
 fi
+KEY_REPLACED=1
+mv -f "$tmp" "$target" || fail "could not replace secrets/ml_fingerprint_key"
+pass "secrets/ml_fingerprint_key replaced by the key of the source stand (owner and mode kept)"
 
-# ------------------------------------------------------------------ 10. start the application
+# ------------------------------------------------------------------ 11. start the application
 STEP="start application"
 for name in "${APP_CONTAINERS[@]}"; do
     [[ " ${STOPPED[*]} " == *" $name "* ]] || continue
@@ -311,6 +356,8 @@ pass "started and healthy: aegis-api (ready), aegis-frontend, aegis-edge"
 STEP="done"
 RESULT=PASS
 KEY_OLD=""
+rm -f -- "$MOVED"
+MOVED=""
 log "RESTORE STAND: PASS ($NAME into $DB_NAME; the empty database is kept as $RENAMED)"
 log "next: bash $PROJECT_DIR/install_cloud_demo.sh --verify; drop $RENAMED by hand once satisfied"
 RENAMED=""

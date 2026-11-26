@@ -11,6 +11,9 @@
 #   taken down and moved aside, and its PostgreSQL image is REMOVED: the new stand is "another host".
 #   The image is then obtained exactly as README §10.5 says (docker pull <repo>@<digest>, image ID
 #   compared, tagged for the installer); before that restore-verify.sh must refuse.
+# Stored files: a dataset file in the quarantine and an import package; a backup with a missing file
+#   is refused; on the new stand a copy without a referenced file, no key and a wrong key are refused
+#   before anything is stopped; the restored stand holds the same files (owner, mode, sha256).
 # restore (run by install-check.sh on the second, fresh stand, with its OS doubles in PATH): failures
 #   first (pg_restore fails after the rename; the API fails to start after the key was replaced): both
 #   must roll back to the empty stand. Then restore-stand.sh must exit 0 and the restored stand must
@@ -62,7 +65,14 @@ facts() {  # everything the restored stand must reproduce
     echo "database $(sql postgres <<<"$(database_acl_sql aegis_nexus)")"
     echo "org $(sql aegis_nexus <<<"SELECT count(*) FROM organization WHERE name = 'CI restore org'")"
     echo "api $(docker exec aegis-api python -c 'import json, urllib.request as u; print(json.load(u.urlopen("http://127.0.0.1:8000/api/v1/version", timeout=5))["version"])')"
+    echo "storage $(storage_listing | sha256sum | cut -c1-64)"
     echo "openapi $(docker exec aegis-api python -c 'import hashlib, json, urllib.request as u; print(hashlib.sha256(json.dumps(json.load(u.urlopen("http://127.0.0.1:8000/api/openapi.json", timeout=5)), sort_keys=True).encode()).hexdigest())')"
+}
+storage_listing() {  # every stored file: path, owner, mode, sha256 (quarantine and import)
+    local dir
+    for dir in /var/lib/aegis-nexus/ml-quarantine /opt/aegis-nexus/import; do
+        (cd "$dir" && find . -mindepth 1 -printf '%P %u:%g %m\n' | LC_ALL=C sort && find . -type f -exec sha256sum {} + | LC_ALL=C sort -k2)
+    done
 }
 login() {  # the synthetic user logs in through the API (password on stdin) and reads /auth/me
     docker exec -i aegis-api python -c '
@@ -82,6 +92,7 @@ stand_state() {  # what a refused or rolled-back restore must leave exactly as i
     sql aegis_nexus <<<"SELECT string_agg(version, ',' ORDER BY version) FROM schema_migrations"
     fingerprint_sql "$ROOT" | sql aegis_nexus
     sha256sum /opt/aegis-nexus/secrets/ml_fingerprint_key | cut -c1-64
+    storage_listing | sha256sum | cut -c1-64
     docker container inspect -f '{{.Name}} {{.Id}} {{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' \
         aegis-postgres aegis-api aegis-frontend aegis-edge
 }
@@ -109,10 +120,37 @@ INSERT INTO app_user (id, organization_id, username, password_hash, status) VALU
 INSERT INTO user_role (user_id, role) VALUES ('5e1f2c4a-0000-4000-8000-00000000c1a1', 'Admin');
 SQL
     unset hash
+    # a non-empty quarantine and import area: one external dataset file and one two-file import
+    # package (synthetic CI content), written as the API writes them (owner 10001, 0600 / 0750+0640)
+    # and registered with the sha256 the API would record
+    ASSET=5e1f2c4a-0000-4000-8000-0000000a55e1; PACKAGE=5e1f2c4a-0000-4000-8000-0000000a1b01
+    Q=/var/lib/aegis-nexus/ml-quarantine; I=/opt/aegis-nexus/import
+    printf 'id,value\n1,10\n2,20\n' > "$Q/$ASSET"; chown 10001:10001 "$Q/$ASSET"; chmod 0600 "$Q/$ASSET"
+    install -d -m 0750 -o 10001 -g 10001 "$I/$PACKAGE"
+    printf '{"ci": true}\n' > "$I/$PACKAGE/services.json"; printf 'a,b\n' > "$I/$PACKAGE/extra.csv"
+    chown 10001:10001 "$I/$PACKAGE"/*; chmod 0640 "$I/$PACKAGE"/*
+    ASHA="$(sha256sum < "$Q/$ASSET" | cut -c1-64)"; ASIZE="$(stat -c %s "$Q/$ASSET")"
+    PSHA="$(docker exec -i aegis-api python -c 'import sys; from pathlib import Path; from aegis_nexus.import_validation import package_sha256; print(package_sha256(Path(sys.argv[1])))' "/var/lib/aegis-nexus/import/$PACKAGE")"
+    PSIZE="$(cat "$I/$PACKAGE"/* | wc -c)"
+    sql aegis_nexus <<SQL >/dev/null
+INSERT INTO ml_dataset_asset (id, organization_id, original_filename, storage_key, asset_format, detected_media_type, byte_size, sha256, status, uploaded_by)
+  VALUES ('$ASSET', '5e1f2c4a-0000-4000-8000-00000000c1a0', 'ci.csv', '$ASSET', 'csv', 'text/csv', $ASIZE, '$ASHA', 'quarantined', '5e1f2c4a-0000-4000-8000-00000000c1a1');
+INSERT INTO import_job (id, organization_id, requested_by, format, original_filename, stored_object_ref, content_sha256, size_bytes)
+  VALUES ('$PACKAGE', '5e1f2c4a-0000-4000-8000-00000000c1a0', '5e1f2c4a-0000-4000-8000-00000000c1a1', 'json', 'services.json', '$PACKAGE', '$PSHA', $PSIZE);
+SQL
+    # a row whose file is missing stops the backup: no copy is made
+    mv "$Q/$ASSET" "$STATE/held-asset"
+    run backup-missing-file fail bash "$ROOT/deploy/cloud/backup.sh"
+    contains "backup refused: a row refers to a missing file" "ml_dataset_asset $ASSET: missing" "$STATE/backup-missing-file.out"
+    mv "$STATE/held-asset" "$Q/$ASSET"
     expect "source: the synthetic user logs in" ci-restore-user "$(login)"
     run source-backup 0 bash "$ROOT/deploy/cloud/backup.sh"
     BACKUP="$(sed -n 's/^backup: OK //p' "$STATE/source-backup.out")"
     [[ -d "$BACKUP" ]] || { bad "no backup directory reported"; exit 1; }
+    contains "backup: stored files included" "stored files: 1 quarantined dataset file(s), 1 import package(s)" "$STATE/source-backup.out"
+    expect "files.tar: the dataset file and the import package" \
+        "import/$PACKAGE/ import/$PACKAGE/extra.csv import/$PACKAGE/services.json ml-quarantine/$ASSET" \
+        "$(tar -tf "$BACKUP/files.tar" | LC_ALL=C sort | xargs)"
     facts > "$STATE/source.facts"
     sed 's/^/  source /' "$STATE/source.facts"
     # off-site copy, re-checked there; the key of the source stand travels separately
@@ -121,6 +159,28 @@ SQL
     if ( cd "$COPY" && sha256sum --check --strict SHA256SUMS ) > "$STATE/offsite-sha.out" 2>&1; then ok "off-site copy: sha256sum --check --strict"; else bad "off-site copy sha256"; fi
     install -m 0600 /opt/aegis-nexus/secrets/ml_fingerprint_key "$STATE/source_ml_fingerprint_key"
     echo "$COPY" > "$STATE/backup.path"
+    # a self-consistent copy whose files.tar and inventory lack the dataset file its row refers to
+    NOFILE="$OFFSITE/aegis_cloud_20000101T000009Z_${COPY##*_}"
+    cp -a "$COPY" "$NOFILE"
+    python3 -I - "$NOFILE" <<'PY'
+import hashlib, io, json, os, sys, tarfile
+d = sys.argv[1]
+m = json.load(open(f"{d}/manifest.json"))
+m["name"] = os.path.basename(d)
+m["storage"]["ml_quarantine"] = []
+source, out = tarfile.open(f"{d}/files.tar"), io.BytesIO()
+with tarfile.open(fileobj=out, mode="w", format=tarfile.PAX_FORMAT) as tar:
+    for member in source.getmembers():
+        if not member.name.startswith("ml-quarantine/"):
+            tar.addfile(member, source.extractfile(member) if member.isreg() else None)
+open(f"{d}/files.tar", "wb").write(out.getvalue())
+for name in ("aegis_nexus.dump", "roles.sql", "files.tar"):
+    data = open(f"{d}/{name}", "rb").read()
+    m["files"][name] = {"sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data)}
+open(f"{d}/manifest.json", "w").write(json.dumps(m, indent=1, sort_keys=True) + "\n")
+PY
+    ( cd "$NOFILE" && sha256sum aegis_nexus.dump roles.sql files.tar manifest.json > SHA256SUMS )
+    echo "$NOFILE" > "$STATE/nofile.path"
     # the source stand goes away: containers down, directories moved aside
     docker compose --project-directory /opt/aegis-nexus --env-file /opt/aegis-nexus/.env -f /opt/aegis-nexus/compose.yaml \
         -f /opt/aegis-nexus/compose.backend.yaml -f /opt/aegis-nexus/compose.cloud.yaml down --timeout 20 > "$STATE/down.out" 2>&1 \
@@ -157,6 +217,20 @@ restore)
     run no-confirmation fail bash /opt/aegis-nexus/deploy/cloud/restore-stand.sh "$COPY"
     contains "no confirmation: refused" "--new-stand is required" "$STATE/no-confirmation.out"
 
+    # refusals before any change: no key, a key that is not the source key, a copy without a file
+    before="$(stand_state)"
+    run no-key fail bash /opt/aegis-nexus/deploy/cloud/restore-stand.sh "$COPY" --new-stand
+    contains "no key: refused" "--ml-fingerprint-key FILE is required" "$STATE/no-key.out"
+    install -m 0600 /opt/aegis-nexus/secrets/ml_fingerprint_key "$STATE/stand_key"
+    run wrong-key fail bash /opt/aegis-nexus/deploy/cloud/restore-stand.sh "$COPY" --new-stand --ml-fingerprint-key "$STATE/stand_key"
+    contains "the stand's own key: refused" "is not the ml_fingerprint_key of the source stand" "$STATE/wrong-key.out"
+    run missing-file fail bash /opt/aegis-nexus/deploy/cloud/restore-stand.sh "$(cat "$STATE/nofile.path")" --new-stand --ml-fingerprint-key "$KEY"
+    contains "row refers to a file not in the backup: refused" "the backup does not contain every file its rows refer to" "$STATE/missing-file.out"
+    for name in no-key wrong-key missing-file; do
+        if grep -q 'PASS: stopped' "$STATE/$name.out"; then bad "$name: the application was stopped"; fi
+    done
+    expect "refusals: stand unchanged (no container stopped, nothing restored)" "$before" "$(stand_state)"
+
     REAL_DOCKER="$(command -v docker)"
     mkdir -p "$STATE/bin"
     # failure 1: pg_restore --create on the stand fails after the empty database was renamed
@@ -171,7 +245,7 @@ SH
     before="$(stand_state)"
     run fail-restore fail env PATH="$STATE/bin:$PATH" "${RESTORE[@]}"
     contains "fail-restore: pg_restore failed after the rename" "ERROR [restore]: pg_restore --create failed" "$STATE/fail-restore.out"
-    contains "fail-restore: rolled back" "rolled back: the empty stand database, its key and its containers are as before" "$STATE/fail-restore.out"
+    contains "fail-restore: rolled back" "rolled back: the stored files, the empty stand database, its key and its containers are as before" "$STATE/fail-restore.out"
     wait_all_healthy
     expect "fail-restore: stand exactly as before" "$before" "$(stand_state)"
 
@@ -185,7 +259,7 @@ SH
     run fail-start fail env PATH="$STATE/bin:$PATH" "${RESTORE[@]}"
     contains "fail-start: the key had been replaced" "PASS: secrets/ml_fingerprint_key replaced" "$STATE/fail-start.out"
     contains "fail-start: API start failure" "ERROR [start application]: could not start aegis-api" "$STATE/fail-start.out"
-    contains "fail-start: rolled back" "rolled back: the empty stand database, its key and its containers are as before" "$STATE/fail-start.out"
+    contains "fail-start: rolled back" "rolled back: the stored files, the empty stand database, its key and its containers are as before" "$STATE/fail-start.out"
     wait_all_healthy
     expect "fail-start: stand (database, key, containers) exactly as before" "$before" "$(stand_state)"
 
@@ -194,6 +268,7 @@ SH
     contains "restore-stand PASS" "RESTORE STAND: PASS" "$STATE/restore-stand.out"
     contains "trial restore ran first" "PASS: restore-verify.sh: RESTORE VERIFY: PASS in a temporary PostgreSQL 17" "$STATE/restore-stand.out"
     contains "roles verified, roles.sql not applied" "roles and memberships = backup" "$STATE/restore-stand.out"
+    contains "stored files restored and every row resolved" "PASS: stored files: 1 dataset file(s) and 1 import package(s) present with matching sha256" "$STATE/restore-stand.out"
     contains "aegis_app password from its secret, TCP login" "aegis_app password set from secrets/app_db_password (stdin) and verified by a TCP login" "$STATE/restore-stand.out"
     facts > "$STATE/restored.facts"
     while read -r key value; do
@@ -214,7 +289,7 @@ SH
     # a second run on the now used stand is refused and changes nothing
     before="$(stand_state)"
     run second-run fail "${RESTORE[@]}"
-    contains "second run: refused (not a new stand)" "ERROR [empty stand]" "$STATE/second-run.out"
+    contains "second run: refused (not a new stand)" "not a new stand, nothing was changed" "$STATE/second-run.out"
     expect "second run: nothing changed" "$before" "$(stand_state)"
 
     for secret in /opt/aegis-nexus/secrets/* "$KEY" "$STATE/user.password"; do

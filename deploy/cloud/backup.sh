@@ -7,14 +7,20 @@
 #   $AEGIS_BACKUP_ROOT/aegis_cloud_<utc>_<commit12>/            0700
 #     aegis_nexus.dump   pg_dump --format=custom, owners and ACLs kept (no --no-owner/--no-acl)  0600
 #     roles.sql          pg_dumpall --roles-only --no-role-passwords (cluster roles, NO password hashes)  0600
-#     manifest.json      release metadata, no secrets, no table data  0600
-#     SHA256SUMS         sha256 of the three files above  0600
+#     files.tar          the files rows refer to: <state>/ml-quarantine/<storage_key> of every
+#                        ml_dataset_asset and <project>/import/<stored_object_ref>/ of every
+#                        import_job, each checked against the sha256 in its row (deploy/cloud/backup_files.py)  0600
+#     manifest.json      release metadata and the storage inventory, no secrets, no table data  0600
+#     SHA256SUMS         sha256 of the four files above  0600
 #
 # Atomic: everything is written into $AEGIS_BACKUP_ROOT/.incomplete-XXXXXXXX, checked (pg_restore
 # --list, owners/ACL markers, roles without passwords, sha256sum -c) and only then renamed to its
 # final name with one rename(2). A failed run removes its .incomplete directory; nothing that looks
 # like a finished backup is ever left behind. The live database is only read: pg_dump, pg_dumpall
-# and SELECT/SHOW statements; no secret is read, passed on a command line or written.
+# and SELECT/SHOW statements. One secret is read, by python and never on a command line:
+# secrets/ml_fingerprint_key, to record HMAC-SHA256(key, fixed label) as ml_fingerprint_key_check,
+# which lets restore-stand.sh prove that the key given for a recovery is the one of this stand.
+# A row that refers to a missing or changed file stops the backup: no copy is made.
 set -Eeuo pipefail
 umask 077
 
@@ -88,12 +94,18 @@ DB_ACL="$(live_sql <<<"$(database_acl_sql "$DB_NAME")")"
 [[ "$DB_ACL" == "$DB_OWNER|"* ]] || fail "cannot read the database owner and privileges"
 DB_ACL="${DB_ACL#*|}"
 [[ "$DB_ACL" =~ ^[A-Za-z0-9_=/,\"*]*$ ]] || fail "unexpected database ACL"
-for value in "$TABLES" "$PREP_JOBS" "$DB_BYTES"; do [[ "$value" =~ ^[0-9]+$ ]] || fail "unexpected database metadata"; done
+FILES_BYTES="$(live_sql <<<"SELECT (SELECT coalesce(sum(byte_size), 0) FROM ml_dataset_asset) + (SELECT coalesce(sum(size_bytes), 0) FROM import_job)")"
+for value in "$TABLES" "$PREP_JOBS" "$DB_BYTES" "$FILES_BYTES"; do [[ "$value" =~ ^[0-9]+$ ]] || fail "unexpected database metadata"; done
+QUARANTINE_ROOT="$STATE_DIR/ml-quarantine"
+IMPORT_ROOT="$PROJECT_DIR/import"
+for dir in "$QUARANTINE_ROOT" "$IMPORT_ROOT"; do [[ -d "$dir" && ! -L "$dir" ]] || fail "$dir is missing or a symbolic link"; done
+KEY_CHECK="$(python3 -I "$BACKUP_FILES_PY" key-check "$PROJECT_DIR/secrets/ml_fingerprint_key")" \
+    || fail "cannot read secrets/ml_fingerprint_key"
 
-# Free space: two copies of the database (dump + roles + margin) must fit.
+# Free space: two copies of the database, the stored files and a margin must fit.
 existing() { local p="$1"; while [[ ! -e "$p" ]]; do p="$(dirname "$p")"; done; echo "$p"; }
 FREE_KIB="$(df -Pk "$(existing "$BACKUP_ROOT")" | awk 'NR == 2 { print $4 }')"
-NEED_KIB=$(( DB_BYTES * 2 / 1024 + MARGIN_MIB * 1024 ))
+NEED_KIB=$(( DB_BYTES * 2 / 1024 + FILES_BYTES / 1024 + MARGIN_MIB * 1024 ))
 (( FREE_KIB >= NEED_KIB )) || fail "not enough space under $BACKUP_ROOT: $(( FREE_KIB / 1024 )) MiB free, $(( NEED_KIB / 1024 )) MiB needed"
 
 # ------------------------------------------------------------------ dump into .incomplete
@@ -122,6 +134,14 @@ if grep -qiE "PASSWORD '|SCRAM-SHA-256\\$|md5[0-9a-f]{32}" "$WORK/roles.sql"; th
     fail "roles.sql contains password material (expected --no-role-passwords)"
 fi
 
+# ------------------------------------------------------------------ the files the rows refer to
+# Read after pg_dump: the application writes a file before inserting its row and never deletes it,
+# so every row of the dump is covered (later rows only add files to the archive).
+live_sql <<<"$STORAGE_REFS_SQL" > "$WORK/.refs" || fail "cannot list the stored files"
+python3 -I "$BACKUP_FILES_PY" collect "$WORK/.refs" "$QUARANTINE_ROOT" "$IMPORT_ROOT" "$WORK/files.tar" "$WORK/.inventory" \
+    > "$WORK/.collect" || fail "stored files: see above"
+STORED="$(cat "$WORK/.collect")"
+
 # ------------------------------------------------------------------ manifest (no secrets, no data)
 inspect() {
     local out
@@ -141,13 +161,16 @@ OPENAPI="$(docker exec aegis-api python -c 'import hashlib, json, urllib.request
 M_FORMAT="$FORMAT" M_NAME="$NAME" M_STAMP="$STAMP" M_COMMIT="$COMMIT" M_API="$API_VERSION" \
 M_SERVER="$SERVER_VERSION" M_CONTAINERS="$CONTAINER_LINES" M_OPENAPI="$OPENAPI" M_DB="$DB_NAME" \
 M_OWNER="$DB_OWNER" M_BYTES="$DB_BYTES" M_TABLES="$TABLES" M_PREP="$PREP_JOBS" M_REGISTRY="$REGISTRY" \
-M_FINGERPRINT="$FINGERPRINT" M_ROLES="$ROLES" M_MEMBERSHIPS="$MEMBERSHIPS" M_ACL="$ACL_ENTRIES" M_DB_ACL="$DB_ACL" M_PG_DIGESTS="$PG_DIGESTS" \
+M_FINGERPRINT="$FINGERPRINT" M_ROLES="$ROLES" M_MEMBERSHIPS="$MEMBERSHIPS" M_ACL="$ACL_ENTRIES" M_DB_ACL="$DB_ACL" M_PG_DIGESTS="$PG_DIGESTS" M_KEY_CHECK="$KEY_CHECK" \
 python3 -I - "$WORK" <<'PY'
 import hashlib, json, os, sys
 work, env = sys.argv[1], os.environ
 def digest(name):
+    value = hashlib.sha256()
     with open(os.path.join(work, name), "rb") as handle:
-        return hashlib.sha256(handle.read()).hexdigest()
+        while chunk := handle.read(1 << 20):
+            value.update(chunk)
+    return value.hexdigest()
 containers = {}
 for line in env["M_CONTAINERS"].splitlines():
     name, image, image_id, status, health, restarts = line.split("|")
@@ -169,7 +192,9 @@ manifest = {
     "roles": env["M_ROLES"].split(";"),
     "memberships": [m for m in env["M_MEMBERSHIPS"].split(";") if m],
     "files": {name: {"sha256": digest(name), "bytes": os.path.getsize(os.path.join(work, name))}
-              for name in ("aegis_nexus.dump", "roles.sql")},
+              for name in ("aegis_nexus.dump", "roles.sql", "files.tar")},
+    "storage": json.load(open(os.path.join(work, ".inventory"), encoding="utf-8")),
+    "ml_fingerprint_key_check": env["M_KEY_CHECK"],
     "dump": {"format": "pg_dump custom", "owners": True, "acl": True, "acl_entries": int(env["M_ACL"]),
              "role_passwords": False},
 }
@@ -178,8 +203,10 @@ with open(os.path.join(work, "manifest.json"), "w", encoding="utf-8") as handle:
     handle.write("\n")
 PY
 
-( cd "$WORK" && sha256sum aegis_nexus.dump roles.sql manifest.json > SHA256SUMS && sha256sum --check --strict --quiet SHA256SUMS ) \
+rm -f -- "$WORK/.refs" "$WORK/.inventory" "$WORK/.collect"
+( cd "$WORK" && sha256sum aegis_nexus.dump roles.sql files.tar manifest.json > SHA256SUMS && sha256sum --check --strict --quiet SHA256SUMS ) \
     || fail "sha256 verification of the new backup failed"
+python3 -I "$BACKUP_FILES_PY" verify "$WORK/files.tar" "$WORK/manifest.json" || fail "files.tar does not match its inventory"
 chmod 0600 "$WORK"/*
 chmod 0700 "$WORK"
 
@@ -188,4 +215,5 @@ mv -T "$WORK" "$BACKUP_ROOT/$NAME" || fail "could not rename the backup into pla
 WORK=""
 log "OK $BACKUP_ROOT/$NAME"
 log "dump sha256 $(sed -n 's/  aegis_nexus.dump$//p' "$BACKUP_ROOT/$NAME/SHA256SUMS"), $(stat -c %s "$BACKUP_ROOT/$NAME/aegis_nexus.dump") bytes; $ACL_ENTRIES ACL entries; migrations 0001-0014"
+log "stored files: $STORED"
 log "next: bash $SCRIPT_DIR/restore-verify.sh $BACKUP_ROOT/$NAME"

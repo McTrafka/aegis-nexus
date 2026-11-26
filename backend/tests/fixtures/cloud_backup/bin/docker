@@ -2,6 +2,7 @@
 """docker double for backend/tests/test_cloud_backup.py.
 
 Models the running cloud stack as far as deploy/cloud/backup.sh and restore-verify.sh need it.
+Stored-file references (ml_dataset_asset / import_job rows) come from the file $FAKE_REFS.
 Every call is appended to $FAKE_DIR/calls.log (argv) and every SQL text read by psql to
 $FAKE_DIR/sql.log. Failures are injected with FAKE_FAIL (comma-separated): pg_dump,
 pg_dump_partial, pg_dumpall, listing, roles_password, unhealthy, no_image, stand_image.
@@ -89,6 +90,11 @@ if "psql" in text:
     sql = sys.stdin.read()
     with open(os.path.join(FAKE, "sql.log"), "a", encoding="utf-8") as log:
         log.write(sql.replace("\n", " ") + "\n")
+    if "UNION ALL SELECT 'import'" in sql:
+        refs = os.environ.get("FAKE_REFS")
+        out(open(refs, encoding="utf-8").read() if refs else "")
+    if "sum(byte_size)" in sql:
+        out("0\n")
     if "pg_get_userbyid(d.datdba)" in sql:
         out("aegis_db_owner|=c/aegis_db_owner,aegis_db_owner=CTc/aegis_db_owner\n")
     if "schema_migrations" in sql:

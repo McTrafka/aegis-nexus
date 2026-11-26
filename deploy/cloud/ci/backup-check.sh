@@ -122,9 +122,9 @@ run backup 0 bash "$BACKUP_SH"
 BACKUP_NAME="$(backups)"
 if [[ "$BACKUP_NAME" =~ ^aegis_cloud_[0-9]{8}T[0-9]{6}Z_[0-9a-f]{12}$ ]]; then ok "one backup: $BACKUP_NAME"; else bad "expected one backup, got '$BACKUP_NAME'"; fi
 B="$BACKUP_ROOT/$BACKUP_NAME"
-expect "backup files" "SHA256SUMS aegis_nexus.dump manifest.json roles.sql" "$(names "$B")"
-expect "modes: root 0700, backup 0700, files 0600" "700 700 600 600 600 600" \
-    "$(stat -c '%a' "$BACKUP_ROOT" "$B" "$B"/SHA256SUMS "$B"/aegis_nexus.dump "$B"/manifest.json "$B"/roles.sql | xargs)"
+expect "backup files" "SHA256SUMS aegis_nexus.dump files.tar manifest.json roles.sql" "$(names "$B")"
+expect "modes: root 0700, backup 0700, files 0600" "700 700 600 600 600 600 600" \
+    "$(stat -c '%a' "$BACKUP_ROOT" "$B" "$B"/SHA256SUMS "$B"/aegis_nexus.dump "$B"/files.tar "$B"/manifest.json "$B"/roles.sql | xargs)"
 expect "no .incomplete directory left" 0 "$(leftovers)"
 if ( cd "$B" && sha256sum --check --strict SHA256SUMS ) > "$WORK/sha.out" 2>&1; then ok "sha256sum --check --strict"; else bad "sha256sum --check"; fi
 expect "release commit in the manifest" "$(git -C /opt/aegis-nexus rev-parse HEAD)" "$(evidence_field "$B/manifest.json" release_commit)"
@@ -194,12 +194,12 @@ reseal() {
     python3 -I - "$1" <<'PY'
 import hashlib, json, os, sys
 d = sys.argv[1]; path = os.path.join(d, "manifest.json"); m = json.load(open(path))
-for name in ("aegis_nexus.dump", "roles.sql"):
+for name in ("aegis_nexus.dump", "roles.sql", "files.tar"):
     data = open(os.path.join(d, name), "rb").read()
     m["files"][name] = {"sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data)}
 open(path, "w").write(json.dumps(m, indent=1, sort_keys=True) + "\n")
 PY
-    ( cd "$1" && sha256sum aegis_nexus.dump roles.sql manifest.json > SHA256SUMS )
+    ( cd "$1" && sha256sum aegis_nexus.dump roles.sql files.tar manifest.json > SHA256SUMS )
 }
 verify_fails() { # verify_fails <name> <dir> <expected step> <message>
     run "$1" fail bash "$VERIFY_SH" "$2"

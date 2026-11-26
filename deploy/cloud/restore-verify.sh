@@ -6,8 +6,8 @@
 # Never touches the running stack: the restore goes into a NEW temporary PostgreSQL 17 container
 # (same image ID as the backed-up server, no network, no published port, its own throw-away data
 # directory), which is removed at the end. Order (README_DEPLOY_CLOUD_DEMO.md §10):
-#   1. SHA256SUMS (sha256sum --check --strict), exactly the four files, manifest format and the
-#      sha256 of the dump and roles.sql recorded in manifest.json; the PostgreSQL image ID of the
+#   1. SHA256SUMS (sha256sum --check --strict), exactly the five files, manifest format, the sha256
+#      of the dump, roles.sql and files.tar recorded in manifest.json, files.tar = storage inventory; the PostgreSQL image ID of the
 #      backup must be on this host (never pulled; the refusal names the registry digest to pull);
 #   2. temporary PostgreSQL 17: POSTGRES_USER = the database owner of the manifest, only "postgres";
 #   3. pg_restore --list: owners and ACLs present (10 functions owned by aegis_function_owner);
@@ -16,7 +16,8 @@
 #   5. pg_restore --create --exit-on-error: database, owners and ACLs as in the dump (including the
 #      database-level REVOKE TEMPORARY of 0013); database owner and privileges == manifest;
 #   6. owner/ACL fingerprint == manifest (taken from the live database at backup time),
-#      schema_migrations == 0001-0014 == manifest, public tables == manifest;
+#      schema_migrations == 0001-0014 == manifest, public tables == manifest; every stored-file
+#      reference of the restored rows (ml_dataset_asset, import_job) is in files.tar;
 #   7. the existing scripts/v14_6b2_restore_verify.sh, run unchanged against the temporary server
 #      (AEGIS_PG_LOCAL=1 with psql/pg_restore/createdb/dropdb shims): second restore into a temporary
 #      database, owner/ACL comparison, v14_6b1 and v14_6b2 security checks;
@@ -187,6 +188,10 @@ FINGERPRINT_SQL="$(fingerprint_sql "$REPO_DIR")"
 [[ "$(scratch_sql <<<"SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public'")" == "$TABLES" ]] \
     || fail "public table count differs from the manifest"
 pass "owner/ACL fingerprint = live database at backup time (${FINGERPRINT#*|} entries); migrations 0001-0014; $TABLES public tables"
+# Every stored file a row of the restored database refers to is in files.tar with the same digest.
+scratch_sql <<<"$STORAGE_REFS_SQL" > "$WORK/refs" || fail "cannot list the stored-file references"
+python3 -I "$BACKUP_FILES_PY" covers "$WORK/refs" "$BACKUP/manifest.json" || fail "the backup does not contain every file its rows refer to"
+pass "every ml_dataset_asset and import_job row of the dump has its file(s) in files.tar ($STORED_OBJECTS object(s))"
 
 # ------------------------------------------------------------------ 7. the existing V14.6b.2 verification, unchanged
 STEP="v14_6b2_restore_verify"
