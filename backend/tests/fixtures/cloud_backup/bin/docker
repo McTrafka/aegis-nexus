@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+"""docker double for backend/tests/test_cloud_backup.py.
+
+Models the running cloud stack as far as deploy/cloud/backup.sh and restore-verify.sh need it.
+Stored-file references (ml_dataset_asset / import_job rows) come from the file $FAKE_REFS.
+Every call is appended to $FAKE_DIR/calls.log (argv) and every SQL text read by psql to
+$FAKE_DIR/sql.log. Failures are injected with FAKE_FAIL (comma-separated): pg_dump,
+pg_dump_partial, pg_dumpall, listing, roles_password, unhealthy, no_image, stand_image.
+"""
+import os
+import sys
+
+FAKE = os.environ["FAKE_DIR"]
+FAIL = [k for k in os.environ.get("FAKE_FAIL", "").split(",") if k]
+REGISTRY = ("0001,0002,0002-ml-foundation,0003-risk-response,0004,0005,0006,0007,0008,0009,0010,"
+            "0011,0012,0013,0014")
+FUNCTIONS = ["ml_prep_job_claim", "ml_prep_job_complete", "ml_prep_job_fail", "ml_prep_job_heartbeat",
+             "ml_prep_job_release", "ml_prep_job_requeue", "ml_prep_job_cancel", "ml_prep_job_status",
+             "ml_prep_job_cleanup", "ml_feature_mapping_revoke"]
+ROLES = ("aegis_app:login=true,super=false,createdb=false,createrole=false,replication=false,bypassrls=false,inherit=true;"
+         "aegis_db_owner:login=true,super=true,createdb=true,createrole=true,replication=true,bypassrls=true,inherit=true")
+argv = sys.argv[1:]
+with open(os.path.join(FAKE, "calls.log"), "a", encoding="utf-8") as log:
+    log.write("docker " + " ".join(argv) + "\n")
+
+
+def out(text: str) -> None:
+    sys.stdout.write(text)
+    sys.exit(0)
+
+
+if argv[:2] == ["container", "inspect"]:
+    fmt, name = argv[3], argv[4]
+    if "Labels" in fmt:
+        sys.exit(1)
+    health = "starting" if "unhealthy" in FAIL and name == "aegis-postgres" else "healthy"
+    if fmt.startswith("{{if .State.Health}}"):
+        out(health + "\n")
+    if fmt.startswith("{{.State.Status}}/"):
+        out("running/" + health + "\n")
+    if fmt == "{{.Image}}":
+        out("sha256:" + ("cd" if "stand_image" in FAIL else "ab") * 32 + "\n")
+    out(f"aegis-nexus-{name}:local|sha256:{'ab' * 32}|running|{health}|0\n")
+if argv[:2] == ["image", "inspect"]:
+    if "no_image" in FAIL:
+        sys.exit(1)
+    if "-f" in argv and "RepoDigests" in argv[argv.index("-f") + 1]:
+        out("postgres@sha256:" + "ef" * 32 + "\n")
+    sys.exit(0)
+if argv[0] == "run":
+    sys.stderr.write("fake docker: a temporary server must not be started in this test\n")
+    sys.exit(1)
+if argv[0] != "exec":
+    sys.stderr.write("fake docker: unexpected call\n")
+    sys.exit(2)
+
+rest = [a for a in argv[1:] if a != "-i"]
+container, command = rest[0], rest[1:]
+text = " ".join(command)
+if container == "aegis-api":
+    out(("ab" * 32 if "openapi" in text else "0.16.2-working") + "\n")
+if container != "aegis-postgres":
+    sys.exit(2)
+if "pg_dumpall" in text:
+    if "pg_dumpall" in FAIL:
+        sys.stderr.write("pg_dumpall: error: injected\n")
+        sys.exit(1)
+    password = " PASSWORD 'SCRAM-SHA-256$4096:abc'" if "roles_password" in FAIL else ""
+    out("".join(f"CREATE ROLE {r};\nALTER ROLE {r} WITH NOLOGIN{password};\n"
+                for r in ("aegis_app", "aegis_db_owner", "aegis_function_owner", "aegis_worker")))
+if "pg_dump" in text:
+    if "pg_dump" in FAIL:
+        sys.stderr.write("pg_dump: error: injected\n")
+        sys.exit(1)
+    sys.stdout.buffer.write(b"PGDMP" + b"\0" * 4096)
+    sys.stdout.flush()
+    if "pg_dump_partial" in FAIL:
+        sys.stderr.write("pg_dump: error: could not write: injected after a partial write\n")
+        sys.exit(1)
+    sys.exit(0)
+if command[:2] == ["pg_restore", "--list"]:
+    data = sys.stdin.buffer.read()
+    if "listing" in FAIL or not data.startswith(b"PGDMP"):
+        sys.stderr.write("pg_restore: error: input file does not appear to be a valid archive\n")
+        sys.exit(1)
+    lines = [f"{i}; 2615 {1000 + i} FUNCTION public {f}(uuid) aegis_function_owner" for i, f in enumerate(FUNCTIONS, 1)]
+    lines += [f"{20 + i}; 0 0 ACL public TABLE t{i} aegis_db_owner" for i in range(3)]
+    out("\n".join(lines) + "\n")
+if "psql" in text:
+    sql = sys.stdin.read()
+    with open(os.path.join(FAKE, "sql.log"), "a", encoding="utf-8") as log:
+        log.write(sql.replace("\n", " ") + "\n")
+    if "UNION ALL SELECT 'import'" in sql:
+        refs = os.environ.get("FAKE_REFS")
+        out(open(refs, encoding="utf-8").read() if refs else "")
+    if "sum(byte_size)" in sql:
+        out("0\n")
+    if "pg_get_userbyid(d.datdba)" in sql:
+        out("aegis_db_owner|=c/aegis_db_owner,aegis_db_owner=CTc/aegis_db_owner\n")
+    if "schema_migrations" in sql:
+        out(REGISTRY + "\n")
+    if "md5(string_agg" in sql:
+        out("0123456789abcdef0123456789abcdef|240\n")
+    if "server_version" in sql:
+        out("17.6\n")
+    if "information_schema.tables" in sql:
+        out("58\n")
+    if "ml_training_prep_job" in sql:
+        out("0\n")
+    if "pg_database_size" in sql:
+        out("1048576\n")
+    if "pg_auth_members" in sql:
+        out("\n")
+    if "pg_roles" in sql:
+        out(ROLES + "\n")
+    sys.stderr.write("fake psql: unexpected SQL\n")
+    sys.exit(3)
+sys.exit(2)

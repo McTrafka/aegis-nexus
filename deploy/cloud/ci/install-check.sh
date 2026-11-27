@@ -30,7 +30,10 @@ WORK_ID="$(stat -c '%d:%i' "$WORK")"
 COMPOSE=(docker compose --project-directory /opt/aegis-nexus --env-file /opt/aegis-nexus/.env
          -f /opt/aegis-nexus/compose.yaml -f /opt/aegis-nexus/compose.backend.yaml -f /opt/aegis-nexus/compose.cloud.yaml)
 cleanup() {
-    if [[ -f /opt/aegis-nexus/.env ]]; then "${COMPOSE[@]}" down --timeout 10 >/dev/null 2>&1 || true; fi
+    # AEGIS_CI_KEEP_STACK=1: leave the installed stack running for deploy/cloud/ci/backup-check.sh.
+    if [[ -f /opt/aegis-nexus/.env && "${AEGIS_CI_KEEP_STACK:-0}" != 1 ]]; then
+        "${COMPOSE[@]}" down --timeout 10 >/dev/null 2>&1 || true
+    fi
     if [[ "$WORK" == "${TMPDIR:-/tmp}"/aegis-install-ci.* && -d "$WORK" && ! -L "$WORK" \
           && "$(stat -c '%d:%i' "$WORK")" == "$WORK_ID" ]]; then
         rm -rf -- "$WORK"
@@ -148,6 +151,18 @@ expect "re-run: secrets unchanged" "$secrets_before" "$(pair)"
 expect "re-run: .env unchanged" "$env_before" "$(sha256sum /opt/aegis-nexus/.env)"
 expect "re-run: no container recreated" "$started_before" "$(started)"
 run verify --verify
+
+# ------------------------------------------------------------------ optional: a CI scenario on the installed stand
+# AEGIS_CI_AFTER_INSTALL="deploy/cloud/ci/<script> [args]": runs with the same OS doubles, then the
+# installer's own --verify must pass again (deploy/cloud/ci/restore-stand-check.sh restore).
+if [[ -n "${AEGIS_CI_AFTER_INSTALL:-}" ]]; then
+    read -r -a hook <<<"$AEGIS_CI_AFTER_INSTALL"
+    [[ "${hook[0]}" =~ ^deploy/cloud/ci/[a-z-]+\.sh$ && -f "$ROOT/${hook[0]}" ]] || { bad "AEGIS_CI_AFTER_INSTALL must name a script in deploy/cloud/ci"; exit 1; }
+    if bash "$ROOT/${hook[0]}" "${hook[@]:1}" > "$WORK/after-install.out" 2>&1; then ok "after-install: ${hook[*]}"; else bad "after-install: ${hook[*]} failed"; fi
+    sed 's/^/  | /' "$WORK/after-install.out"
+    run verify-after-hook --verify
+    contains "after-install: install_cloud_demo.sh --verify passed" "VERIFY: all checks passed" "$WORK/verify-after-hook.out"
+fi
 
 # ------------------------------------------------------------------ logs carry no secret material
 for secret in /opt/aegis-nexus/secrets/*; do

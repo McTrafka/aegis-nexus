@@ -1,0 +1,3 @@
+#!/bin/sh
+# df double: available KiB from FAKE_DF_AVAIL_KIB (default: plenty).
+printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\nfake 999999999 0 %s 0%% /\n' "${FAKE_DF_AVAIL_KIB:-99999999}"
