@@ -1,5 +1,5 @@
 // АВТОГЕНЕРИРУЕМЫЙ ФАЙЛ — не редактировать вручную.
-// Источник: AEGIS NEXUS API 0.17.0-working (OpenAPI 3.1.0)
+// Источник: AEGIS NEXUS API 0.18.0-working (OpenAPI 3.1.0)
 // Обновление: npm run gen:api
 
 export interface components {
@@ -219,6 +219,12 @@ export interface components {
       propagation_probability?: number | string | null;
       provider_id?: string | null;
       weight?: number | string | null;
+    };
+    ExecutionSemantics: {
+      description: string;
+      kind: "conditional_on_initial_failures" | "sampled_iterations";
+      mode: "deterministic" | "monte_carlo";
+      [key: string]: unknown;
     };
     ExternalDatasetAssetPage: {
       items: (components["schemas"]["ExternalDatasetAssetRead"])[];
@@ -632,6 +638,26 @@ export interface components {
       description?: string | null;
       name?: string | null;
     };
+    MonteCarloQuantiles: {
+      p05?: string | null;
+      p10?: string | null;
+      p50: string;
+      p90: string;
+      p95: string;
+      [key: string]: unknown;
+    };
+    MonteCarloSummary: {
+      confidence_interval_95?: {
+        [key: string]: string;
+      } | null;
+      iterations: number;
+      master_seed: number;
+      quantiles: components["schemas"]["MonteCarloQuantiles"];
+      representative_trace?: string | null;
+      zero_impact_iterations?: number | null;
+      zero_impact_share?: string | null;
+      [key: string]: unknown;
+    };
     NumericTransform: {
       kind: "numeric";
       missing: "median" | "mean" | "zero";
@@ -914,6 +940,15 @@ export interface components {
       validation_status: string;
       version_id: string;
       version_no: number;
+    };
+    /** GET /simulation-runs/{run_id}/result: the stored result document plus fields added when read. */
+    SimulationResultDocument: {
+      execution_semantics?: components["schemas"]["ExecutionSemantics"] | null;
+      impact_score: string;
+      monte_carlo?: components["schemas"]["MonteCarloSummary"] | null;
+      run_id: string;
+      validation_status: string;
+      [key: string]: unknown;
     };
     SplitFractions: {
       test: number;

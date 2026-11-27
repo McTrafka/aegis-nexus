@@ -19,6 +19,7 @@ from aegis_nexus.database import get_engine
 from aegis_nexus.export_service import content_sha256, json_export, result_csv_export
 from aegis_nexus.permissions import Permission
 from aegis_nexus.problem import ProblemException
+from aegis_nexus.result_semantics import execution_semantics
 from aegis_nexus.simulation_engine import (
     IMPACT_METHOD_VERSION,
     SIMULATOR_VERSION,
@@ -244,6 +245,69 @@ class RunPage(StrictModel):
     total: int
     limit: int
     offset: int
+
+
+class OpenModel(BaseModel):
+    """Documents a stored JSON document: named fields are described, any other field passes through."""
+
+    model_config = ConfigDict(extra="allow")
+
+
+DecimalText = Annotated[str, Field(pattern=r"^-?[0-9]+(\.[0-9]+)?$", description="Decimal number as text")]
+
+
+class ExecutionSemantics(OpenModel):
+    mode: Literal["deterministic", "monte_carlo"]
+    kind: Literal["conditional_on_initial_failures", "sampled_iterations"] = Field(
+        description=(
+            "conditional_on_initial_failures: one calculation on the condition that the scenario's "
+            "initial failures happened (initial_failure_probability is not applied; not an expected "
+            "value). sampled_iterations: every iteration samples failures with their probabilities."
+        )
+    )
+    description: str
+
+
+class MonteCarloQuantiles(OpenModel):
+    p05: DecimalText | None = Field(default=None, description="Since 0.18.0-working; absent in older results")
+    p10: DecimalText | None = Field(default=None, description="Since 0.18.0-working; absent in older results")
+    p50: DecimalText
+    p90: DecimalText
+    p95: DecimalText
+
+
+class MonteCarloSummary(OpenModel):
+    iterations: int
+    master_seed: int
+    quantiles: MonteCarloQuantiles = Field(
+        description="Quantiles of the per-iteration IMPACT-1.0 impact_score (6 decimals)"
+    )
+    confidence_interval_95: dict[str, DecimalText] | None = None
+    representative_trace: str | None = None
+    zero_impact_iterations: int | None = Field(
+        default=None,
+        ge=0,
+        description=(
+            "Since 0.18.0-working: iterations whose impact_score, the same per-iteration value the "
+            "quantiles use, rounded to 6 decimals, equals 0.000000. Absent in older results."
+        ),
+    )
+    zero_impact_share: DecimalText | None = Field(
+        default=None,
+        description="Since 0.18.0-working: zero_impact_iterations / iterations, a fraction in [0, 1]. Absent in older results.",
+    )
+
+
+class SimulationResultDocument(OpenModel):
+    """GET /simulation-runs/{run_id}/result: the stored result document plus fields added when read."""
+
+    run_id: str
+    impact_score: DecimalText
+    validation_status: str
+    execution_semantics: ExecutionSemantics | None = Field(
+        default=None, description="Since 0.18.0-working; derived from parameter_set.mode when the result is read"
+    )
+    monte_carlo: MonteCarloSummary | None = Field(default=None, description="null for a deterministic run")
 
 
 class PublicationDecision(StrictModel):
@@ -1220,6 +1284,8 @@ def _result_document(connection, run_id: UUID, organization_id: UUID) -> dict[st
         "decision_note": result["decision_note"],
     }
     document["result_checksum"] = result["result_checksum"]
+    # 0.18.0: derived from the mode when read (like "publication"); the stored document is unchanged.
+    document["execution_semantics"] = execution_semantics((document.get("parameter_set") or {}).get("mode"))
     return document
 
 
@@ -1331,7 +1397,11 @@ def cancel_run(
     return RunRead(**updated)
 
 
-@router.get("/simulation-runs/{run_id}/result")
+@router.get(
+    "/simulation-runs/{run_id}/result",
+    response_model=None,
+    responses={200: {"model": SimulationResultDocument, "description": "Simulation result document"}},
+)
 def get_result(run_id: UUID, user: ResultReader) -> dict[str, Any]:
     with get_engine().connect() as connection:
         return _result_document(connection, run_id, user.organization_id)

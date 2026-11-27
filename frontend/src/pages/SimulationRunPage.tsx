@@ -36,6 +36,7 @@ import {
 } from '../lib/runOutcome';
 import { draftParamsFromRun } from '../lib/simulationLaunch';
 import { consoleUrl, ROUTES, workspaceUrl } from '../routes';
+import { DETERMINISTIC_NOTE, DETERMINISTIC_TITLE, isDeterministic, isMonteCarlo, modeLabel, monteCarloShape } from '../lib/executionSemantics';
 
 const ToConsole = () => <span className="to-console">{TO_CONSOLE}</span>;
 const fmt = (v: number) => formatNumber(v);
@@ -179,11 +180,14 @@ function RunView({ runId }: { runId: string }) {
           items={[
             ['Сценарий атаки', scenarioName],
             ['Набор параметров', ps ? `${ps.name} · v${ps.version_no}` : r.parameter_set_version_id.slice(0, 8)],
-            ['Режим расчёта', r.mode === 'monte_carlo' ? 'Monte Carlo (многократный расчёт)' : r.mode === 'deterministic' ? 'Детерминированный расчёт' : r.mode],
+            ['Режим расчёта', modeLabel(r.mode)],
             ['Меры защиты', treated ? `Применялись: ${csName}` : 'Не применялись (baseline)'],
             ['Master seed', <span className="mono">{r.master_seed}</span>],
           ]}
         />
+        {r.mode === 'deterministic' && (
+          <div data-testid="deterministic-semantics"><Notice tone="info"><strong>{DETERMINISTIC_TITLE}.</strong> {DETERMINISTIC_NOTE}</Notice></div>
+        )}
       </Card>
 
       {completed && (
@@ -219,7 +223,7 @@ function Outcome({ canResult, result, normalized, trace, steps, scenarioName, cs
   steps: ReturnType<typeof normalizeCascade>;
   scenarioName: string;
   csName: string | null;
-  run: { control_set_id: string | null };
+  run: { control_set_id: string | null; mode?: string | null };
   model: ReturnType<typeof useModelInfo>;
   components: ReturnType<typeof useAllComponents>;
   componentAccess: 'yes' | 'no' | 'unknown';
@@ -266,6 +270,17 @@ function Outcome({ canResult, result, normalized, trace, steps, scenarioName, cs
             <Stat key={m.key} label={m.label} value={m.key === 'rto' || m.key === 'rpo' ? `${fmt(m.value)} ${normalized.timeUnit}` : fmt(m.value)} hint={m.hint} tone={m.key === 'impact' ? 'accent' : undefined} />
           ))}
         </div>
+      )}
+
+      {isMonteCarlo(namedResult, run.mode) && !isDeterministic(namedResult, run.mode) && (
+        <Card title="Форма распределения Monte Carlo">
+          <div className="stats-grid" aria-label="Форма распределения Monte Carlo" data-testid="mc-shape">
+            {monteCarloShape(namedResult, fmt, (v) => formatPercent(v, 1, true)).map((row) => (
+              <Stat key={row.key} label={row.label} value={row.text} hint={row.hint} tone={row.hasData ? undefined : 'warn'} />
+            ))}
+          </div>
+          <p className="small muted">«Без влияния» — итерации, в которых показатель последствий (impact score, та же величина, что у квантилей) равен 0.</p>
+        </Card>
       )}
 
       <div className="grid-2">

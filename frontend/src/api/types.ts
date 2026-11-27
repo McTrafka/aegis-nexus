@@ -137,10 +137,16 @@ export type ActionRead = S['ActionRead'];
 export type ActionPage = S['ActionPage'];
 
 /**
- * Ответы, которые в OpenAPI 0.17.0-working описаны как `object` без схемы:
- * result, cascade-trace, simulation-comparisons, ml-capabilities,
+ * Ответы, которые в OpenAPI 0.18.0-working описаны как `object` без схемы:
+ * cascade-trace, simulation-comparisons, ml-capabilities,
  * simulation-capabilities, publication/approve. Читаются через нормализаторы (src/lib).
+ * Результат запуска с 0.18.0 описан схемой SimulationResultDocument (открытый объект: поля,
+ * не названные в схеме, проходят как есть) и тоже читается нормализатором src/lib/result.ts.
  */
+export type SimulationResultDocument = S['SimulationResultDocument'];
+export type MonteCarloSummary = S['MonteCarloSummary'];
+export type ExecutionSemantics = S['ExecutionSemantics'];
+
 export type UntypedObject = { [key: string]: unknown };
 
 /** Значения из ТЗ (п. 5.7). В контракте RunRead.status — string. */

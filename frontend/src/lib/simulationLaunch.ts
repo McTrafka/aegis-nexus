@@ -16,7 +16,7 @@
 
 import type { ControlSetRead, ModelRead, ParameterSetRead, RunCreate, RunRead, ScenarioVersionRead } from '../api/types';
 
-/** RunCreate.iterations: 1…5000 (OpenAPI 0.17.0-working, backend RunCreate). */
+/** RunCreate.iterations: 1…5000 (OpenAPI 0.18.0-working, backend RunCreate). */
 export const RUN_ITERATIONS_MAX = 5000;
 /** master_seed в UI: целое ≥ 0 без потери точности в JavaScript. */
 export const SEED_MAX = Number.MAX_SAFE_INTEGER;

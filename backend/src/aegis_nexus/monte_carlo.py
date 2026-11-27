@@ -156,8 +156,13 @@ def run_monte_carlo(
         if progress_callback is not None and not progress_callback(index + 1, iterations):
             raise MonteCarloCancelled
 
+    # The per-iteration IMPACT-1.0 impact_score (already rounded to 6 decimals by
+    # run_deterministic) is the one value both the quantiles and the zero-impact share use.
     scores = [_decimal(item["impact_score"]) for item in results]
+    zero_impact_iterations = sum(1 for score in scores if score == 0)
     quantiles = {
+        "p05": _quantile(scores, Decimal("0.05")).quantize(Decimal("0.000001")),
+        "p10": _quantile(scores, Decimal("0.10")).quantize(Decimal("0.000001")),
         "p50": _quantile(scores, Decimal("0.50")).quantize(Decimal("0.000001")),
         "p90": _quantile(scores, Decimal("0.90")).quantize(Decimal("0.000001")),
         "p95": _quantile(scores, Decimal("0.95")).quantize(Decimal("0.000001")),
@@ -221,6 +226,7 @@ def run_monte_carlo(
             "seed and dependency occurrence sampled independently",
             "common-cause occurrence and target shock sampled independently",
             "representative trace is closest to the P50 impact score",
+            "zero impact: an iteration whose impact_score (the value of the quantiles) is 0.000000",
             "IMPACT-1.0 is a criticality-weighted time-severity score",
         ],
         "aggregates": {
@@ -241,6 +247,8 @@ def run_monte_carlo(
             "quantiles": quantiles,
             "confidence_interval_95": interval,
             "representative_trace": "closest_to_p50",
+            "zero_impact_iterations": zero_impact_iterations,
+            "zero_impact_share": (Decimal(zero_impact_iterations) / Decimal(iterations)).quantize(Decimal("0.000001")),
         },
         "quantiles": quantiles,
         "confidence_intervals": {"impact_score_95": interval},

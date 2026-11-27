@@ -17,10 +17,10 @@ def test_frozen_v1_paths_remain_available_in_extended_runtime() -> None:
 
 
 def test_runtime_snapshot_matches_application() -> None:
-    snapshot = Path(aegis_nexus.__file__).with_name("openapi-v1.8.json")
+    snapshot = Path(aegis_nexus.__file__).with_name("openapi-v1.9.json")
     expected = json.loads(snapshot.read_text(encoding="utf-8"))
     assert expected == app.openapi()
-    assert expected["info"]["version"] == "0.17.0-working"
+    assert expected["info"]["version"] == "0.18.0-working"
     assert "/api/v1/risks" in expected["paths"]
     assert "/api/v1/risk-dashboard" in expected["paths"]
 
@@ -202,7 +202,7 @@ def test_v14_6a1_reprofiling_contract_is_additive_and_strict() -> None:
 def test_v14_6b_contract_is_additive_over_v1_6() -> None:
     """0.16.0 only adds: every v1.6 operation and schema is present and unchanged."""
     previous = json.loads(Path(aegis_nexus.__file__).with_name("openapi-v1.6.json").read_text(encoding="utf-8"))
-    current = app.openapi()
+    current = json.loads(Path(aegis_nexus.__file__).with_name("openapi-v1.8.json").read_text(encoding="utf-8"))  # 0.17.0 snapshot
     for path, operations in previous["paths"].items():
         for method, operation in operations.items():
             assert current["paths"][path][method] == operation, (method, path)
@@ -246,7 +246,7 @@ LLM_DRAFT_PATHS = {
 def test_0_17_0_contract_is_additive_over_v1_7() -> None:
     """0.17.0 only adds the three LLM draft operations; every v1.7 operation and schema is unchanged."""
     previous = json.loads(Path(aegis_nexus.__file__).with_name("openapi-v1.7.json").read_text(encoding="utf-8"))
-    current = app.openapi()
+    current = json.loads(Path(aegis_nexus.__file__).with_name("openapi-v1.8.json").read_text(encoding="utf-8"))  # 0.17.0 snapshot
     for path, operations in previous["paths"].items():
         for method, operation in operations.items():
             assert current["paths"][path][method] == operation, (method, path)
@@ -270,15 +270,49 @@ def test_llm_draft_contract_labels_ai_output_and_is_async() -> None:
 
 
 def test_contract_version_and_copies_are_in_sync() -> None:
-    """The runtime reports 0.16.2 (database hardening), the published contract is 0.17.0-working."""
+    """The runtime reports 0.16.2 (database hardening), the published contract is 0.18.0-working."""
     from aegis_nexus.settings import Settings, get_settings
 
     assert get_settings().app_version == "0.16.2-working"
-    assert Settings.api_contract_version == "0.17.0-working"
+    assert Settings.api_contract_version == "0.18.0-working"
     current = app.openapi()
-    assert current["info"]["version"] == "0.17.0-working"
-    snapshot = Path(aegis_nexus.__file__).with_name("openapi-v1.8.json")
-    frontend = Path(aegis_nexus.__file__).resolve().parents[3] / "frontend" / "contract" / "openapi-0.17.0-working.json"
+    assert current["info"]["version"] == "0.18.0-working"
+    snapshot = Path(aegis_nexus.__file__).with_name("openapi-v1.9.json")
+    frontend = Path(aegis_nexus.__file__).resolve().parents[3] / "frontend" / "contract" / "openapi-0.18.0-working.json"
     assert json.loads(snapshot.read_text(encoding="utf-8")) == current
     if frontend.exists():  # not present inside the server test image
         assert json.loads(frontend.read_text(encoding="utf-8")) == current
+
+
+RESULT_SCHEMAS = {"SimulationResultDocument", "MonteCarloSummary", "MonteCarloQuantiles", "ExecutionSemantics"}
+
+
+def test_0_18_0_contract_is_additive_over_v1_8() -> None:
+    """0.18.0 (issue #81) only documents the result document: GET /simulation-runs/{run_id}/result now
+    references SimulationResultDocument (still an open object); every other operation and schema of
+    v1.8 is unchanged and no operation is added."""
+    previous = json.loads(Path(aegis_nexus.__file__).with_name("openapi-v1.8.json").read_text(encoding="utf-8"))
+    current = app.openapi()
+    result_path = "/api/v1/simulation-runs/{run_id}/result"
+    assert set(current["paths"]) == set(previous["paths"])
+    for path, operations in previous["paths"].items():
+        assert set(current["paths"][path]) == set(operations), path
+        for method, operation in operations.items():
+            if (path, method) == (result_path, "get"):
+                continue
+            assert current["paths"][path][method] == operation, (method, path)
+    before, after = previous["paths"][result_path]["get"], current["paths"][result_path]["get"]
+    assert {k: v for k, v in after.items() if k != "responses"} == {k: v for k, v in before.items() if k != "responses"}
+    assert {k: v for k, v in after["responses"].items() if k != "200"} == {k: v for k, v in before["responses"].items() if k != "200"}
+    assert before["responses"]["200"]["content"]["application/json"]["schema"]["additionalProperties"] is True
+    assert after["responses"]["200"]["content"]["application/json"]["schema"] == {"$ref": "#/components/schemas/SimulationResultDocument"}
+    for name, schema in previous["components"]["schemas"].items():
+        assert current["components"]["schemas"][name] == schema, name
+    schemas = current["components"]["schemas"]
+    assert set(schemas) - set(previous["components"]["schemas"]) == RESULT_SCHEMAS
+    for name in RESULT_SCHEMAS:  # documents stored JSON: unknown fields still pass
+        assert schemas[name]["additionalProperties"] is True, name
+    mc = schemas["MonteCarloSummary"]
+    assert "zero_impact_share" in mc["properties"] and "zero_impact_share" not in mc.get("required", [])
+    assert {"p05", "p10"}.isdisjoint(schemas["MonteCarloQuantiles"].get("required", []))
+    assert set(schemas["ExecutionSemantics"]["properties"]["kind"]["enum"]) == {"conditional_on_initial_failures", "sampled_iterations"}

@@ -5,6 +5,7 @@ import { formatDuration, formatNumber, formatPercent, shortId } from '../lib/for
 import { AvailabilityChart, CascadeChart, ContributionChart, DistributionChart } from './Charts';
 import { DataTable, type Column } from './DataTable';
 import { Card, Checksum, KeyValue, Notice, Stat, StatusBadge } from './ui';
+import { DETERMINISTIC_NOTE, DETERMINISTIC_TITLE, isDeterministic, isMonteCarlo, monteCarloShape } from '../lib/executionSemantics';
 
 const compCols: Column<ComponentState>[] = [
   { key: 'name', header: 'Компонент', render: (c) => <>{c.name} {c.id !== c.name && <span className="muted mono small" title={c.id}>{shortId(c.id)}</span>}</> },
@@ -36,7 +37,9 @@ export function ResultView({
 }) {
   const r = result;
   const steps = cascade && cascade.length ? cascade : r.cascade;
-  const isMc = r.mode === 'monte_carlo' || r.distribution.length > 0 || r.quantiles !== null;
+  const deterministic = isDeterministic(r);
+  const isMc = !deterministic && (isMonteCarlo(r) || r.distribution.length > 0);
+  const shape = isMc ? monteCarloShape(r, (v) => formatNumber(v), (v) => formatPercent(v, 1, true)) : [];
   const ci = r.confidenceInterval;
 
   return (
@@ -50,8 +53,15 @@ export function ResultView({
         <div className="result-head__actions">{exportSlot}</div>
       </div>
 
+      {deterministic && (
+        <div data-testid="deterministic-semantics"><Notice tone="info"><strong>{DETERMINISTIC_TITLE}.</strong> {DETERMINISTIC_NOTE}</Notice></div>
+      )}
+
       <div className="stats-grid">
         <Stat label="Impact score" value={formatNumber(r.impactScore)} tone="accent" hint={r.mean !== null && r.impactScore !== r.mean ? `mean ${formatNumber(r.mean)}` : undefined} />
+        {shape.filter((row) => row.key !== 'zero_impact').map((row) => (
+          <Stat key={row.key} label={row.key} value={row.text} hint={row.hasData ? undefined : row.hint} tone={row.hasData ? undefined : 'warn'} />
+        ))}
         {isMc && <Stat label="p50" value={formatNumber(r.quantiles?.p50)} />}
         {isMc && <Stat label="p90" value={formatNumber(r.quantiles?.p90)} tone="warn" />}
         {isMc && <Stat label="p95" value={formatNumber(r.quantiles?.p95)} tone="error" />}
@@ -61,6 +71,9 @@ export function ResultView({
             value={ci ? `${formatNumber(ci.lower)} – ${formatNumber(ci.upper)}` : '—'}
           />
         )}
+        {shape.filter((row) => row.key === 'zero_impact').map((row) => (
+          <Stat key={row.key} label={row.label} value={row.text} hint={row.hint} tone={row.hasData ? undefined : 'warn'} />
+        ))}
         <Stat label="RTO" value={formatDuration(r.rto, r.timeUnit)} />
         <Stat label="RPO" value={formatDuration(r.rpo, r.timeUnit)} />
         <Stat label="Trace events" value={formatNumber(r.traceEventCount, 0)} />

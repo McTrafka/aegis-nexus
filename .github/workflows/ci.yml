@@ -207,9 +207,11 @@ jobs:
     # synthetic data, frozen OpenAPI only): import -> publish model -> deterministic run ->
     # Monte Carlo with a fixed seed (reproduced) -> paired comparison with a protective control
     # -> publication and exports -> risk linked to model, run and asset. No worker, no LLM, no ML.
+    # Issue #81: p05/p10, the zero-impact share and the deterministic label, also in a real browser
+    # (frontend/e2e-real/pilot-result.spec.ts), including a result stored without the 0.18.0 fields.
     name: E2E · pilot chain on real backend
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     needs: backend
     steps:
       - uses: actions/checkout@v4
@@ -229,6 +231,15 @@ jobs:
           path: .e2e-work/pilot/pilot-chain-evidence.json
           if-no-files-found: ignore
           retention-days: 14
+
+      - name: Upload pilot browser results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pilot-chain-browser-results
+          path: .e2e-work/pilot/results/
+          if-no-files-found: ignore
+          retention-days: 7
 
   release-smoke:
     name: Release · V14 external dataset smoke
