@@ -241,8 +241,11 @@ def chain() -> None:
     require(all(set(s["fact_ids"]) <= fact_ids for s in result["statements"]), "every statement refers to facts of the result")
     texts = [s["text"] for s in result["statements"]]
     require(any(t.startswith("Показатель последствий (impact score): ") for t in texts), "server-rendered impact sentence", texts)
-    asset = next((s for s in result["statements"] if s["template"] == "asset_affected"), None)
-    require(asset is not None and f"«{INJECTION}»" in asset["text"], "the injected name appears only as data in a server sentence", asset)
+    injected = next((f for f in result["facts"] if f.get("label") == INJECTION), None)
+    require(injected is not None and injected["kind"] == "asset_impact", "the injected name is the label of an asset fact", injected)
+    asset = next((s for s in result["statements"] if s["fact_ids"] == [injected["fact_id"]]), None)
+    require(asset is not None and asset["template"] == "asset_affected" and f"«{INJECTION}»" in asset["text"],
+            "the injected name appears only as data in a server sentence", asset)
     requests_ = stub_requests()[before:]
     require(len(requests_) == 1, "exactly one model call for the explanation", len(requests_))
     sent = json.dumps(requests_[0], ensure_ascii=False)

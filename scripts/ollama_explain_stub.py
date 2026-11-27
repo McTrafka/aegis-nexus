@@ -43,9 +43,10 @@ def answer(facts: list[dict], mode: str) -> str:
         statements.append({"template": "no_impact_share", "fact_ids": ["F-ZERO", "F-ITER"]})
     if {"F-P50", "F-P95"} <= ids:
         statements.append({"template": "typical_and_tail", "fact_ids": ["F-P50", "F-P95"]})
+    # every affected asset that still fits into the 6 statements (order of the server's fact ids)
     assets = sorted(i for i in ids if i.startswith("F-ASSET-"))
-    if assets:
-        statements.append({"template": "asset_affected", "fact_ids": [assets[0]]})
+    for asset in assets[: max(0, 6 - len(statements))]:
+        statements.append({"template": "asset_affected", "fact_ids": [asset]})
     return json.dumps({"statements": statements[:6]})
 
 
