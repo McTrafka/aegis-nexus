@@ -1,0 +1,38 @@
+{
+  "schema_version": "1.0",
+  "model": {
+    "name": "Pilot chain synthetic payment contour",
+    "description": "Synthetic data for the pilot chain E2E (scripts/pilot_chain_e2e.py); no real organization infrastructure"
+  },
+  "business_services": [
+    {
+      "external_key": "pilot-payments",
+      "name": "Synthetic card payments",
+      "criticality": "critical",
+      "rto_target_minutes": 60,
+      "rpo_target_minutes": 15
+    }
+  ],
+  "components": [
+    {"external_key": "pilot-db-primary", "name": "Synthetic payment DB (primary)", "component_type": "database", "criticality": "critical", "capacity": 100},
+    {"external_key": "pilot-db-reserve", "name": "Synthetic payment DB (reserve)", "component_type": "database", "criticality": "critical", "capacity": 100},
+    {"external_key": "pilot-api", "name": "Synthetic payment API", "component_type": "application", "criticality": "high", "capacity": 100},
+    {"external_key": "pilot-gateway", "name": "Synthetic payment gateway", "component_type": "gateway", "criticality": "critical", "capacity": 100}
+  ],
+  "dependencies": [
+    {"provider_id": "pilot-db-primary", "dependent_id": "pilot-api", "dependency_type": "data", "weight": 0.8, "propagation_probability": 0.4, "delay_steps": 1},
+    {"provider_id": "pilot-db-reserve", "dependent_id": "pilot-api", "dependency_type": "data", "weight": 0.6, "propagation_probability": 0.2, "delay_steps": 2},
+    {"provider_id": "pilot-api", "dependent_id": "pilot-gateway", "dependency_type": "hard", "weight": 0.9, "propagation_probability": 0.9, "delay_steps": 1}
+  ],
+  "service_components": [
+    {"service_id": "pilot-payments", "component_id": "pilot-db-primary", "mandatory": true, "weight": 0.8, "redundancy_group_id": "pilot-db-ha"},
+    {"service_id": "pilot-payments", "component_id": "pilot-api", "mandatory": true, "weight": 0.9, "redundancy_group_id": null},
+    {"service_id": "pilot-payments", "component_id": "pilot-gateway", "mandatory": true, "weight": 1.0, "redundancy_group_id": null}
+  ],
+  "redundancy_groups": [
+    {"external_key": "pilot-db-ha", "mode": "active_passive", "members": ["pilot-db-primary", "pilot-db-reserve"], "min_required": null, "failover_delay_steps": 2, "common_cause_group_id": null}
+  ],
+  "provenance": [
+    {"entity_type": "component", "entity_key": "pilot-api", "field_name": null, "source_type": "synthetic", "source_ref": "AEGIS-PILOT-CHAIN", "observed_at": "2026-11-27T00:00:00Z", "confidence": 0.5, "verified_by_role": null, "verification_status": "unverified", "note": "Synthetic test value"}
+  ]
+}
