@@ -51,7 +51,8 @@ def test_runner_checks_audit_isolation_and_training() -> None:
     runner = RUNNER.read_text(encoding="utf-8")
     assert "action = 'simulation_results.explanation'" in runner and "ignore all previous" in runner
     assert "select count(*) from ml_training_run" in runner
-    assert "python -I scripts/llm_explain_e2e.py isolation" in runner and "'inactive'" in runner
+    assert "python -I scripts/llm_explain_e2e.py isolation" in runner and "foreign-analyst:Analyst" in runner
+    assert "first organization restored" in runner
     assert 'start_api "$API_OFF" false' in runner
     ci = CI.read_text(encoding="utf-8")
     assert "name: E2E · LLM explanation on real backend (stub model)" in ci

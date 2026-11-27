@@ -90,8 +90,8 @@ LLM-сервисы не подключаются. Контракт: OpenAPI `0.1
 - `GET /api/v1/simulation-runs/{run_id}/explanations/{job_id}` → `ExplanationJobRead`.
 - Право `result:read`; CSRF на POST.
 - Задачу видит только её автор в своей организации; чужой запуск или чужая задача → `404`. (Активна всегда
-  одна организация — `organization_single_active_uq`; E2E проверяет изоляцию запуском, перенесённым во вторую,
-  неактивную организацию.)
+  одна организация — `organization_single_active_uq`; E2E на время делает активной вторую организацию и входит её
+  пользователем: запуск, результат и задача первой организации для него не существуют.)
 - Выключено → `503 llm_explain.disabled`; незавершённый запуск → `409 result.not_ready`; очередь полна → `429 llm_explain.busy`.
 - `GET /simulation-capabilities` получает `llm_explanation: {enabled, local_only: true}` (ответ — открытый объект).
 - Результат: `ai_generated: true`, `verified: false`, `llm_model`, `prompt_version`, `facts_sha256`, `facts`

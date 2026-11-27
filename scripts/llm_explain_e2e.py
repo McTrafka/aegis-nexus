@@ -11,11 +11,12 @@ checks test the server (facts, validation, isolation, audit), not the quality of
      NEVER in what reached the model (checked in the stub's request log);
   4. invented fact -> failed llm_explain.unknown_fact, nothing released; wrong kind -> invalid_statement;
      free text -> invalid_output;
-  5. isolation: another user of the same organization gets 404 for the job. The platform has exactly
-     one active organization (organization_single_active_uq) and only its users can log in, so the
-     runner moves a second run to a second (inactive) organization in this throw-away database and
-     phase "isolation" checks that the active organization's user gets 404 for its result and for an
-     explanation of it;
+  5. isolation: another user of the same organization gets 404 for the job; a job is not visible under
+     another run id. The platform has exactly one active organization (organization_single_active_uq)
+     and only its users can log in, so for phase "isolation" the runner makes a second organization
+     the active one in this throw-away database and moves the unused account "foreign-analyst" into it;
+     that user logs in through the API and must get 404 for the first organization's run, result and job.
+     The runner restores the first organization afterwards;
   6. disabled API: 503 llm_explain.disabled, capabilities enabled=false.
 The runner then checks the audit log (no prompt, response or name text) and ml_training_run = 0.
 
@@ -277,25 +278,25 @@ def chain() -> None:
     disabled_get = call(off, "GET", "/api/v1/simulation-runs/{run_id}/explanations/{job_id}", run_id=run_id, job_id=job["job_id"])
     require(disabled_get.status == 503, "disabled: job status 503 too", disabled_get.status)
 
-    (WORK / "explain-runs.json").write_text(json.dumps({"run_id": run_id, "isolation_run": isolation_run, "injection": INJECTION}) + "\n",
+    (WORK / "explain-runs.json").write_text(json.dumps({"run_id": run_id, "job_id": job["job_id"], "injection": INJECTION}) + "\n",
                                             encoding="utf-8")
     EVIDENCE.update({"run_id": run_id, "statements": [s["template"] for s in result["statements"]],
                      "fact_count": len(result["facts"]), "facts_sha256": result["facts_sha256"]})
 
 
 def isolation() -> None:
-    """Phase 2: the runner has moved isolation_run to a second organization in the database."""
+    """Phase 2: the runner made a second organization active and moved foreign-analyst into it."""
     runs = json.loads((WORK / "explain-runs.json").read_text(encoding="utf-8"))
-    analyst = Session("explain-analyst").login()
-    result = call(analyst, "GET", "/api/v1/simulation-runs/{run_id}/result", run_id=runs["isolation_run"])
-    require(result.status == 404, "a run of another organization: its result does not exist (404)", result.status)
+    foreign = Session("foreign-analyst").login()
+    result = call(foreign, "GET", "/api/v1/simulation-runs/{run_id}/result", run_id=runs["run_id"])
+    require(result.status == 404, "another organization: the run's result does not exist (404)", result.status)
     before = len(stub_requests())
-    post = call(analyst, "POST", "/api/v1/simulation-runs/{run_id}/explanations", run_id=runs["isolation_run"])
+    post = call(foreign, "POST", "/api/v1/simulation-runs/{run_id}/explanations", run_id=runs["run_id"])
     require(post.status == 404 and (post.json or {}).get("code") == "run.not_found",
-            "a run of another organization: no explanation (404 run.not_found)", post.json)
-    require(len(stub_requests()) == before, "a run of another organization never reaches the model")
-    own = call(analyst, "GET", "/api/v1/simulation-runs/{run_id}/result", run_id=runs["run_id"])
-    require(own.status == 200, "the own organization's run is still readable", own.status)
+            "another organization: no explanation of the run (404 run.not_found)", post.json)
+    require(len(stub_requests()) == before, "another organization's request never reaches the model")
+    job = call(foreign, "GET", "/api/v1/simulation-runs/{run_id}/explanations/{job_id}", run_id=runs["run_id"], job_id=runs["job_id"])
+    require(job.status == 404, "another organization: the explanation job does not exist (404)", job.status)
 
 
 def main() -> int:
