@@ -11,8 +11,11 @@ checks test the server (facts, validation, isolation, audit), not the quality of
      NEVER in what reached the model (checked in the stub's request log);
   4. invented fact -> failed llm_explain.unknown_fact, nothing released; wrong kind -> invalid_statement;
      free text -> invalid_output;
-  5. isolation: a user of another organization gets 404 for the run and the job; another user of the
-     same organization gets 404 for the job;
+  5. isolation: another user of the same organization gets 404 for the job. The platform has exactly
+     one active organization (organization_single_active_uq) and only its users can log in, so the
+     runner moves a second run to a second (inactive) organization in this throw-away database and
+     phase "isolation" checks that the active organization's user gets 404 for its result and for an
+     explanation of it;
   6. disabled API: 503 llm_explain.disabled, capabilities enabled=false.
 The runner then checks the audit log (no prompt, response or name text) and ml_training_run = 0.
 
@@ -56,6 +59,7 @@ OPERATIONS = frozenset({
     ("POST", "/api/v1/parameter-sets/{parameter_id}/publish"),
     ("POST", "/api/v1/simulation-runs"),
     ("GET", "/api/v1/simulation-runs/{run_id}"),
+    ("GET", "/api/v1/simulation-runs/{run_id}/result"),
     ("POST", "/api/v1/simulation-runs/{run_id}/explanations"),
     ("GET", "/api/v1/simulation-runs/{run_id}/explanations/{job_id}"),
 })
@@ -163,6 +167,20 @@ def explain(session: Session, run_id: str, label: str) -> dict:
     raise Failure(f"{label}: job did not finish")
 
 
+def start_run(analyst: Session, scenario_version: str, parameter_set: str, seed: int) -> str:
+    run = expect(call(analyst, "POST", "/api/v1/simulation-runs", body={
+        "scenario_version_id": scenario_version, "parameter_set_version_id": parameter_set, "control_set_id": None,
+        "master_seed": seed, "include_trace": True}, headers={"Idempotency-Key": f"explain-{secrets.token_hex(6)}"}), 202, "start run")["run_id"]
+    status = "queued"
+    for _ in range(360):
+        status = call(analyst, "GET", "/api/v1/simulation-runs/{run_id}", run_id=run).json["status"]
+        if status in {"completed", "failed", "cancelled"}:
+            break
+        time.sleep(0.5)
+    require(status == "completed", "Monte Carlo run completed", status)
+    return run
+
+
 def prepare_run(modeler: Session, analyst: Session, admin: Session) -> tuple[str, str]:
     package = json.loads(FIXTURE.read_text(encoding="utf-8"))
     package["model"]["name"] = "LLM explanation E2E (synthetic)"
@@ -193,26 +211,18 @@ def prepare_run(modeler: Session, analyst: Session, admin: Session) -> tuple[str
     psbody = expect(ps, 201, "parameter set")
     expect(call(admin, "POST", "/api/v1/parameter-sets/{parameter_id}/publish", body={}, parameter_id=psbody["id"],
                 headers={"If-Match": ps.etag()}), 200, "publish parameter set")
-    run = expect(call(analyst, "POST", "/api/v1/simulation-runs", body={
-        "scenario_version_id": sbody["version_id"], "parameter_set_version_id": psbody["id"], "control_set_id": None,
-        "master_seed": SEED, "include_trace": True}, headers={"Idempotency-Key": f"explain-{secrets.token_hex(6)}"}), 202, "start run")["run_id"]
-    for _ in range(360):
-        status = call(analyst, "GET", "/api/v1/simulation-runs/{run_id}", run_id=run).json["status"]
-        if status in {"completed", "failed", "cancelled"}:
-            break
-        time.sleep(0.5)
-    require(status == "completed", "Monte Carlo run completed", status)
-    return model_id, run
+    run = start_run(analyst, sbody["version_id"], psbody["id"], SEED)
+    isolation_run = start_run(analyst, sbody["version_id"], psbody["id"], SEED + 1)
+    return run, isolation_run
 
 
 def chain() -> None:
     expect(call(None, "GET", "/api/v1/health/ready"), 200, "API ready")
     expect(call(None, "GET", "/api/v1/health/ready", base=API_OFF), 200, "API (explanation disabled) ready")
     modeler, analyst, admin = Session("explain-modeler").login(), Session("explain-analyst").login(), Session("explain-admin").login()
-    foreign = Session("foreign-analyst").login()
     caps = expect(call(None, "GET", "/api/v1/simulation-capabilities"), 200, "capabilities")
     require(caps.get("llm_explanation") == {"enabled": True, "local_only": True}, "capabilities: explanation enabled, local only", caps.get("llm_explanation"))
-    _, run_id = prepare_run(modeler, analyst, admin)
+    run_id, isolation_run = prepare_run(modeler, analyst, admin)
 
     # RBAC: Modeler has no result:read
     denied = call(modeler, "POST", "/api/v1/simulation-runs/{run_id}/explanations", run_id=run_id)
@@ -251,12 +261,9 @@ def chain() -> None:
                 f"{mode}: rejected with {code}, nothing released", failed)
         require("F-ASSET-99" not in json.dumps(failed), f"{mode}: the model output is not echoed back")
 
-    # organization isolation
     stub("correct")
-    foreign_post = call(foreign, "POST", "/api/v1/simulation-runs/{run_id}/explanations", run_id=run_id)
-    require(foreign_post.status == 404, "another organization: the run does not exist (404)", foreign_post.status)
-    foreign_get = call(foreign, "GET", "/api/v1/simulation-runs/{run_id}/explanations/{job_id}", run_id=run_id, job_id=job["job_id"])
-    require(foreign_get.status == 404, "another organization: the job does not exist (404)", foreign_get.status)
+    wrong_run = call(analyst, "GET", "/api/v1/simulation-runs/{run_id}/explanations/{job_id}", run_id=isolation_run, job_id=job["job_id"])
+    require(wrong_run.status == 404, "a job is not visible under another run id (404)", wrong_run.status)
 
     # disabled deployment (second API process on the same database)
     off = Session("explain-analyst", base=API_OFF).login()
@@ -267,14 +274,32 @@ def chain() -> None:
     disabled_get = call(off, "GET", "/api/v1/simulation-runs/{run_id}/explanations/{job_id}", run_id=run_id, job_id=job["job_id"])
     require(disabled_get.status == 503, "disabled: job status 503 too", disabled_get.status)
 
-    (WORK / "explain-runs.json").write_text(json.dumps({"run_id": run_id, "injection": INJECTION}) + "\n", encoding="utf-8")
+    (WORK / "explain-runs.json").write_text(json.dumps({"run_id": run_id, "isolation_run": isolation_run, "injection": INJECTION}) + "\n",
+                                            encoding="utf-8")
     EVIDENCE.update({"run_id": run_id, "statements": [s["template"] for s in result["statements"]],
                      "fact_count": len(result["facts"]), "facts_sha256": result["facts_sha256"]})
 
 
+def isolation() -> None:
+    """Phase 2: the runner has moved isolation_run to a second organization in the database."""
+    runs = json.loads((WORK / "explain-runs.json").read_text(encoding="utf-8"))
+    analyst = Session("explain-analyst").login()
+    result = call(analyst, "GET", "/api/v1/simulation-runs/{run_id}/result", run_id=runs["isolation_run"])
+    require(result.status == 404, "a run of another organization: its result does not exist (404)", result.status)
+    before = len(stub_requests())
+    post = call(analyst, "POST", "/api/v1/simulation-runs/{run_id}/explanations", run_id=runs["isolation_run"])
+    require(post.status == 404 and (post.json or {}).get("code") == "run.not_found",
+            "a run of another organization: no explanation (404 run.not_found)", post.json)
+    require(len(stub_requests()) == before, "a run of another organization never reaches the model")
+    own = call(analyst, "GET", "/api/v1/simulation-runs/{run_id}/result", run_id=runs["run_id"])
+    require(own.status == 200, "the own organization's run is still readable", own.status)
+
+
 def main() -> int:
+    phase = sys.argv[1] if len(sys.argv) > 1 else "chain"
+    evidence_file = "llm-explain-evidence.json" if phase == "chain" else "llm-explain-isolation.json"
     try:
-        chain()
+        chain() if phase == "chain" else isolation()
         EVIDENCE["result"] = "PASS"
     except Failure as exc:
         EVIDENCE["failed_at"] = str(exc)[:2000]
@@ -288,8 +313,8 @@ def main() -> int:
     if leaked:
         EVIDENCE["result"] = "FAIL"
         text = json.dumps({"result": "FAIL", "failed_at": "secret in evidence"}) + "\n"
-    (WORK / "llm-explain-evidence.json").write_text(text, encoding="utf-8")
-    print(f"LLM EXPLANATION E2E: {EVIDENCE['result']} ({len(CHECKS)} checks; deterministic stub, not a model)")
+    (WORK / evidence_file).write_text(text, encoding="utf-8")
+    print(f"LLM EXPLANATION E2E [{phase}]: {EVIDENCE['result']} ({len(CHECKS)} checks; deterministic stub, not a model)")
     return 0 if EVIDENCE["result"] == "PASS" else 1
 
 

@@ -17,7 +17,7 @@ API_OFF=aegis-explain-api-off
 STUB=aegis-explain-ollama
 PY_IMAGE=python:3.13
 PW_IMAGE=mcr.microsoft.com/playwright:v1.64.1-noble
-ACCOUNTS="explain-modeler:Modeler,explain-analyst:Analyst,explain-admin:Admin,foreign-analyst:Analyst:other"
+ACCOUNTS="explain-modeler:Modeler,explain-analyst:Analyst,explain-admin:Admin"
 mkdir -p "$WORK" "$WORK/results"; WORK_ABS="$(cd "$WORK" && (pwd -W 2>/dev/null || pwd))"
 cleanup() { docker rm -f "$API" "$API_OFF" "$STUB" "$PG" >/dev/null 2>&1 || true; docker network rm "$NET" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
@@ -64,6 +64,19 @@ docker run --rm --network "$NET" -v "$ROOT:/repo:ro" -v "$WORK_ABS:/work" -w /re
 if [ "$rc" != 0 ]; then echo "---- API log (tail)" >&2; docker logs "$API" 2>&1 | tail -80 >&2; fi
 
 sql() { docker exec "$PG" psql -X -q -tA -v ON_ERROR_STOP=1 -U postgres -d aegis_e2e -c "$1"; }
+if [ "$rc" = 0 ]; then
+  # Organization isolation. Exactly one organization can be active (organization_single_active_uq) and
+  # only its users can log in, so a second organization cannot act through the API. Move the dedicated
+  # isolation run to a second, inactive organization in this throw-away database and check from the
+  # active organization that the run is invisible (phase "isolation").
+  ISO_RUN="$(docker exec "$STUB" python -c 'import json; print(json.load(open("/work/explain-runs.json"))["isolation_run"])')"
+  [[ "$ISO_RUN" =~ ^[0-9a-f-]{36}$ ]] || { echo "FAIL: no isolation run id" >&2; exit 1; }
+  sql "INSERT INTO organization (id, name, organization_type, timezone, status) VALUES ('00000000-0000-4000-8000-0000000000b2', 'E2E second organization', 'bank', 'UTC', 'inactive'); UPDATE simulation_run SET organization_id = '00000000-0000-4000-8000-0000000000b2' WHERE id = '$ISO_RUN'" >/dev/null \
+    || { echo "FAIL: could not move the isolation run" >&2; exit 1; }
+  echo "isolation run $ISO_RUN moved to a second organization"
+  docker run --rm --network "$NET" -v "$ROOT:/repo:ro" -v "$WORK_ABS:/work" -w /repo \
+    -e AEGIS_PILOT_API="http://$API:8000" -e AEGIS_E2E_WORK=/work "$PY_IMAGE" python -I scripts/llm_explain_e2e.py isolation || rc=$?
+fi
 if [ "$rc" = 0 ]; then
   # Audit: one record per explanation, success and failed, hashes only - no prompt, response or name text.
   counts="$(sql "select count(*) filter (where result = 'success') || ' ' || count(*) filter (where result = 'failed') from audit_event where action = 'simulation_results.explanation'")"

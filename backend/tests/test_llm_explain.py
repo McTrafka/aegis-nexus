@@ -127,3 +127,20 @@ def test_external_endpoint_is_refused_before_any_call() -> None:
     with pytest.raises(LlmExplainError) as caught:
         explain(facts(), base_url="https://api.example.com", llm_model="m", timeout_seconds=5, chat=lambda *a: called.append(a) or "")
     assert caught.value.code == "llm_explain.external_endpoint_refused" and not called
+
+
+def test_explanation_jobs_are_isolated_by_organization_and_user() -> None:
+    """The platform has one active organization, so the E2E cannot log in as another one; the queue
+    itself is checked here: a job is visible only to its creator in its organization."""
+    from uuid import uuid4
+
+    from aegis_nexus.llm_draft_jobs import DraftJobQueue
+
+    queue = DraftJobQueue()
+    org, other_org, user, other_user = uuid4(), uuid4(), uuid4(), uuid4()
+    job = queue.submit(organization_id=org, user_id=user, input_chars=0, runner=lambda j: queue.finish(j, result={}, error=None),
+                       max_active=3, ttl_seconds=60)
+    assert queue.get(job.id, organization_id=org, user_id=user) is job
+    assert queue.get(job.id, organization_id=other_org, user_id=user) is None
+    assert queue.get(job.id, organization_id=org, user_id=other_user) is None
+    assert job.id in queue.known_ids()
