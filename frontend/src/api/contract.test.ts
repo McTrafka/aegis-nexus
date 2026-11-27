@@ -1,8 +1,8 @@
 // Contract-тесты: каждый запрос клиента проверяется на точный метод, URL, payload и
-// заголовки, а также автоматически валидируется против contract/openapi-0.18.0-working.json.
+// заголовки, а также автоматически валидируется против contract/openapi-0.19.0-working.json.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import specJson from '../../contract/openapi-0.18.0-working.json';
+import specJson from '../../contract/openapi-0.19.0-working.json';
 import generatedTypes from './schema.d.ts?raw';
 import { contractVersionModule, openapiToTs } from '../../scripts/openapi-to-ts.mjs';
 import versionModule from './contractVersion.ts?raw';
@@ -65,7 +65,7 @@ describe('сгенерированные типы актуальны', () => {
     expect(versionModule).toBe(contractVersionModule(spec));
   });
   it('версия контракта', () => {
-    expect(spec.info.version).toBe('0.18.0-working');
+    expect(spec.info.version).toBe('0.19.0-working');
   });
 });
 
@@ -547,6 +547,20 @@ describe('imports', () => {
     recorded = [];
     const c = await call(() => api.imports.commit(IMP));
     expect([c.method, c.url, c.body]).toEqual(['POST', `/api/v1/imports/${IMP}/commit`, undefined]);
+  });
+});
+
+describe('runs: LLM explanation (async job, issue #84)', () => {
+  const RUN = '44444444-4444-4444-8444-444444444441';
+  const JOB = 'efefefef-efef-4fef-8fef-efefefefefef';
+  it('create: POST без тела', async () => {
+    const r = await call(() => api.runs.explain(RUN));
+    expect([r.method, r.url]).toEqual(['POST', `/api/v1/simulation-runs/${RUN}/explanations`]);
+    expect(r.body ?? null).toBeNull();
+  });
+  it('job: GET по запуску и задаче', async () => {
+    const r = await call(() => api.runs.explanation(RUN, JOB));
+    expect([r.method, r.url]).toEqual(['GET', `/api/v1/simulation-runs/${RUN}/explanations/${JOB}`]);
   });
 });
 

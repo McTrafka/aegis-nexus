@@ -7,7 +7,9 @@ $AEGIS_E2E_WORK (never printed, never committed). Synthetic data only.
 
 Env: AEGIS_E2E_ADMIN_DSN (superuser DSN, db=postgres), AEGIS_E2E_WORK (output directory),
 optional AEGIS_E2E_ACCOUNTS ("user:Role,user:Role", default: the three accounts below; used by
-scripts/run_pilot_chain_real_stack.sh for its Modeler/Analyst/Admin accounts).
+scripts/run_pilot_chain_real_stack.sh for its Modeler/Analyst/Admin accounts). An entry
+"user:Role:label" puts the user into a second synthetic organization named by the label
+(scripts/run_llm_explain_real_stack.sh: organization isolation).
 """
 import os
 import secrets
@@ -32,15 +34,21 @@ ACCOUNTS = (("e2e-uploader", "Analyst"), ("e2e-reviewer-1", "Admin"), ("e2e-revi
 ROLES = {"Admin", "Modeler", "Analyst", "Viewer"}
 
 
-def accounts() -> tuple[tuple[str, str], ...]:
+def accounts() -> tuple[tuple[str, str, str], ...]:
+    """(username, role, organization label); "" is the default organization."""
     spec = os.environ.get("AEGIS_E2E_ACCOUNTS", "").strip()
     if not spec:
-        return ACCOUNTS
-    parsed = tuple(tuple(item.strip().split(":", 1)) for item in spec.split(","))
-    for item in parsed:
-        if len(item) != 2 or not item[0].replace("-", "").isalnum() or item[1] not in ROLES:
-            raise SystemExit(f"AEGIS_E2E_ACCOUNTS: invalid entry {':'.join(item)!r}")
-    return parsed  # type: ignore[return-value]
+        return tuple((user, role, "") for user, role in ACCOUNTS)
+    parsed = []
+    for raw in spec.split(","):
+        item = raw.strip().split(":")
+        ok = len(item) in (2, 3) and item[0].replace("-", "").isalnum() and item[1] in ROLES
+        if ok and len(item) == 3:
+            ok = item[2].replace("-", "").isalnum() and item[2].isascii()
+        if not ok:
+            raise SystemExit(f"AEGIS_E2E_ACCOUNTS: invalid entry {raw.strip()!r}")
+        parsed.append((item[0], item[1], item[2] if len(item) == 3 else ""))
+    return tuple(parsed)
 
 
 def main() -> None:
@@ -66,10 +74,19 @@ def main() -> None:
     with psycopg.connect(admin.replace("dbname=postgres", f"dbname={DBNAME}"), autocommit=True) as c:
         for migration in MIGRATIONS:
             c.execute(Path("migrations", migration).read_text(encoding="utf-8"))
-        org = uuid.uuid4()
-        c.execute("INSERT INTO organization (id, name, organization_type, timezone, status) "
-                  "VALUES (%s, 'E2E synthetic org', 'bank', 'UTC', 'active')", (org,))
-        for username, role in accounts():
+        orgs: dict[str, uuid.UUID] = {}
+
+        def organization(label: str) -> uuid.UUID:
+            if label not in orgs:
+                orgs[label] = uuid.uuid4()
+                c.execute("INSERT INTO organization (id, name, organization_type, timezone, status) "
+                          "VALUES (%s, %s, 'bank', 'UTC', 'active')",
+                          (orgs[label], "E2E synthetic org" + (f" {label}" if label else "")))
+            return orgs[label]
+
+        organization("")
+        for username, role, label in accounts():
+            org = organization(label)
             password = secrets.token_urlsafe(18)
             secret(f"{username}.password", password)
             user = uuid.uuid4()

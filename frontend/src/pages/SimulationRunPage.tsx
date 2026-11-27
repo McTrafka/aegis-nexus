@@ -37,6 +37,7 @@ import {
 import { draftParamsFromRun } from '../lib/simulationLaunch';
 import { consoleUrl, ROUTES, workspaceUrl } from '../routes';
 import { DETERMINISTIC_NOTE, DETERMINISTIC_TITLE, isDeterministic, isMonteCarlo, modeLabel, monteCarloShape } from '../lib/executionSemantics';
+import { ExplanationPanel } from '../components/ExplanationPanel';
 
 const ToConsole = () => <span className="to-console">{TO_CONSOLE}</span>;
 const fmt = (v: number) => formatNumber(v);
@@ -223,7 +224,7 @@ function Outcome({ canResult, result, normalized, trace, steps, scenarioName, cs
   steps: ReturnType<typeof normalizeCascade>;
   scenarioName: string;
   csName: string | null;
-  run: { control_set_id: string | null; mode?: string | null };
+  run: { id: string; control_set_id: string | null; mode?: string | null };
   model: ReturnType<typeof useModelInfo>;
   components: ReturnType<typeof useAllComponents>;
   componentAccess: 'yes' | 'no' | 'unknown';
@@ -263,6 +264,8 @@ function Outcome({ canResult, result, normalized, trace, steps, scenarioName, cs
         </ul>
         <p className="small muted">{summary.synthetic}</p>
       </Card>
+
+      <ExplanationPanel runId={run.id} />
 
       {metrics.length > 0 && (
         <div className="stats-grid" aria-label="Показатели результата">

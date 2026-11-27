@@ -402,6 +402,25 @@ export function useLlmDraftCreate() {
   return useMutation({ mutationFn: (v: { text: string; name?: string }) => api.imports.llmDraftCreate(v.text, v.name) });
 }
 
+/** AI-объяснение результата (issue #84): постановка задачи. */
+export function useExplainCreate(runId: string) {
+  return useMutation({ mutationFn: () => api.runs.explain(runId) });
+}
+
+/** Опрос задачи объяснения раз в 2 с, пока она в очереди или выполняется. */
+export function useExplanationJob(runId: string, jobId: string) {
+  return useQuery({
+    queryKey: ['explanation-job', runId, jobId] as const,
+    queryFn: ({ signal }) => api.runs.explanation(runId, jobId, signal),
+    enabled: !!runId && !!jobId,
+    retry: 0,
+    refetchInterval: (query) => {
+      const status = query.state.data?.status;
+      return status === 'succeeded' || status === 'failed' ? false : 2000;
+    },
+  });
+}
+
 /** Опрос задачи раз в 2 с, пока она в очереди или выполняется (≈77 с на случай). */
 export function useLlmDraftJob(jobId: string) {
   return useQuery({

@@ -1,4 +1,4 @@
-// Пути API строго по contract/openapi-0.18.0-working.json (AEGIS NEXUS API 0.18.0-working).
+// Пути API строго по contract/openapi-0.19.0-working.json (AEGIS NEXUS API 0.19.0-working).
 // Каждый путь проверяется contract-тестом (src/api/contract.test.ts): метод и шаблон
 // должны существовать в OpenAPI. Новые пути добавлять только после появления в контракте.
 
@@ -53,6 +53,8 @@ export const endpoints = {
     export: (id: string) => `/simulation-runs/${enc(id)}/export`,
     cascadeTrace: (id: string) => `/simulation-runs/${enc(id)}/cascade-trace`,
     approve: (id: string) => `/simulation-runs/${enc(id)}/publication/approve`,
+    explanations: (id: string) => `/simulation-runs/${enc(id)}/explanations`,
+    explanation: (id: string, jobId: string) => `/simulation-runs/${enc(id)}/explanations/${enc(jobId)}`,
   },
   comparisons: {
     create: '/simulation-comparisons',

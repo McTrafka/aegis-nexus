@@ -241,6 +241,34 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  llm-explain:
+    # Issue #84: local LLM explanation against a REAL API and PostgreSQL 17 with a deterministic Ollama
+    # stub (not a model: no claim about model quality). Correct answer, invented fact, wrong kind, free
+    # text, prompt injection in an asset name, RBAC, another organization, disabled API (503), audit
+    # without prompt/response text, and the result in a real browser. No external service.
+    name: E2E · LLM explanation on real backend (stub model)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run the explanation checks on a real stack
+        run: bash scripts/run_llm_explain_real_stack.sh
+
+      - name: Explanation evidence
+        if: always()
+        run: sudo cat .e2e-work/llm-explain/llm-explain-evidence.json || true
+
+      - name: Upload explanation browser results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: llm-explain-results
+          path: .e2e-work/llm-explain/results/
+          if-no-files-found: ignore
+          retention-days: 7
+
   release-smoke:
     name: Release · V14 external dataset smoke
     runs-on: ubuntu-latest

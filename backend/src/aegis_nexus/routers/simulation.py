@@ -20,6 +20,7 @@ from aegis_nexus.export_service import content_sha256, json_export, result_csv_e
 from aegis_nexus.permissions import Permission
 from aegis_nexus.problem import ProblemException
 from aegis_nexus.result_semantics import execution_semantics
+from aegis_nexus.settings import get_settings
 from aegis_nexus.simulation_engine import (
     IMPACT_METHOD_VERSION,
     SIMULATOR_VERSION,
@@ -461,7 +462,9 @@ def _require_published_model(connection, model_id: UUID, organization_id: UUID) 
 
 @router.get("/simulation-capabilities")
 def get_simulation_capabilities() -> dict[str, object]:
-    return simulation_capabilities()
+    # 0.19.0 (issue #84): whether the local LLM explanation is switched on (the response is an open object).
+    return {**simulation_capabilities(),
+            "llm_explanation": {"enabled": get_settings().llm_explain_enabled, "local_only": True}}
 
 
 @router.get("/scenarios", response_model=ScenarioVersionPage)

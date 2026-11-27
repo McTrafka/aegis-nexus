@@ -17,10 +17,10 @@ def test_frozen_v1_paths_remain_available_in_extended_runtime() -> None:
 
 
 def test_runtime_snapshot_matches_application() -> None:
-    snapshot = Path(aegis_nexus.__file__).with_name("openapi-v1.9.json")
+    snapshot = Path(aegis_nexus.__file__).with_name("openapi-v1.10.json")
     expected = json.loads(snapshot.read_text(encoding="utf-8"))
     assert expected == app.openapi()
-    assert expected["info"]["version"] == "0.18.0-working"
+    assert expected["info"]["version"] == "0.19.0-working"
     assert "/api/v1/risks" in expected["paths"]
     assert "/api/v1/risk-dashboard" in expected["paths"]
 
@@ -270,15 +270,15 @@ def test_llm_draft_contract_labels_ai_output_and_is_async() -> None:
 
 
 def test_contract_version_and_copies_are_in_sync() -> None:
-    """The runtime reports 0.16.2 (database hardening), the published contract is 0.18.0-working."""
+    """The runtime reports 0.16.2 (database hardening), the published contract is 0.19.0-working."""
     from aegis_nexus.settings import Settings, get_settings
 
     assert get_settings().app_version == "0.16.2-working"
-    assert Settings.api_contract_version == "0.18.0-working"
+    assert Settings.api_contract_version == "0.19.0-working"
     current = app.openapi()
-    assert current["info"]["version"] == "0.18.0-working"
-    snapshot = Path(aegis_nexus.__file__).with_name("openapi-v1.9.json")
-    frontend = Path(aegis_nexus.__file__).resolve().parents[3] / "frontend" / "contract" / "openapi-0.18.0-working.json"
+    assert current["info"]["version"] == "0.19.0-working"
+    snapshot = Path(aegis_nexus.__file__).with_name("openapi-v1.10.json")
+    frontend = Path(aegis_nexus.__file__).resolve().parents[3] / "frontend" / "contract" / "openapi-0.19.0-working.json"
     assert json.loads(snapshot.read_text(encoding="utf-8")) == current
     if frontend.exists():  # not present inside the server test image
         assert json.loads(frontend.read_text(encoding="utf-8")) == current
@@ -292,7 +292,7 @@ def test_0_18_0_contract_is_additive_over_v1_8() -> None:
     references SimulationResultDocument (still an open object); every other operation and schema of
     v1.8 is unchanged and no operation is added."""
     previous = json.loads(Path(aegis_nexus.__file__).with_name("openapi-v1.8.json").read_text(encoding="utf-8"))
-    current = app.openapi()
+    current = json.loads(Path(aegis_nexus.__file__).with_name("openapi-v1.9.json").read_text(encoding="utf-8"))  # 0.18.0 snapshot
     result_path = "/api/v1/simulation-runs/{run_id}/result"
     assert set(current["paths"]) == set(previous["paths"])
     for path, operations in previous["paths"].items():
@@ -316,3 +316,43 @@ def test_0_18_0_contract_is_additive_over_v1_8() -> None:
     assert "zero_impact_share" in mc["properties"] and "zero_impact_share" not in mc.get("required", [])
     assert {"p05", "p10"}.isdisjoint(schemas["MonteCarloQuantiles"].get("required", []))
     assert set(schemas["ExecutionSemantics"]["properties"]["kind"]["enum"]) == {"conditional_on_initial_failures", "sampled_iterations"}
+
+
+EXPLANATION_PATHS = {
+    "/api/v1/simulation-runs/{run_id}/explanations": {"post"},
+    "/api/v1/simulation-runs/{run_id}/explanations/{job_id}": {"get"},
+}
+EXPLANATION_SCHEMAS = {
+    "ExplanationFact", "ExplanationJobAccepted", "ExplanationJobError", "ExplanationJobRead",
+    "ExplanationResult", "ExplanationStatement",
+}
+
+
+def test_0_19_0_contract_is_additive_over_v1_9() -> None:
+    """0.19.0 (issue #84) only adds the two LLM explanation operations and their schemas."""
+    previous = json.loads(Path(aegis_nexus.__file__).with_name("openapi-v1.9.json").read_text(encoding="utf-8"))
+    current = app.openapi()
+    for path, operations in previous["paths"].items():
+        assert set(current["paths"][path]) == set(operations), path
+        for method, operation in operations.items():
+            assert current["paths"][path][method] == operation, (method, path)
+    for name, schema in previous["components"]["schemas"].items():
+        assert current["components"]["schemas"][name] == schema, name
+    added = {path: set(ops) for path, ops in current["paths"].items() if path not in previous["paths"]}
+    assert added == EXPLANATION_PATHS
+    assert set(current["components"]["schemas"]) - set(previous["components"]["schemas"]) == EXPLANATION_SCHEMAS
+
+
+def test_explanation_contract_is_async_labelled_and_closed() -> None:
+    current = app.openapi()
+    post = current["paths"]["/api/v1/simulation-runs/{run_id}/explanations"]["post"]
+    assert "202" in post["responses"] and "200" not in post["responses"]
+    assert "requestBody" not in post  # nothing the user types reaches the model
+    schemas = current["components"]["schemas"]
+    result = schemas["ExplanationResult"]["properties"]
+    assert result["ai_generated"]["const"] is True and result["verified"]["const"] is False
+    assert schemas["ExplanationJobRead"]["properties"]["ai_generated"]["const"] is True
+    templates = set(schemas["ExplanationStatement"]["properties"]["template"]["enum"])
+    assert templates == {"mode_meaning", "overall_impact", "typical_and_tail", "low_tail", "no_impact_share",
+                         "asset_affected", "service_affected"}
+    assert schemas["ExplanationFact"]["additionalProperties"] is False

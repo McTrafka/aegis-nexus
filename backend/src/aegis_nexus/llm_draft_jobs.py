@@ -82,6 +82,10 @@ class DraftJobQueue:
             return None
         return job
 
+    def known_ids(self) -> set[UUID]:
+        with self._lock:
+            return set(self._jobs)
+
     def reset(self) -> None:
         with self._lock:
             self._jobs.clear()
