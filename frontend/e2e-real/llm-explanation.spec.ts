@@ -51,7 +51,8 @@ test('AI explanation: waiting state, «AI · не проверено», server s
   await expect(page).toHaveURL(/#fact-F-/);
 
   // the injected asset name is shown as plain text inside a server sentence, nothing else
-  const assetStatement = statements.filter({ hasText: 'Актив «' });
-  await expect(assetStatement).toContainText(`«${runs!.injection}»`);
+  const assetStatement = statements.filter({ hasText: `Актив «${runs!.injection}»` });
+  await expect(assetStatement).toHaveCount(1);
+  await expect(assetStatement).toContainText('(критичность high)');
   await expect(result).toContainText('модель только выбрала, какие факты назвать');
 });
