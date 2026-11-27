@@ -7,7 +7,9 @@ import json
 from typing import Any
 
 
-EXPORT_SCHEMA_VERSION = "1.0"
+# 1.1 (0.18.0-working, issue #81): execution_semantics, p05/p10 and the zero-impact share. A metric
+# a stored result does not carry (results made before 0.18.0) is exported with an empty value.
+EXPORT_SCHEMA_VERSION = "1.1"
 
 
 def json_export(document: dict[str, Any]) -> bytes:
@@ -47,12 +49,20 @@ def result_csv_export(document: dict[str, Any]) -> bytes:
     ]
     simulator = document.get("simulator") or {}
     rows.append(("summary", run_id, "simulator_version", simulator.get("version")))
+    semantics = document.get("execution_semantics") or {}
+    rows.append(("summary", run_id, "execution_mode", semantics.get("mode")))
+    rows.append(("summary", run_id, "execution_semantics", semantics.get("kind")))
 
     monte_carlo = document.get("monte_carlo") or {}
     quantiles = monte_carlo.get("quantiles") or document.get("quantiles") or {}
-    for name in ("p50", "p90", "p95"):
+    for name in ("p05", "p10", "p50", "p90", "p95"):
         if name in quantiles:
             rows.append(("quantile", run_id, name, quantiles[name]))
+        elif monte_carlo and name in ("p05", "p10"):
+            rows.append(("quantile", run_id, name, None))  # not in results made before 0.18.0
+    if monte_carlo:
+        for metric in ("zero_impact_iterations", "zero_impact_share"):
+            rows.append(("monte_carlo", run_id, metric, monte_carlo.get(metric)))
 
     for item in document.get("component_results") or []:
         entity_id = str(item.get("component_id", ""))

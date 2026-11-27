@@ -23,8 +23,10 @@ Exit code 0 = PASS. Evidence: $AEGIS_E2E_WORK/pilot-chain-evidence.json (no pass
 
 from __future__ import annotations
 
+import csv
 from hashlib import sha256
 from http.cookies import SimpleCookie
+import io
 import json
 import os
 from pathlib import Path
@@ -196,6 +198,29 @@ def result_of(session: Session, run_id: str, label: str) -> dict:
     return expect(api(session, "GET", "/api/v1/simulation-runs/{run_id}/result", run_id=run_id), 200, f"read result {label}")
 
 
+def zero_impact(mc: dict, label: str) -> float:
+    """Issue #81: share and count of the iterations whose impact_score is 0.000000."""
+    share, count = mc.get("zero_impact_share"), mc.get("zero_impact_iterations")
+    require(isinstance(share, str) and isinstance(count, int), f"{label}: zero_impact_share and zero_impact_iterations present",
+            {"share": share, "count": count})
+    value = float(share)
+    require(0.0 <= value <= 1.0, f"{label}: zero-impact share in [0, 1]", value)
+    exact = f"{count / mc['iterations']:.6f}"
+    require(exact == share, f"{label}: share = zero-impact iterations / iterations",
+            {"count": count, "iterations": mc["iterations"], "share": share})
+    return value
+
+
+def within_binomial(share: float, probability: float, n: int) -> bool:
+    return abs(share - probability) <= 4 * (probability * (1 - probability) / n) ** 0.5
+
+
+def csv_metrics(raw: bytes) -> dict:
+    reader = csv.DictReader(io.StringIO(raw.decode("utf-8")))
+    keep = ("metadata", "summary", "quantile", "monte_carlo")
+    return {(row["record_type"], row["metric"]): row["value"] for row in reader if row["record_type"] in keep}
+
+
 def chain() -> None:
     ready = expect(api(None, "GET", "/api/v1/health/ready"), 200, "API ready")
     version = expect(api(None, "GET", "/api/v1/version"), 200, "API version")
@@ -284,6 +309,10 @@ def chain() -> None:
     deterministic = result_of(analyst, deterministic_run, "deterministic")
     require(float(deterministic["impact_score"]) > 0, "deterministic run: impact score > 0", deterministic["impact_score"])
     require(deterministic.get("validation_status") == "synthetic_only", "result is marked synthetic_only", deterministic.get("validation_status"))
+    semantics = deterministic.get("execution_semantics") or {}
+    require(semantics.get("mode") == "deterministic" and semantics.get("kind") == "conditional_on_initial_failures",
+            "deterministic result: labelled as conditional on the initial failures (#81)", semantics)
+    require(deterministic.get("monte_carlo") is None, "deterministic result has no Monte Carlo block", deterministic.get("monte_carlo"))
     trace = expect(api(analyst, "GET", "/api/v1/simulation-runs/{run_id}/cascade-trace", run_id=deterministic_run), 200, "read cascade trace")
     require(len(trace.get("events", [])) > 0, "cascade trace has events", len(trace.get("events", [])))
     gateway = next((item for item in deterministic["component_results"] if item["component_id"] == by_key["pilot-gateway"]["id"]), None)
@@ -301,6 +330,17 @@ def chain() -> None:
     q, ci = mc.get("quantiles") or {}, mc.get("confidence_interval_95") or {}
     require(mc.get("iterations") == ITERATIONS, "Monte Carlo result: iteration count", mc.get("iterations"))
     require(float(q["p50"]) <= float(q["p90"]) <= float(q["p95"]), "Monte Carlo quantiles ordered p50 <= p90 <= p95", q)
+    require("p05" in q and "p10" in q and float(q["p05"]) <= float(q["p10"]) <= float(q["p50"]),
+            "new quantiles: p05 <= p10 <= p50 (#81)", q)
+    require((baseline.get("execution_semantics") or {}).get("kind") == "sampled_iterations",
+            "Monte Carlo result: labelled as sampled iterations", baseline.get("execution_semantics"))
+    baseline_share = zero_impact(mc, "baseline")
+    # The scenario's only initial failure (the payment API) has probability 0.8, and nothing else can
+    # impact the model: an iteration has zero impact exactly when that seed is not sampled, so the
+    # share estimates 1 - 0.8 = 0.2 (binomial, n = ITERATIONS; band = 4 standard deviations).
+    require(within_binomial(baseline_share, 0.2, ITERATIONS), "baseline zero-impact share consistent with P(no seed failure) = 0.2",
+            {"share": baseline_share})
+    require(q["p05"] == q["p10"] == "0.000000", "share above 10 %: p05 and p10 are exactly 0 (same value as the quantiles)", q)
     require(float(ci["lower"]) <= float(baseline["impact_score"]) <= float(ci["upper"]), "mean impact inside its 95% interval", ci)
     repeat_run = start_run(analyst, {**base_payload, "control_set_id": None}, "mc-repeat")
     wait_for_run(analyst, repeat_run, "Monte Carlo repeat")
@@ -328,6 +368,13 @@ def chain() -> None:
     require((treated.get("control_set") or {}).get("id") == control_set_body["id"], "treated result names its control set", treated.get("control_set"))
     require(bool(treated.get("parameter_provenance")) and treated["parameter_provenance"][0].get("matched") is True,
             "control effect matched the scenario parameter", treated.get("parameter_provenance"))
+    treated_share = zero_impact(treated.get("monte_carlo") or {}, "treated")
+    # The control multiplies the seed's failure probability by 0.25: 0.8 x 0.25 = 0.2, so the share
+    # estimates 1 - 0.2 = 0.8.
+    require(within_binomial(treated_share, 0.8, ITERATIONS), "treated zero-impact share consistent with P(no seed failure) = 0.8",
+            {"share": treated_share})
+    require(treated_share > baseline_share, "the control raises the share of iterations without impact",
+            {"baseline": baseline_share, "treated": treated_share})
     pair = {"baseline_run_id": baseline_run, "treated_run_id": treated_run}
     comparison = expect(api(analyst, "POST", "/api/v1/simulation-comparisons", body=pair), 200, "paired comparison")
     require(comparison.get("paired") is True and comparison.get("method_version") == "PAIRED-SEED-1.0",
@@ -350,13 +397,35 @@ def chain() -> None:
         require(exported.headers.get("X-Content-SHA256") == sha256(exported.raw).hexdigest(), f"result {fmt}: X-Content-SHA256 matches")
         exports[f"result.{fmt}"] = sha256(exported.raw).hexdigest()
         if fmt == "json":
-            require(json.loads(exported.raw)["document"]["run_id"] == treated_run, "JSON export carries the treated run")
+            document = json.loads(exported.raw)["document"]
+            require(document["run_id"] == treated_run, "JSON export carries the treated run")
+            require(document["monte_carlo"].get("zero_impact_share") == treated["monte_carlo"]["zero_impact_share"]
+                    and document["monte_carlo"]["quantiles"].get("p05") == treated["monte_carlo"]["quantiles"]["p05"],
+                    "JSON export: zero-impact share and p05 as in the result")
+            require((document.get("execution_semantics") or {}).get("kind") == "sampled_iterations", "JSON export: execution semantics")
         else:
             require(exported.raw.startswith(b"record_type,entity_id,metric,value\n"), "CSV export header")
+            rows = csv_metrics(exported.raw)
+            require(rows.get(("metadata", "export_schema_version")) == "1.1", "CSV export schema 1.1", rows.get(("metadata", "export_schema_version")))
+            require(rows.get(("monte_carlo", "zero_impact_share")) == treated["monte_carlo"]["zero_impact_share"]
+                    and rows.get(("monte_carlo", "zero_impact_iterations")) == str(treated["monte_carlo"]["zero_impact_iterations"]),
+                    "CSV export: zero-impact share and iterations")
+            require(rows.get(("quantile", "p05")) == treated["monte_carlo"]["quantiles"]["p05"]
+                    and rows.get(("quantile", "p10")) == treated["monte_carlo"]["quantiles"]["p10"], "CSV export: p05 and p10")
+            require(rows.get(("summary", "execution_semantics")) == "sampled_iterations", "CSV export: execution semantics")
         exported = api(analyst, "POST", "/api/v1/simulation-comparisons/export", body=pair, query=f"?format={fmt}")
         require(exported.status == 200, f"export comparison {fmt}", exported.status)
         require(exported.headers.get("X-Content-SHA256") == sha256(exported.raw).hexdigest(), f"comparison {fmt}: X-Content-SHA256 matches")
         exports[f"comparison.{fmt}"] = sha256(exported.raw).hexdigest()
+
+    exported = api(analyst, "GET", "/api/v1/simulation-runs/{run_id}/export", run_id=deterministic_run, query="?format=csv")
+    require(exported.status == 200, "export deterministic result csv", exported.status)
+    rows = csv_metrics(exported.raw)
+    require(rows.get(("summary", "execution_mode")) == "deterministic"
+            and rows.get(("summary", "execution_semantics")) == "conditional_on_initial_failures",
+            "deterministic CSV export: labelled as conditional on the initial failures")
+    require(("monte_carlo", "zero_impact_share") not in rows and ("quantile", "p05") not in rows,
+            "deterministic CSV export: no Monte Carlo rows")
 
     # ------------------------------------------------------------------ 8. risk linked to the model, run and asset
     risk = expect(api(analyst, "POST", "/api/v1/risks", body={
@@ -381,11 +450,22 @@ def chain() -> None:
     for session in (modeler, analyst, admin):
         session.logout()
 
+    # Run ids for the browser check (frontend/e2e-real/pilot-result.spec.ts); ids only, no secret.
+    (WORK / "pilot-runs.json").write_text(json.dumps({
+        "model_id": model_id, "scenario_version_id": scenario_version, "deterministic_parameter_set_id": deterministic_ps,
+        "deterministic_run": deterministic_run, "monte_carlo_run": baseline_run, "legacy_run": repeat_run,
+        "treated_run": treated_run, "baseline_zero_impact_share": mc["zero_impact_share"],
+        "baseline_zero_impact_iterations": mc["zero_impact_iterations"], "iterations": ITERATIONS,
+    }, indent=1) + "\n", encoding="utf-8")
+
     EVIDENCE.update({
         "model": {"components": 4, "dependencies": 3, "business_services": 1, "status": "published"},
         "deterministic": {"impact_score": deterministic["impact_score"], "trace_events": len(trace.get("events", []))},
-        "monte_carlo": {"baseline_impact": baseline["impact_score"], "p50": q["p50"], "p90": q["p90"], "p95": q["p95"],
-                        "ci95": [ci["lower"], ci["upper"]], "reproduced": True},
+        "monte_carlo": {"baseline_impact": baseline["impact_score"], "p05": q["p05"], "p10": q["p10"], "p50": q["p50"],
+                        "p90": q["p90"], "p95": q["p95"], "ci95": [ci["lower"], ci["upper"]], "reproduced": True,
+                        "zero_impact_share": {"baseline": mc["zero_impact_share"], "treated": treated["monte_carlo"]["zero_impact_share"]},
+                        "zero_impact_iterations": {"baseline": mc["zero_impact_iterations"],
+                                                   "treated": treated["monte_carlo"]["zero_impact_iterations"]}},
         "comparison": {k: impact.get(k) for k in ("baseline", "treated", "absolute_reduction", "relative_reduction_percent", "improved")},
         "exports_sha256": exports,
         "risk": {"inherent_score": 20, "residual_score": 10, "linked": ["model", "run", "asset"]},

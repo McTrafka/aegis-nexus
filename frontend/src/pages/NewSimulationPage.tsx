@@ -36,6 +36,7 @@ import {
   type RunKind,
 } from '../lib/simulationLaunch';
 import { ROUTES, workspaceUrl } from '../routes';
+import { DETERMINISTIC_NOTE, DETERMINISTIC_TITLE, MONTE_CARLO_NOTE } from '../lib/executionSemantics';
 
 type StepId = 'model' | 'scenario' | 'parameters' | 'measures' | 'confirm';
 
@@ -48,8 +49,8 @@ const STEPS: Array<{ id: StepId; title: string; question: string; fields: Launch
 ];
 
 const MODE_TEXT: Record<string, { title: string; text: string }> = {
-  deterministic: { title: 'Детерминированный расчёт', text: 'Один расчёт по фиксированным вероятностям: удобно для наглядной цепочки последствий.' },
-  monte_carlo: { title: 'Monte Carlo', text: 'Многократный расчёт со случайными отклонениями: показывает разброс возможных исходов.' },
+  deterministic: { title: 'Детерминированный расчёт', text: DETERMINISTIC_NOTE },
+  monte_carlo: { title: 'Monte Carlo', text: `${MONTE_CARLO_NOTE} Показывает разброс исходов и долю итераций без последствий.` },
 };
 
 const SAFE_NOTE =
@@ -425,6 +426,9 @@ function LaunchWizard() {
                 Перед запуском исправьте:
                 <ul>{Object.values(issues).map((m, i) => <li key={i}>{m}</li>)}</ul>
               </Notice>
+            )}
+            {parameterSet?.mode === 'deterministic' && (
+              <div data-testid="deterministic-semantics"><Notice tone="info"><strong>{DETERMINISTIC_TITLE}.</strong> {DETERMINISTIC_NOTE}</Notice></div>
             )}
             <Notice tone="info">{SAFE_NOTE} Результат — расчётная оценка на модели, а не данные реального инцидента.</Notice>
             {body && (

@@ -36,6 +36,10 @@ export interface CascadeStep {
 }
 
 export interface Quantiles {
+  /** С OpenAPI 0.18.0-working; в результатах, сохранённых раньше, нет (null → «нет данных»). */
+  p05: number | null;
+  /** С OpenAPI 0.18.0-working; в результатах, сохранённых раньше, нет (null → «нет данных»). */
+  p10: number | null;
   p50: number | null;
   p90: number | null;
   p95: number | null;
@@ -52,6 +56,14 @@ export interface NormalizedResult {
   mode: string | null;
   impactScore: number | null;
   quantiles: Quantiles | null;
+  /**
+   * Доля итераций Monte Carlo без влияния (0..1): impact_score итерации — та же величина, по которой
+   * считаются квантили, — равен 0.000000. null — результат без этого поля (сохранён до 0.18.0).
+   */
+  zeroImpactShare: number | null;
+  zeroImpactIterations: number | null;
+  /** execution_semantics.kind (0.18.0): conditional_on_initial_failures | sampled_iterations. */
+  executionSemantics: string | null;
   confidenceInterval: ConfidenceInterval | null;
   mean: number | null;
   stdDev: number | null;
@@ -235,17 +247,24 @@ export function normalizeResult(raw: unknown): NormalizedResult {
   let quantiles: Quantiles | null = null;
   if (isObj(q)) {
     quantiles = {
+      p05: num(q.p05 ?? q['0.05']),
+      p10: num(q.p10 ?? q['0.1']),
       p50: num(q.p50 ?? q['0.5'] ?? q.median),
       p90: num(q.p90 ?? q['0.9']),
       p95: num(q.p95 ?? q['0.95']),
     };
   } else if (num(pick(r, 'p50', 'impact_p50')) !== null) {
-    quantiles = { p50: num(pick(r, 'p50', 'impact_p50')), p90: num(pick(r, 'p90', 'impact_p90')), p95: num(pick(r, 'p95', 'impact_p95')) };
+    quantiles = { p05: num(pick(r, 'p05', 'impact_p05')), p10: num(pick(r, 'p10', 'impact_p10')), p50: num(pick(r, 'p50', 'impact_p50')), p90: num(pick(r, 'p90', 'impact_p90')), p95: num(pick(r, 'p95', 'impact_p95')) };
   } else if (sorted.length) {
-    quantiles = { p50: quantile(sorted, 0.5), p90: quantile(sorted, 0.9), p95: quantile(sorted, 0.95) };
+    quantiles = { p05: quantile(sorted, 0.05), p10: quantile(sorted, 0.1), p50: quantile(sorted, 0.5), p90: quantile(sorted, 0.9), p95: quantile(sorted, 0.95) };
   }
 
-  const ciRaw = pick(r, 'confidence_interval', 'ci', 'monte_carlo.confidence_interval', 'statistics.confidence_interval', 'summary.confidence_interval');
+  const shareRaw = num(pick(r, 'monte_carlo.zero_impact_share'));
+  const zeroImpactShare = shareRaw !== null && shareRaw >= 0 && shareRaw <= 1 ? shareRaw : null;
+  const zeroIterationsRaw = num(pick(r, 'monte_carlo.zero_impact_iterations'));
+  const zeroImpactIterations = zeroIterationsRaw !== null && Number.isInteger(zeroIterationsRaw) && zeroIterationsRaw >= 0 ? zeroIterationsRaw : null;
+
+  const ciRaw = pick(r, 'confidence_interval', 'ci', 'monte_carlo.confidence_interval_95', 'monte_carlo.confidence_interval', 'statistics.confidence_interval', 'summary.confidence_interval');
   let confidenceInterval: ConfidenceInterval | null = null;
   if (Array.isArray(ciRaw) && ciRaw.length === 2) {
     confidenceInterval = { level: 0.95, lower: num(ciRaw[0]), upper: num(ciRaw[1]) };
@@ -280,9 +299,12 @@ export function normalizeResult(raw: unknown): NormalizedResult {
 
   return {
     runId: str(pick(r, 'run_id', 'simulation_run_id', 'id')),
-    mode: str(pick(r, 'mode', 'provenance.mode')),
+    mode: str(pick(r, 'mode', 'execution_semantics.mode', 'parameter_set.mode', 'provenance.mode')),
     impactScore: num(pick(r, 'impact_score', 'impact.score', 'summary.impact_score', 'mean_impact_score', 'statistics.mean')),
     quantiles,
+    zeroImpactShare,
+    zeroImpactIterations,
+    executionSemantics: str(pick(r, 'execution_semantics.kind')),
     confidenceInterval,
     mean: num(pick(r, 'mean', 'statistics.mean', 'summary.mean')) ?? (sorted.length ? sorted.reduce((a, b) => a + b, 0) / sorted.length : null),
     stdDev: num(pick(r, 'std', 'std_dev', 'stddev', 'statistics.std', 'statistics.std_dev', 'summary.std')),

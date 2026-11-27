@@ -84,3 +84,29 @@ def test_monte_carlo_honors_cancellation_callback() -> None:
             progress_callback=lambda completed, total: completed < 3,
             **inputs(),
         )
+
+
+def test_zero_impact_share_and_low_quantiles_use_the_quantile_value() -> None:
+    """Issue #81: an iteration has zero impact when its impact_score (the value of the quantiles) is 0."""
+    data = inputs(Decimal("0.3"))
+    result = run_monte_carlo(master_seed=81, iterations=400, **data)
+    mc = result["monte_carlo"]
+    q = mc["quantiles"]
+    assert set(q) == {"p05", "p10", "p50", "p90", "p95"}
+    assert q["p05"] <= q["p10"] <= q["p50"] <= q["p90"] <= q["p95"]
+    zero = mc["zero_impact_iterations"]
+    assert 0 <= zero <= 400
+    assert mc["zero_impact_share"] == (Decimal(zero) / Decimal(400)).quantize(Decimal("0.000001"))
+    # the seed fails with probability 0.3; without a seed failure nothing is impacted
+    assert Decimal("0.6") <= mc["zero_impact_share"] <= Decimal("0.8")
+    # more than 10 % zero iterations: p05 and p10 are exactly zero
+    assert q["p05"] == q["p10"] == Decimal("0.000000")
+    assert result["quantiles"] == q
+
+
+def test_zero_impact_share_bounds() -> None:
+    always = run_monte_carlo(master_seed=1, iterations=50, **inputs(Decimal("1")))["monte_carlo"]
+    never = run_monte_carlo(master_seed=1, iterations=50, **inputs(Decimal("0")))["monte_carlo"]
+    assert always["zero_impact_iterations"] == 0 and always["zero_impact_share"] == Decimal("0.000000")
+    assert never["zero_impact_iterations"] == 50 and never["zero_impact_share"] == Decimal("1.000000")
+    assert never["quantiles"]["p95"] == Decimal("0.000000")
