@@ -202,6 +202,34 @@ jobs:
           path: .e2e-work/results/
           retention-days: 7
 
+  pilot-chain:
+    # First pilot: one end-to-end chain against a REAL API and PostgreSQL 17 (nothing mocked,
+    # synthetic data, frozen OpenAPI only): import -> publish model -> deterministic run ->
+    # Monte Carlo with a fixed seed (reproduced) -> paired comparison with a protective control
+    # -> publication and exports -> risk linked to model, run and asset. No worker, no LLM, no ML.
+    name: E2E · pilot chain on real backend
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run the pilot chain on a real stack
+        run: bash scripts/run_pilot_chain_real_stack.sh
+
+      - name: Pilot chain evidence
+        if: always()
+        run: sudo cat .e2e-work/pilot/pilot-chain-evidence.json || true
+
+      - name: Upload pilot chain evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pilot-chain-evidence
+          path: .e2e-work/pilot/pilot-chain-evidence.json
+          if-no-files-found: ignore
+          retention-days: 14
+
   release-smoke:
     name: Release · V14 external dataset smoke
     runs-on: ubuntu-latest

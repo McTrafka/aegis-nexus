@@ -5,7 +5,9 @@ aegis_app role, applies every migration in order, and registers three synthetic 
 (one Analyst uploader, two Admin reviewers). Passwords are random and written 0600 into
 $AEGIS_E2E_WORK (never printed, never committed). Synthetic data only.
 
-Env: AEGIS_E2E_ADMIN_DSN (superuser DSN, db=postgres), AEGIS_E2E_WORK (output directory).
+Env: AEGIS_E2E_ADMIN_DSN (superuser DSN, db=postgres), AEGIS_E2E_WORK (output directory),
+optional AEGIS_E2E_ACCOUNTS ("user:Role,user:Role", default: the three accounts below; used by
+scripts/run_pilot_chain_real_stack.sh for its Modeler/Analyst/Admin accounts).
 """
 import os
 import secrets
@@ -27,6 +29,18 @@ MIGRATIONS = [
 ]
 DBNAME = "aegis_e2e"
 ACCOUNTS = (("e2e-uploader", "Analyst"), ("e2e-reviewer-1", "Admin"), ("e2e-reviewer-2", "Admin"))
+ROLES = {"Admin", "Modeler", "Analyst", "Viewer"}
+
+
+def accounts() -> tuple[tuple[str, str], ...]:
+    spec = os.environ.get("AEGIS_E2E_ACCOUNTS", "").strip()
+    if not spec:
+        return ACCOUNTS
+    parsed = tuple(tuple(item.strip().split(":", 1)) for item in spec.split(","))
+    for item in parsed:
+        if len(item) != 2 or not item[0].replace("-", "").isalnum() or item[1] not in ROLES:
+            raise SystemExit(f"AEGIS_E2E_ACCOUNTS: invalid entry {':'.join(item)!r}")
+    return parsed  # type: ignore[return-value]
 
 
 def main() -> None:
@@ -55,7 +69,7 @@ def main() -> None:
         org = uuid.uuid4()
         c.execute("INSERT INTO organization (id, name, organization_type, timezone, status) "
                   "VALUES (%s, 'E2E synthetic org', 'bank', 'UTC', 'active')", (org,))
-        for username, role in ACCOUNTS:
+        for username, role in accounts():
             password = secrets.token_urlsafe(18)
             secret(f"{username}.password", password)
             user = uuid.uuid4()
