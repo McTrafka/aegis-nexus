@@ -51,6 +51,7 @@ def user(engine):
 
     from aegis_nexus.auth import AuthenticatedUser
     from aegis_nexus.permissions import Role
+    from aegis_nexus.security import hash_password
 
     org, user_id = uuid4(), uuid4()
     with engine.begin() as connection:
@@ -61,7 +62,9 @@ def user(engine):
         else:
             org = connection.execute(text("SELECT id FROM organization WHERE status = 'active'")).scalar_one()
         connection.execute(text("INSERT INTO app_user (id, organization_id, username, password_hash, status) "
-                                "VALUES (:id, :org, :name, 'x', 'active')"), {"id": user_id, "org": org, "name": "repro-" + secrets.token_hex(3)})
+                                "VALUES (:id, :org, :name, :hash, 'active')"),
+                           {"id": user_id, "org": org, "name": "repro-" + secrets.token_hex(3),
+                            "hash": hash_password(secrets.token_urlsafe(18))})
     return AuthenticatedUser(id=user_id, organization_id=org, username="repro", roles=frozenset({Role.MODELER}),
                              session_id=uuid4(), csrf_token_hash="x")
 
