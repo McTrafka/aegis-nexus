@@ -20,6 +20,7 @@ import { Card, Checksum, DateTime, EmptyState, Field, Id, KeyValue, Modal, Notic
 import { useToast } from '../components/Toast';
 import { DatasetRegistry } from './DatasetRegistry';
 import { ReviewCard } from './DatasetReview';
+import { InfrastructureApprovalCard } from './InfrastructureApproval';
 import { FeatureMappingCard } from './FeatureMapping';
 import { PreparationJobsCard } from './PreparationJobs';
 import { formatNumber, formatPercent } from '../lib/format';
@@ -368,6 +369,7 @@ function VersionDetail({ versionId }: { versionId: string }) {
         <ReviewCard v={v} />
         <ProvenanceCard versionId={v.id} />
       </div>
+      {v.status !== 'failed' && <InfrastructureApprovalCard v={v} />}
       {v.status === 'approved' && <FeatureMappingCard v={v} />}
       {v.status === 'approved' && <PreparationJobsCard v={v} />}
       <FindingsTable title="Находки приватности" rows={privacy} versionId={v.id} />

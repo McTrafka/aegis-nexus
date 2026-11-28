@@ -1,4 +1,4 @@
-// Пути API строго по contract/openapi-0.19.0-working.json (AEGIS NEXUS API 0.19.0-working).
+// Пути API строго по contract/openapi-0.20.0-working.json (AEGIS NEXUS API 0.20.0-working).
 // Каждый путь проверяется contract-тестом (src/api/contract.test.ts): метод и шаблон
 // должны существовать в OpenAPI. Новые пути добавлять только после появления в контракте.
 
@@ -27,6 +27,7 @@ export const endpoints = {
     versions: (id: string) => `/models/${enc(id)}/versions`,
     components: (id: string) => `/models/${enc(id)}/components`,
     component: (id: string, cid: string) => `/models/${enc(id)}/components/${enc(cid)}`,
+    componentProvenance: (id: string, cid: string) => `/models/${enc(id)}/components/${enc(cid)}/provenance`,
     dependencies: (id: string) => `/models/${enc(id)}/dependencies`,
     dependency: (id: string, did: string) => `/models/${enc(id)}/dependencies/${enc(did)}`,
   },
@@ -74,6 +75,7 @@ export const endpoints = {
     preview: (id: string) => `/imports/${enc(id)}/preview`,
     commit: (id: string) => `/imports/${enc(id)}/commit`,
     llmDraft: '/imports/llm-draft',
+    fromDatasetVersion: '/imports/from-dataset-version',
     llmDraftJob: (id: string) => `/imports/llm-draft/${enc(id)}`,
     llmDraftAccept: (id: string) => `/imports/llm-draft/${enc(id)}/accept`,
   },
@@ -90,6 +92,10 @@ export const endpoints = {
     reviewSubmission: (versionId: string) => `/ml/external-datasets/versions/${enc(versionId)}/review-submission`,
     reviewHistory: (versionId: string) => `/ml/external-datasets/versions/${enc(versionId)}/review-history`,
     reviewDecisions: (versionId: string) => `/ml/external-datasets/versions/${enc(versionId)}/review-decisions`,
+    infrastructureApproval: (versionId: string) => `/ml/external-datasets/versions/${enc(versionId)}/infrastructure-approval`,
+    infrastructureSubmission: (versionId: string) => `/ml/external-datasets/versions/${enc(versionId)}/infrastructure-approval/submission`,
+    infrastructureDecisions: (versionId: string) => `/ml/external-datasets/versions/${enc(versionId)}/infrastructure-approval/decisions`,
+    infrastructureRevocation: (versionId: string) => `/ml/external-datasets/versions/${enc(versionId)}/infrastructure-approval/revocation`,
     reprofilingJobs: (versionId: string) => `/ml/external-datasets/versions/${enc(versionId)}/reprofiling-jobs`,
     detectorRules: '/ml/external-datasets/detector-rules',
   },

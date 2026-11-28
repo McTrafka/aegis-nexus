@@ -1,5 +1,5 @@
 // Подмена API для Playwright (в production-сборку не попадает).
-// Каждый запрос UI проверяется против OpenAPI 0.19.0-working, каждая фикстура — против схемы ответа.
+// Каждый запрос UI проверяется против OpenAPI 0.20.0-working, каждая фикстура — против схемы ответа.
 
 import type { Page, Route } from '@playwright/test';
 import { readFileSync } from 'node:fs';
@@ -7,7 +7,7 @@ import { validateRequest, validateValue, type OpenApiDoc } from '../src/api/open
 
 // Playwright загружает e2e как ESM: импорт JSON без import attributes в Node 22 запрещён,
 // поэтому контракт читается из файла.
-const spec = JSON.parse(readFileSync(new URL('../contract/openapi-0.19.0-working.json', import.meta.url), 'utf8')) as OpenApiDoc;
+const spec = JSON.parse(readFileSync(new URL('../contract/openapi-0.20.0-working.json', import.meta.url), 'utf8')) as OpenApiDoc;
 const T0 = '2026-11-04T08:00:00Z';
 const ORG = '00000000-0000-4000-8000-000000000000';
 const U = '00000000-0000-4000-8000-0000000000aa';
@@ -96,6 +96,8 @@ const dependencies = LINKS.map(([p, d, t], i) =>
   fx('DependencyRead', { id: did(i + 1), model_id: M, provider_id: byKey(p), dependent_id: byKey(d), dependency_type: t, weight: '0.8', propagation_probability: '0.5', delay_steps: 1, created_at: T0, updated_at: T0 }),
 );
 export const COMPONENT_KEY = 'fw';
+export const DATASET_SOURCE_VERSION = 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcd60';
+export const DATASET_SOURCE_SHA = '3c12b546d15ee50e0089e84dc8d7fe554be697ac3215a14a9c4733bc19a6b072';
 
 const SCEN = [
   ['Фишинг и компрометация', 'Целевой фишинг и первичный доступ'],
@@ -436,6 +438,13 @@ export async function mockApi(pg: Page, opts: MockOptions = {}) {
     }
     if (p === `/models/${M}/archive`) return json(route, { status: 409, title: 'Conflict', code: 'model.etag_mismatch', detail: 'Model was modified', correlation_id: 'corr-409' }, 409);
     if (p === `/models/${M}/components`) return json(route, page('ComponentPage', components));
+    // 0.20.0 (issue #83): источник актива — «База данных» из одобренного внешнего набора, остальные — ручной ввод
+    if (p.startsWith(`/models/${M}/components/`) && p.endsWith('/provenance')) {
+      const fromDataset = p.includes(byKey('db'));
+      return json(route, fx('ComponentProvenancePage', { items: [fromDataset
+        ? { source_type: 'csv', source_ref: `external-dataset-version:${DATASET_SOURCE_VERSION};sha256:${DATASET_SOURCE_SHA}`, observed_at: T0, confidence: '1', verification_status: 'reviewed', verified_by_role: null, field_name: null, note: 'Dataset version v1', source_dataset_version_id: DATASET_SOURCE_VERSION, source_sha256: DATASET_SOURCE_SHA }
+        : { source_type: 'manual', source_ref: null, observed_at: T0, confidence: '0.8', verification_status: 'unverified', verified_by_role: null, field_name: null, note: null, source_dataset_version_id: null, source_sha256: null }] }));
+    }
     if (p === `/models/${M}/dependencies`) return json(route, page('DependencyPage', dependencies));
     if (p.startsWith(`/models/${M2}/`)) return json(route, page(p.endsWith('components') ? 'ComponentPage' : 'DependencyPage', []));
     // --- scenario / parameter set editors ---

@@ -1,18 +1,19 @@
 // Рабочая панель → «Инфраструктура»: цифровая модель инфраструктуры для пользователя.
 // Только чтение: GET /models, GET /models/{id}/components (до 5 страниц по 200),
-// GET /models/{id}/dependencies. Опубликованные модели; без редактирования, UUID и
+// GET /models/{id}/dependencies, GET …/components/{id}/provenance (источник актива). Опубликованные модели; без редактирования, UUID и
 // технических деталей. Изменения и импорт — в Технической консоли.
 
 import { useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { useAllComponents, useDependencies, useModels } from '../api/queries';
+import { useAllComponents, useComponentProvenance, useDependencies, useModels } from '../api/queries';
 import type { ComponentRead } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import { canReadAnyModel, canReadModelContent, rolesAllowed } from '../auth/rbac';
 import { Kpi } from '../components/blocks';
 import { ErrorPanel } from '../components/ErrorPanel';
 import { Icon } from '../components/Icon';
-import { Card, EmptyState, KeyValue, Notice, PageHeader, Spinner, StatusBadge } from '../components/ui';
+import { Card, DateTime, EmptyState, KeyValue, Notice, PageHeader, Spinner, StatusBadge } from '../components/ui';
+import { assetSources } from '../lib/infrastructureApproval';
 import { isApiError } from '../api/problem';
 import {
   assetPassport,
@@ -49,6 +50,38 @@ function LinkedList({ items, empty, onSelect }: { items: LinkedAsset[]; empty: s
   );
 }
 
+/** «Источник» паспорта актива (0.20.0): откуда взяты данные актива. */
+function AssetSource({ asset }: { asset: ComponentRead }) {
+  const provenance = useComponentProvenance(asset.model_id, asset.id);
+  const sources = assetSources(provenance.data?.items);
+  return (
+    <div data-testid="asset-source">
+      <h3 className="ws-passport__h">Источник</h3>
+      {provenance.isLoading ? (
+        <Spinner inline label="Загрузка источника…" />
+      ) : provenance.error ? (
+        <p className="muted small">Источник недоступен.</p>
+      ) : !sources.length ? (
+        <p className="muted small">Источник не указан.</p>
+      ) : (
+        <ul className="linked-assets">
+          {sources.map((s, i) => (
+            <li key={i} data-testid={s.fromDataset ? 'asset-source-dataset' : 'asset-source-other'}>
+              {s.label}
+              <span className="muted small"> — {s.verified}, <DateTime value={s.observedAt} /></span>
+              {s.sha256 && (
+                <div className="muted small">
+                  Контрольная сумма файла: <span className="mono" title={s.sha256} data-testid="asset-source-sha">{s.shortSha}</span>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function Passport({ asset, onSelect, deps, byId }: { asset: ComponentRead | null; onSelect: (id: string) => void; deps: Parameters<typeof assetPassport>[1]; byId: Map<string, ComponentRead> }) {
   if (!asset) return <EmptyState>Выберите актив на карте</EmptyState>;
   const p = assetPassport(asset, deps, byId);
@@ -76,6 +109,7 @@ function Passport({ asset, onSelect, deps, byId }: { asset: ComponentRead | null
       <LinkedList items={p.dependsOn} empty="Не зависит от других активов модели." onSelect={onSelect} />
       <h3 className="ws-passport__h">Что от него зависит</h3>
       <LinkedList items={p.dependents} empty="Другие активы от него не зависят." onSelect={onSelect} />
+      <AssetSource asset={asset} />
     </div>
   );
 }

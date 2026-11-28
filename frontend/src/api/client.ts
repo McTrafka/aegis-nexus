@@ -104,6 +104,12 @@ import type {
   UntypedObject,
   UserSummary,
   VersionResponse,
+  ComponentProvenancePage,
+  ImportFromDatasetCreate,
+  ImportFromDatasetCreated,
+  InfrastructureApprovalRead,
+  InfrastructureDecisionCreate,
+  InfrastructureRevocationCreate,
 } from './types';
 
 /** Копирует только перечисленные поля схемы и отбрасывает undefined. */
@@ -244,6 +250,9 @@ export const api = {
       ),
     remove: (modelId: string, componentId: string, etag: string | null) =>
       apiRequest<null>(E.models.component(modelId, componentId), { method: 'DELETE', ifMatch: etag }).then(() => undefined),
+    /** Источник данных актива (0.20.0): например, версия внешнего набора и sha256 его файла. */
+    provenance: (modelId: string, componentId: string, signal?: AbortSignal) =>
+      data(apiRequest<ComponentProvenancePage>(E.models.componentProvenance(modelId, componentId), { signal })),
   },
 
   dependencies: {
@@ -377,6 +386,13 @@ export const api = {
     validate: (id: string) => data(apiRequest<ImportValidationAccepted>(E.imports.validate(id), { method: 'POST' })),
     preview: (id: string, signal?: AbortSignal) => data(apiRequest<ImportPreview>(E.imports.preview(id), { signal })),
     commit: (id: string) => data(apiRequest<ImportCommitted>(E.imports.commit(id), { method: 'POST' })),
+    /** Обычный импорт (validate → preview → commit) из версии набора с действующим одобрением
+     *  infrastructure_model; 409 infrastructure_dataset.not_approved иначе (ML-одобрение не считается). */
+    fromDatasetVersion: (body: ImportFromDatasetCreate) =>
+      data(apiRequest<ImportFromDatasetCreated>(E.imports.fromDatasetVersion, {
+        method: 'POST',
+        json: body.model_name ? pickFields(body, ['dataset_version_id', 'model_name']) : pickFields(body, ['dataset_version_id']),
+      })),
     /** Экспериментальный AI-черновик: ставит фоновую задачу (202), результат — через llmDraftJob. */
     llmDraftCreate: (text: string, name?: string) =>
       data(apiRequest<LlmDraftJobAccepted>(E.imports.llmDraft, { method: 'POST', json: name ? { text, name } : { text } })),
@@ -440,6 +456,18 @@ export const api = {
     // Admin; два независимых approve утверждают версию, один reject отклоняет сразу.
     decideReview: (versionId: string, body: ExternalDatasetReviewDecisionCreate) =>
       data(apiRequest<ExternalDatasetReviewHistoryRead>(E.externalDatasets.reviewDecisions(versionId), { method: 'POST', json: pickFields(body, ['decision', 'rationale']) })),
+    // 0.20.0 (issue #83): одобрение для infrastructure_model — отдельно от ML-рассмотрения выше.
+    infrastructureApproval: (versionId: string, signal?: AbortSignal) =>
+      data(apiRequest<InfrastructureApprovalRead>(E.externalDatasets.infrastructureApproval(versionId), { signal })),
+    /** Только создатель версии; сервер проверяет схему CSV, provenance (cyber_risk_modelling) и находки. */
+    submitInfrastructure: (versionId: string) =>
+      data(apiRequest<InfrastructureApprovalRead>(E.externalDatasets.infrastructureSubmission(versionId), { method: 'POST' })),
+    /** Два разных одобряющих, не загрузчик, не создатель и не отправитель. */
+    decideInfrastructure: (versionId: string, body: InfrastructureDecisionCreate) =>
+      data(apiRequest<InfrastructureApprovalRead>(E.externalDatasets.infrastructureDecisions(versionId), { method: 'POST', json: pickFields(body, ['decision', 'rationale']) })),
+    /** Отзыв блокирует новые импорты и commit ещё не завершённых. */
+    revokeInfrastructure: (versionId: string, body: InfrastructureRevocationCreate) =>
+      data(apiRequest<InfrastructureApprovalRead>(E.externalDatasets.infrastructureRevocation(versionId), { method: 'POST', json: pickFields(body, ['reason']) })),
   },
   // V14.6a: допуск к внешнему обучению и feature mapping. Обучение на внешних данных отключено —
   // эндпоинтов обучения, моделей, inference и публикации нет.
@@ -578,6 +606,12 @@ export const USED_OPERATIONS: ReadonlyArray<{ method: string; path: string; purp
   { method: 'POST', path: '/api/v1/imports/{import_id}/validate', purpose: 'Проверка импорта' },
   { method: 'GET', path: '/api/v1/imports/{import_id}/preview', purpose: 'Предпросмотр и отчёт проверки' },
   { method: 'POST', path: '/api/v1/imports/{import_id}/commit', purpose: 'Создание draft-модели из импорта' },
+  { method: 'POST', path: '/api/v1/imports/from-dataset-version', purpose: 'Импорт из версии набора, одобренной для infrastructure_model (0.20.0)' },
+  { method: 'GET', path: '/api/v1/models/{model_id}/components/{component_id}/provenance', purpose: 'Источник данных актива (0.20.0)' },
+  { method: 'GET', path: '/api/v1/ml/external-datasets/versions/{version_id}/infrastructure-approval', purpose: 'Одобрение для infrastructure_model (0.20.0)' },
+  { method: 'POST', path: '/api/v1/ml/external-datasets/versions/{version_id}/infrastructure-approval/submission', purpose: 'Отправка на одобрение для infrastructure_model (0.20.0)' },
+  { method: 'POST', path: '/api/v1/ml/external-datasets/versions/{version_id}/infrastructure-approval/decisions', purpose: 'Решение по infrastructure_model (0.20.0)' },
+  { method: 'POST', path: '/api/v1/ml/external-datasets/versions/{version_id}/infrastructure-approval/revocation', purpose: 'Отзыв одобрения infrastructure_model (0.20.0)' },
   { method: 'POST', path: '/api/v1/imports/llm-draft', purpose: 'AI-черновик графа из текста (фоновая задача, экспериментально)' },
   { method: 'GET', path: '/api/v1/imports/llm-draft/{job_id}', purpose: 'Статус и результат AI-черновика' },
   { method: 'POST', path: '/api/v1/imports/llm-draft/{job_id}/accept', purpose: 'Аудит принятия проверенного AI-черновика' },

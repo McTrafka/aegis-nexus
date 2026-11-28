@@ -715,3 +715,39 @@ export function useCancelPreparation(versionId: string) {
     onSettled: () => qc.invalidateQueries({ queryKey: ['ext-preparations', versionId] }),
   });
 }
+
+// ---- 0.20.0 (issue #83): одобрение для infrastructure_model, импорт из набора, источник актива
+export function useInfrastructureApproval(versionId: string | null | undefined) {
+  return useQuery({
+    queryKey: ['ext-infra-approval', versionId],
+    queryFn: ({ signal }) => api.externalDatasets.infrastructureApproval(versionId as string, signal),
+    enabled: !!versionId,
+    retry: false,
+  });
+}
+function useInfrastructureMutation<T>(versionId: string, fn: (body: T) => ReturnType<typeof api.externalDatasets.infrastructureApproval>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: fn,
+    onSuccess: (state) => qc.setQueryData(['ext-infra-approval', versionId], state),
+    // 409 (смена состояния, повторный голос): перечитать актуальное состояние
+    onError: () => qc.invalidateQueries({ queryKey: ['ext-infra-approval', versionId] }),
+  });
+}
+export const useSubmitInfrastructure = (versionId: string) =>
+  useInfrastructureMutation<void>(versionId, () => api.externalDatasets.submitInfrastructure(versionId));
+export const useDecideInfrastructure = (versionId: string) =>
+  useInfrastructureMutation<{ decision: 'approved' | 'rejected'; rationale: string }>(versionId, (body) => api.externalDatasets.decideInfrastructure(versionId, body));
+export const useRevokeInfrastructure = (versionId: string) =>
+  useInfrastructureMutation<{ reason: string }>(versionId, (body) => api.externalDatasets.revokeInfrastructure(versionId, body));
+export function useImportFromDataset() {
+  return useMutation({ mutationFn: (body: { dataset_version_id: string; model_name?: string | null }) => api.imports.fromDatasetVersion(body) });
+}
+export function useComponentProvenance(modelId: string | null | undefined, componentId: string | null | undefined, enabled = true) {
+  return useQuery({
+    queryKey: ['component-provenance', modelId, componentId],
+    queryFn: ({ signal }) => api.components.provenance(modelId as string, componentId as string, signal),
+    enabled: enabled && !!modelId && !!componentId,
+    retry: false,
+  });
+}
