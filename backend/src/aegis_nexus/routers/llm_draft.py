@@ -195,7 +195,7 @@ def create_llm_draft(
             try:
                 _audit(
                     user, correlation_id, action="imports.llm_draft", object_type="import_draft",
-                    object_id=job.id, result="failure",
+                    object_id=job.id, result="failed",
                     details={"llm_model": settings.llm_model, "error": exc.code, "input_chars": job.input_chars},
                 )
             except Exception:  # noqa: BLE001
