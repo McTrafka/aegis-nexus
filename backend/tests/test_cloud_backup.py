@@ -126,7 +126,7 @@ def test_backup_success_format_modes_and_manifest(stack: dict) -> None:
     manifest = json.loads((backup / "manifest.json").read_text())
     assert manifest["format"] == "aegis-cloud-backup/1"
     assert manifest["release_commit"] == stack["commit"]
-    assert manifest["database"]["migrations"].split(",")[-1] == "0014"
+    assert manifest["database"]["migrations"].split(",")[-1] == "0015"
     assert manifest["database"]["owner_acl_fingerprint"] == "0123456789abcdef0123456789abcdef|240"
     assert manifest["versions"] == {"api": "0.16.2-working", "postgres_server": "17.6"}
     assert manifest["openapi_sha256"] == "ab" * 32
