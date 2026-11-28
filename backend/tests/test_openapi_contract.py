@@ -17,10 +17,10 @@ def test_frozen_v1_paths_remain_available_in_extended_runtime() -> None:
 
 
 def test_runtime_snapshot_matches_application() -> None:
-    snapshot = Path(aegis_nexus.__file__).with_name("openapi-v1.10.json")
+    snapshot = Path(aegis_nexus.__file__).with_name("openapi-v1.11.json")
     expected = json.loads(snapshot.read_text(encoding="utf-8"))
     assert expected == app.openapi()
-    assert expected["info"]["version"] == "0.19.0-working"
+    assert expected["info"]["version"] == "0.20.0-working"
     assert "/api/v1/risks" in expected["paths"]
     assert "/api/v1/risk-dashboard" in expected["paths"]
 
@@ -270,15 +270,15 @@ def test_llm_draft_contract_labels_ai_output_and_is_async() -> None:
 
 
 def test_contract_version_and_copies_are_in_sync() -> None:
-    """The runtime reports 0.16.2 (database hardening), the published contract is 0.19.0-working."""
+    """The runtime reports 0.16.2 (database hardening), the published contract is 0.20.0-working."""
     from aegis_nexus.settings import Settings, get_settings
 
     assert get_settings().app_version == "0.16.2-working"
-    assert Settings.api_contract_version == "0.19.0-working"
+    assert Settings.api_contract_version == "0.20.0-working"
     current = app.openapi()
-    assert current["info"]["version"] == "0.19.0-working"
-    snapshot = Path(aegis_nexus.__file__).with_name("openapi-v1.10.json")
-    frontend = Path(aegis_nexus.__file__).resolve().parents[3] / "frontend" / "contract" / "openapi-0.19.0-working.json"
+    assert current["info"]["version"] == "0.20.0-working"
+    snapshot = Path(aegis_nexus.__file__).with_name("openapi-v1.11.json")
+    frontend = Path(aegis_nexus.__file__).resolve().parents[3] / "frontend" / "contract" / "openapi-0.20.0-working.json"
     assert json.loads(snapshot.read_text(encoding="utf-8")) == current
     if frontend.exists():  # not present inside the server test image
         assert json.loads(frontend.read_text(encoding="utf-8")) == current
@@ -331,7 +331,7 @@ EXPLANATION_SCHEMAS = {
 def test_0_19_0_contract_is_additive_over_v1_9() -> None:
     """0.19.0 (issue #84) only adds the two LLM explanation operations and their schemas."""
     previous = json.loads(Path(aegis_nexus.__file__).with_name("openapi-v1.9.json").read_text(encoding="utf-8"))
-    current = app.openapi()
+    current = json.loads(Path(aegis_nexus.__file__).with_name("openapi-v1.10.json").read_text(encoding="utf-8"))  # 0.19.0 snapshot
     for path, operations in previous["paths"].items():
         assert set(current["paths"][path]) == set(operations), path
         for method, operation in operations.items():
@@ -344,7 +344,7 @@ def test_0_19_0_contract_is_additive_over_v1_9() -> None:
 
 
 def test_explanation_contract_is_async_labelled_and_closed() -> None:
-    current = app.openapi()
+    current = json.loads(Path(aegis_nexus.__file__).with_name("openapi-v1.10.json").read_text(encoding="utf-8"))  # 0.19.0 snapshot
     post = current["paths"]["/api/v1/simulation-runs/{run_id}/explanations"]["post"]
     assert "202" in post["responses"] and "200" not in post["responses"]
     assert "requestBody" not in post  # nothing the user types reaches the model
@@ -356,3 +356,37 @@ def test_explanation_contract_is_async_labelled_and_closed() -> None:
     assert templates == {"mode_meaning", "overall_impact", "typical_and_tail", "low_tail", "no_impact_share",
                          "asset_affected", "service_affected"}
     assert schemas["ExplanationFact"]["additionalProperties"] is False
+
+
+INFRASTRUCTURE_DATASET_PATHS = {
+    "/api/v1/ml/external-datasets/versions/{version_id}/infrastructure-approval": {"get"},
+    "/api/v1/ml/external-datasets/versions/{version_id}/infrastructure-approval/submission": {"post"},
+    "/api/v1/ml/external-datasets/versions/{version_id}/infrastructure-approval/decisions": {"post"},
+    "/api/v1/ml/external-datasets/versions/{version_id}/infrastructure-approval/revocation": {"post"},
+    "/api/v1/imports/from-dataset-version": {"post"},
+    "/api/v1/models/{model_id}/components/{component_id}/provenance": {"get"},
+}
+INFRASTRUCTURE_DATASET_SCHEMAS = {
+    "InfrastructureApprovalRead", "InfrastructureDecisionCreate", "InfrastructureDecisionRead",
+    "InfrastructureRecordCounts", "InfrastructureReviewRead", "InfrastructureRevocationCreate",
+    "ImportFromDatasetCreate", "ImportFromDatasetCreated", "ComponentProvenancePage", "ComponentProvenanceRead",
+}
+
+
+def test_0_20_0_contract_is_additive_over_v1_10() -> None:
+    """0.20.0 (issue #83) only adds the infrastructure_model approval, the import from an approved dataset
+    version and the component provenance read; every 0.19.0 operation and schema is unchanged."""
+    previous = json.loads(Path(aegis_nexus.__file__).with_name("openapi-v1.10.json").read_text(encoding="utf-8"))
+    current = app.openapi()
+    for path, operations in previous["paths"].items():
+        assert set(current["paths"][path]) == set(operations), path
+        for method, operation in operations.items():
+            assert current["paths"][path][method] == operation, (method, path)
+    for name, schema in previous["components"]["schemas"].items():
+        assert current["components"]["schemas"][name] == schema, name
+    added = {path: set(ops) for path, ops in current["paths"].items() if path not in previous["paths"]}
+    assert added == INFRASTRUCTURE_DATASET_PATHS
+    assert set(current["components"]["schemas"]) - set(previous["components"]["schemas"]) == INFRASTRUCTURE_DATASET_SCHEMAS
+    approval = current["components"]["schemas"]["InfrastructureApprovalRead"]["properties"]
+    assert approval["purpose"]["const"] == "infrastructure_model"
+    assert current["components"]["schemas"]["InfrastructureReviewRead"]["properties"]["records_schema"]["const"] == "infrastructure-records-1.0"

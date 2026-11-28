@@ -209,6 +209,9 @@ jobs:
     # -> publication and exports -> risk linked to model, run and asset. No worker, no LLM, no ML.
     # Issue #81: p05/p10, the zero-impact share and the deterministic label, also in a real browser
     # (frontend/e2e-real/pilot-result.spec.ts), including a result stored without the 0.18.0 fields.
+    # Issue #83: synthetic CSV -> two approvals for infrastructure_model -> model -> Monte Carlo
+    # (scripts/pilot_dataset_chain_e2e.py); refusals for an ML-only approval, a revocation, an open
+    # finding and another organization; the asset source in a real browser (pilot-dataset-source.spec.ts).
     name: E2E · pilot chain on real backend
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -221,14 +224,20 @@ jobs:
 
       - name: Pilot chain evidence
         if: always()
-        run: sudo cat .e2e-work/pilot/pilot-chain-evidence.json || true
+        run: |
+          sudo cat .e2e-work/pilot/pilot-chain-evidence.json || true
+          sudo cat .e2e-work/pilot/pilot-dataset-evidence.json || true
+          sudo cat .e2e-work/pilot/pilot-dataset-evidence-foreign.json || true
 
       - name: Upload pilot chain evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: pilot-chain-evidence
-          path: .e2e-work/pilot/pilot-chain-evidence.json
+          path: |
+            .e2e-work/pilot/pilot-chain-evidence.json
+            .e2e-work/pilot/pilot-dataset-evidence.json
+            .e2e-work/pilot/pilot-dataset-evidence-foreign.json
           if-no-files-found: ignore
           retention-days: 14
 
@@ -330,6 +339,7 @@ jobs:
               "0009_external_training_mapping.sql", "0010_external_mapping_continuous_target.sql",
               "0011_external_dataset_reprofiling.sql", "0012_external_training_prep_worker.sql",
               "0013_security_definer_hardening.sql", "0014_security_definer_owner_hardening.sql",
+              "0015_infrastructure_dataset_approval.sql",
           ]
           with psycopg.connect(admin.replace("dbname=postgres", "dbname=aegis_smoke"), autocommit=True) as c:
               for migration in migrations:
@@ -1013,7 +1023,7 @@ jobs:
 
   cloud-install:
     # Cloud demo fresh install (install_cloud_demo.sh) end to end on this ephemeral runner:
-    # real Docker builds, PostgreSQL 17, migrations 0001-0014, API, frontend, edge and the
+    # real Docker builds, PostgreSQL 17, migrations 0001-0015, API, frontend, edge and the
     # certbot deploy hook. OS-level doubles only (SELinux, firewalld, systemd, sshd, DNS, disk)
     # and a certbot double: no ACME request, no host firewall or systemd change.
     name: Cloud demo · fresh install
@@ -1031,7 +1041,7 @@ jobs:
 
   cloud-backup:
     # PR 4: backup of the cloud demo database WITH owners and ACLs, then restore verification in a
-    # NEW temporary PostgreSQL 17 (roles, owners, ACLs, migrations 0001-0014 and the unchanged
+    # NEW temporary PostgreSQL 17 (roles, owners, ACLs, migrations 0001-0015 and the unchanged
     # scripts/v14_6b2_restore_verify.sh), then the manual recovery of README 10.5 onto a second,
     # fresh stand on the same runner after the source stand and its PostgreSQL image are removed. Real failures too: pg_dump / pg_dumpall errors, no space
     # (tmpfs), damaged dump, wrong sha256, failed restore. The production containers and database

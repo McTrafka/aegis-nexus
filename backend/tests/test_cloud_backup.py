@@ -262,7 +262,7 @@ def dump_replaced_resealed_sums_only(backup: Path) -> None:
         (extra_file, "must contain exactly"),
         (sums_missing_entry, "SHA256SUMS must list exactly"),
         (dump_replaced_resealed_sums_only, "manifest.json does not match"),
-        (wrong_registry_resealed, "expected 0001-0014"),
+        (wrong_registry_resealed, "expected 0001-0015"),
     ],
 )
 def test_restore_verify_refuses_damaged_backups_before_starting_a_server(stack: dict, damage, message: str) -> None:
@@ -310,7 +310,7 @@ def test_restore_verify_start_failure_cleans_up_and_records_fail(stack: dict) ->
     data = json.loads(evidence.read_text())
     assert data["result"] == "FAIL" and data["failed_step"] == "temporary server"
     assert data["checks_passed"][:3] == ["SHA256SUMS: aegis_nexus.dump, roles.sql, files.tar, manifest.json",
-                                         "manifest.json: format, file checksums, migrations 0001-0014",
+                                         "manifest.json: format, file checksums, migrations 0001-0015",
                                          "files.tar = storage inventory (0 stored object(s), sha256 recomputed)"]
     assert not list(stack["tmp"].glob("aegis-restore-verify.*")), "the temporary data directory must be removed"
     assert_no_secret(stack, result.stdout, result.stderr)

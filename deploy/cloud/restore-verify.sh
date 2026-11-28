@@ -16,7 +16,7 @@
 #   5. pg_restore --create --exit-on-error: database, owners and ACLs as in the dump (including the
 #      database-level REVOKE TEMPORARY of 0013); database owner and privileges == manifest;
 #   6. owner/ACL fingerprint == manifest (taken from the live database at backup time),
-#      schema_migrations == 0001-0014 == manifest, public tables == manifest; every stored-file
+#      schema_migrations == 0001-0015 == manifest, public tables == manifest; every stored-file
 #      reference of the restored rows (ml_dataset_asset, import_job) is in files.tar;
 #   7. the existing scripts/v14_6b2_restore_verify.sh, run unchanged against the temporary server
 #      (AEGIS_PG_LOCAL=1 with psql/pg_restore/createdb/dropdb shims): second restore into a temporary
@@ -184,10 +184,10 @@ STEP="compare"
 FINGERPRINT_SQL="$(fingerprint_sql "$REPO_DIR")"
 [[ "$(scratch_sql <<<"$FINGERPRINT_SQL")" == "$FINGERPRINT" ]] || fail "owners/ACLs of the restored database differ from the live database at backup time"
 [[ "$(scratch_sql <<<"SELECT string_agg(version, ',' ORDER BY version) FROM schema_migrations")" == "$EXPECTED_REGISTRY" ]] \
-    || fail "schema_migrations of the restored database is not 0001-0014"
+    || fail "schema_migrations of the restored database is not 0001-0015"
 [[ "$(scratch_sql <<<"SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public'")" == "$TABLES" ]] \
     || fail "public table count differs from the manifest"
-pass "owner/ACL fingerprint = live database at backup time (${FINGERPRINT#*|} entries); migrations 0001-0014; $TABLES public tables"
+pass "owner/ACL fingerprint = live database at backup time (${FINGERPRINT#*|} entries); migrations 0001-0015; $TABLES public tables"
 # Every stored file a row of the restored database refers to is in files.tar with the same digest.
 scratch_sql <<<"$STORAGE_REFS_SQL" > "$WORK/refs" || fail "cannot list the stored-file references"
 python3 -I "$BACKUP_FILES_PY" covers "$WORK/refs" "$BACKUP/manifest.json" || fail "the backup does not contain every file its rows refer to"

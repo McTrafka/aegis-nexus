@@ -10,6 +10,7 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, Depends, File, Request, UploadFile
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 
 from aegis_nexus.audit import append_audit
 from aegis_nexus.auth import AuthenticatedUser, current_user_from_request, validate_csrf
@@ -510,10 +511,23 @@ def commit_import(
                 title="Import state changed",
                 detail="The import job changed while commit was being prepared",
             )
-        connection.execute(
-            text("UPDATE import_job SET status = 'committing' WHERE id = :id"),
-            {"id": import_id},
-        )
+        try:
+            with connection.begin_nested():
+                connection.execute(
+                    text("UPDATE import_job SET status = 'committing' WHERE id = :id"),
+                    {"id": import_id},
+                )
+        except DBAPIError as exc:
+            # 0015: an import created from a dataset version needs the active infrastructure_model
+            # approval again at commit time; a revocation in between blocks the commit.
+            if getattr(getattr(exc, "orig", None), "sqlstate", None) == "23514":
+                raise ProblemException(
+                    status=409,
+                    code="infrastructure_dataset.not_approved",
+                    title="No active infrastructure_model approval",
+                    detail="The source dataset version is no longer approved for infrastructure_model",
+                ) from exc
+            raise
         model_id = commit_envelope(connection, envelope=envelope, user=user)
         connection.execute(
             text(

@@ -9,7 +9,7 @@
 #   ... bash install_cloud_demo.sh --verify               # read-only post-install checks
 #   optional: --harden-ssh (sshd drop-in: keys only; reload, never restart)
 #
-# Stack: PostgreSQL 17, API 0.16.2-working, frontend 0.9.0-working, migrations 0001-0014, the
+# Stack: PostgreSQL 17, API 0.16.2-working, frontend 0.9.0-working, migrations 0001-0015, the
 # cloud overlay (compose.cloud.yaml) with the edge proxy as the only published service (80/443).
 # The prepare worker and the LLM draft stay off; compose.worker.yaml and compose.llm.yaml are
 # never used. Secrets are generated once into files (0600), never passed as arguments, never
@@ -26,7 +26,7 @@ readonly API_IMAGE="aegis-nexus-api:0.16.2-working"
 readonly FRONTEND_IMAGE="aegis-nexus-frontend:0.9.0-working"
 readonly POSTGRES_IMAGE="postgres:17-alpine"
 readonly EDGE_IMAGE="nginxinc/nginx-unprivileged:1.27.5-alpine@sha256:65e3e85dbaed8ba248841d9d58a899b6197106c23cb0ff1a132b7bfe0547e4c0"
-readonly CONTRACT_FILE="frontend/contract/openapi-0.19.0-working.json"
+readonly CONTRACT_FILE="frontend/contract/openapi-0.20.0-working.json"
 readonly MIN_COMPOSE="2.24.0"
 readonly MIN_FREE_GIB=20
 readonly CERT_MIN_DAYS=30
@@ -59,8 +59,9 @@ readonly MIGRATIONS=(
   "0012_external_training_prep_worker.sql|v:0012|3c3e07c8a2da4f7a54511f383cddf3cd459b078d431eb9a371df063a7e28ecde"
   "0013_security_definer_hardening.sql|v:0013|3c65d282887b808259df4bd1707a6631382a9cc45eee76ee3160f88ae75afc9e"
   "0014_security_definer_owner_hardening.sql|v:0014|0e5d45aedeca4c901a7e94b4c70e97c8939e6709f4bcf43a204470dee767a905"
+  "0015_infrastructure_dataset_approval.sql|v:0015|3c12b546d15ee50e0089e84dc8d7fe554be697ac3215a14a9c4733bc19a6b072"
 )
-readonly EXPECTED_REGISTRY="0001,0002,0002-ml-foundation,0003-risk-response,0004,0005,0006,0007,0008,0009,0010,0011,0012,0013,0014"
+readonly EXPECTED_REGISTRY="0001,0002,0002-ml-foundation,0003-risk-response,0004,0005,0006,0007,0008,0009,0010,0011,0012,0013,0014,0015"
 
 # ------------------------------------------------------------------------------ parameters
 RELEASE="${AEGIS_RELEASE_COMMIT:-}"
@@ -732,7 +733,7 @@ migration_applied() {
 }
 
 step_migrations() {
-    section "MIGRATIONS 0001-0014"
+    section "MIGRATIONS 0001-0015"
     local registry entry file marker version seen_pending=0 applied=0 skipped=0
     registry="$(registry_versions)"
     for version in ${registry//,/ }; do
