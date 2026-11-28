@@ -468,8 +468,8 @@ def test_resume_after_a_failed_migration(host: Host) -> None:
     done = host.install()
     assert "install kind: resume" in done.output
     st = host.fake_state()
-    assert st["applied"] == MIGRATION_ORDER                      # 0007..0014 applied once, in order
-    assert "applied now: 8, already applied: 7" in done.output
+    assert st["applied"] == MIGRATION_ORDER                      # 0007..0015 applied once, in order
+    assert "applied now: 9, already applied: 7" in done.output
     assert host.secrets() == secrets
 
 
@@ -572,10 +572,10 @@ def test_firewall_rich_rules_are_never_touched(host: Host) -> None:
 def test_unknown_migration_in_the_registry_stops(host: Host) -> None:
     host.install()
     state = host.fake_state()
-    state["registry"].append("0015")
+    state["registry"].append("0016")
     (host.fake / "state.json").write_text(json.dumps(state))
     done = host.run()
-    assert done.returncode != 0 and "unknown migration in the registry: 0015" in done.output
+    assert done.returncode != 0 and "unknown migration in the registry: 0016" in done.output
 
 
 def test_checkout_drift_is_a_conflict(host: Host) -> None:
