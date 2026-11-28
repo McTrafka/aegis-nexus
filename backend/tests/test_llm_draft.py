@@ -390,7 +390,7 @@ def test_job_failure_is_reported_and_audited(api, monkeypatch) -> None:
     body = _wait(client, _submit(client))
     assert body["status"] == "failed" and body["result"] is None
     assert body["error"]["code"] == "llm_draft.unavailable"
-    assert audit[-1]["result"] == "failure" and audit[-1]["details"]["error"] == "llm_draft.unavailable"
+    assert audit[-1]["result"] == "failed" and audit[-1]["details"]["error"] == "llm_draft.unavailable"
 
 
 def test_unexpected_worker_error_does_not_kill_the_worker(api, monkeypatch) -> None:
@@ -668,3 +668,14 @@ def test_enabled_app_takes_the_lock_and_disabled_app_does_not(tmp_path, monkeypa
     main_module.create_app()
     assert taken == []
     release_single_worker_lock()
+
+
+def test_audit_result_values_match_the_audit_event_check() -> None:
+    """audit_event.result is CHECK (result IN ('success','denied','failed')); a failed
+    draft written with any other value would be rejected by PostgreSQL and lost."""
+    import re
+    from pathlib import Path
+
+    source = (Path(__file__).resolve().parents[1] / "src" / "aegis_nexus" / "routers" / "llm_draft.py").read_text()
+    values = set(re.findall(r'\bresult="([a-z_]+)"', source))
+    assert values and values <= {"success", "denied", "failed"}, values
