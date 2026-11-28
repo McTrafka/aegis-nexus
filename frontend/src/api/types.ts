@@ -69,6 +69,11 @@ export type ImportValidationAccepted = S['ImportValidationAccepted'];
 export type ImportPreview = S['ImportPreview'];
 export type LlmDraftJobAccepted = S['LlmDraftJobAccepted'];
 export type LlmDraftJobRead = S['LlmDraftJobRead'];
+export type ExplanationJobAccepted = S['ExplanationJobAccepted'];
+export type ExplanationJobRead = S['ExplanationJobRead'];
+export type ExplanationResult = S['ExplanationResult'];
+export type ExplanationFact = S['ExplanationFact'];
+export type ExplanationStatement = S['ExplanationStatement'];
 export type LlmDraftResult = S['LlmDraftResult'];
 export type LlmDraftAccept = S['LlmDraftAccept'];
 export type LlmDraftAccepted = S['LlmDraftAccepted'];
@@ -137,7 +142,7 @@ export type ActionRead = S['ActionRead'];
 export type ActionPage = S['ActionPage'];
 
 /**
- * Ответы, которые в OpenAPI 0.18.0-working описаны как `object` без схемы:
+ * Ответы, которые в OpenAPI 0.19.0-working описаны как `object` без схемы:
  * cascade-trace, simulation-comparisons, ml-capabilities,
  * simulation-capabilities, publication/approve. Читаются через нормализаторы (src/lib).
  * Результат запуска с 0.18.0 описан схемой SimulationResultDocument (открытый объект: поля,

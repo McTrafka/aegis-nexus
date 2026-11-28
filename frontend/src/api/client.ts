@@ -33,6 +33,8 @@ import type {
   LlmDraftAccepted,
   LlmDraftJobAccepted,
   LlmDraftJobRead,
+  ExplanationJobAccepted,
+  ExplanationJobRead,
   ImportPreview,
   ImportUploaded,
   ImportValidationAccepted,
@@ -332,6 +334,10 @@ export const api = {
       toFile(apiRequest<Blob>(E.runs.export(id), { query: { format }, responseType: 'blob' })),
     approve: (id: string, body: PublicationDecision) =>
       data(apiRequest<UntypedObject>(E.runs.approve(id), { method: 'POST', json: pickFields(body, ['decision_note']) })),
+    /** Экспериментальное AI-объяснение (локальная модель): фоновая задача (202), без тела запроса. */
+    explain: (id: string) => data(apiRequest<ExplanationJobAccepted>(E.runs.explanations(id), { method: 'POST' })),
+    explanation: (id: string, jobId: string, signal?: AbortSignal) =>
+      data(apiRequest<ExplanationJobRead>(E.runs.explanation(id, jobId), { signal })),
   },
 
   comparisons: {
@@ -557,6 +563,8 @@ export const USED_OPERATIONS: ReadonlyArray<{ method: string; path: string; purp
   { method: 'GET', path: '/api/v1/simulation-runs/{run_id}/cascade-trace', purpose: 'Каскад событий' },
   { method: 'GET', path: '/api/v1/simulation-runs/{run_id}/export', purpose: 'Экспорт JSON/CSV' },
   { method: 'POST', path: '/api/v1/simulation-runs/{run_id}/publication/approve', purpose: 'Утверждение публикации результата' },
+  { method: 'POST', path: '/api/v1/simulation-runs/{run_id}/explanations', purpose: 'AI-объяснение результата (фоновая задача, экспериментально)' },
+  { method: 'GET', path: '/api/v1/simulation-runs/{run_id}/explanations/{job_id}', purpose: 'Статус и результат AI-объяснения' },
   { method: 'POST', path: '/api/v1/simulation-comparisons', purpose: 'Сравнение Baseline/Treated' },
   { method: 'POST', path: '/api/v1/simulation-comparisons/export', purpose: 'Экспорт сравнения JSON/CSV' },
   { method: 'GET', path: '/api/v1/ml-capabilities', purpose: 'ML capabilities' },

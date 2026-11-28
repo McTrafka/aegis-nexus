@@ -1,5 +1,5 @@
 // АВТОГЕНЕРИРУЕМЫЙ ФАЙЛ — не редактировать вручную.
-// Источник: AEGIS NEXUS API 0.18.0-working (OpenAPI 3.1.0)
+// Источник: AEGIS NEXUS API 0.19.0-working (OpenAPI 3.1.0)
 // Обновление: npm run gen:api
 
 export interface components {
@@ -225,6 +225,55 @@ export interface components {
       kind: "conditional_on_initial_failures" | "sampled_iterations";
       mode: "deterministic" | "monte_carlo";
       [key: string]: unknown;
+    };
+    /** A fact the server extracted from the result. ``label`` is an untrusted name: it is never sent */
+    ExplanationFact: {
+      availability?: string | null;
+      contribution?: string | null;
+      criticality?: string | null;
+      fact_id: string;
+      failure_frequency?: string | null;
+      final_state?: string | null;
+      first_impact_step?: number | null;
+      kind: "execution_mode" | "impact_score" | "quantile" | "zero_impact_share" | "iterations" | "asset_impact" | "service_impact";
+      label?: string | null;
+      quantile?: "p05" | "p10" | "p50" | "p90" | "p95" | null;
+      service_impact?: string | null;
+      value?: string | number | null;
+    };
+    ExplanationJobAccepted: {
+      job_id: string;
+      status?: "queued";
+      status_url: string;
+    };
+    ExplanationJobError: {
+      code: string;
+      detail: string;
+    };
+    ExplanationJobRead: {
+      ai_generated?: true;
+      created_at: string;
+      error?: components["schemas"]["ExplanationJobError"] | null;
+      finished_at?: string | null;
+      job_id: string;
+      result?: components["schemas"]["ExplanationResult"] | null;
+      run_id: string;
+      started_at?: string | null;
+      status: "queued" | "running" | "succeeded" | "failed";
+    };
+    ExplanationResult: {
+      ai_generated?: true;
+      facts: (components["schemas"]["ExplanationFact"])[];
+      facts_sha256: string;
+      llm_model: string;
+      prompt_version: string;
+      statements: (components["schemas"]["ExplanationStatement"])[];
+      verified?: false;
+    };
+    ExplanationStatement: {
+      fact_ids: (string)[];
+      template: "mode_meaning" | "overall_impact" | "typical_and_tail" | "low_tail" | "no_impact_share" | "asset_affected" | "service_affected";
+      text: string;
     };
     ExternalDatasetAssetPage: {
       items: (components["schemas"]["ExternalDatasetAssetRead"])[];

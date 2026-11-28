@@ -224,6 +224,9 @@
     "GET /api/v1/simulation-runs/{run_id}/cascade-trace": [
       "result:read"
     ],
+    "GET /api/v1/simulation-runs/{run_id}/explanations/{job_id}": [
+      "result:read"
+    ],
     "GET /api/v1/simulation-runs/{run_id}/export": [
       "result:export"
     ],
@@ -379,6 +382,9 @@
     ],
     "POST /api/v1/simulation-runs/{run_id}/cancel": [
       "run:cancel"
+    ],
+    "POST /api/v1/simulation-runs/{run_id}/explanations": [
+      "result:read"
     ],
     "POST /api/v1/simulation-runs/{run_id}/publication/approve": [
       "result_publication:manage"

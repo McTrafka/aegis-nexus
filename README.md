@@ -9,11 +9,12 @@
 | Область | Состояние в `main` | Состояние развёртывания |
 |---|---|---|
 | Backend/API | runtime `0.16.2-working` (`/api/v1/version`, образ `aegis-nexus-api:0.16.2-working`) | развёрнута `0.16.2-working`; статус документа остаётся `IN REVIEW` |
-| Контракт OpenAPI | `0.18.0-working` — `backend/src/aegis_nexus/openapi-v1.9.json` (аддитивен к `0.17.0-working`: схема документа результата запуска — смысл режима, p05/p10 и доля итераций Monte Carlo без влияния, issue #81; `0.17.0` добавил три операции `/imports/llm-draft`) | развёрнутый API публикует контракт `0.16.0-working` (`openapi-v1.7.json`); `0.17.0-working` ещё не развёрнут |
+| Контракт OpenAPI | `0.19.0-working` — `backend/src/aegis_nexus/openapi-v1.10.json` (аддитивен к `0.18.0-working`: две операции локального LLM-объяснения результата `/simulation-runs/{run_id}/explanations`, issue #84; `0.18.0` описал документ результата, `0.17.0` добавил `/imports/llm-draft`) |
 | Frontend | `0.9.0-working` в `frontend/package.json`; после релиза в `main` есть невыпущенные изменения (раздел «Next» в [frontend/CHANGELOG.md](frontend/CHANGELOG.md)) | `0.9.0-working` развёрнут и принят в браузере; release tag для `0.9.0` не создавался |
 | База данных | миграции `0001`–`0014` | только прямые миграции без отката |
 | Обработчик внешних данных | только подготовка данных, по умолчанию отключён | активация требует отдельного решения руководителя проекта; обучение на внешних данных не включено |
 | LLM-черновик импорта | экспериментальный, в `main`, по умолчанию выключен (`AEGIS_LLM_DRAFT_ENABLED=false`); только локальная модель — см. [docs/llm_draft/INTEGRATION.md](docs/llm_draft/INTEGRATION.md) | не включён; Ollama не развёрнут (в `main` есть необязательный overlay `compose.llm.yaml` с профилем `llm` и [docs/llm_draft/RUNBOOK_LINUX.md](docs/llm_draft/RUNBOOK_LINUX.md)) |
+| LLM-объяснение результата | экспериментальное, в `main`, по умолчанию выключено (`AEGIS_LLM_EXPLAIN_ENABLED=false`); только локальная модель; модель выбирает пункты по фактам, тексты формирует сервер — см. [docs/llm_explain/DESIGN.md](docs/llm_explain/DESIGN.md) | не включено; оценка на настоящей модели не проводилась ([план](docs/llm_explain/EVALUATION_PLAN.md)) |
 
 Актуальная документация релизов:
 
@@ -42,9 +43,9 @@
 | Компонент | Расположение | Назначение |
 |---|---|---|
 | Backend на FastAPI | `backend/src/aegis_nexus/` | API, аутентификация и RBAC, моделирование, риски и управление наборами данных |
-| Исходный OpenAPI | `backend/src/aegis_nexus/openapi-v1.9.json` (`0.18.0-working`) | зафиксированный контракт среды выполнения |
+| Исходный OpenAPI | `backend/src/aegis_nexus/openapi-v1.10.json` (`0.19.0-working`) | зафиксированный контракт среды выполнения |
 | Frontend на React | `frontend/` | Рабочая панель и Техническая консоль |
-| Копия контракта для frontend | `frontend/contract/openapi-0.18.0-working.json` | источник для генерации типов TypeScript |
+| Копия контракта для frontend | `frontend/contract/openapi-0.19.0-working.json` | источник для генерации типов TypeScript |
 | Миграции PostgreSQL | `migrations/` | неизменяемая история прямых миграций |
 | Конфигурация среды выполнения | `compose.yaml`, `compose.backend.yaml`, `compose.worker.yaml` | база данных, API, frontend и необязательный обработчик подготовки данных |
 | Релизные инструменты | `install_*.sh`, `scripts/` | предварительные проверки, установка, smoke-тесты, резервное копирование и проверка восстановления |

@@ -19,7 +19,7 @@ class Settings(BaseSettings):
     # are database security hardening releases (migrations 0013 and 0014) with byte-identical
     # operations and schemas, so the published contract stays 0.16.0-working;
     # /api/v1/version reports app_version.
-    api_contract_version: ClassVar[str] = "0.18.0-working"
+    api_contract_version: ClassVar[str] = "0.19.0-working"
     app_version: str = "0.16.2-working"
     document_status: str = "IN REVIEW"
     environment: str = "demo"
@@ -91,6 +91,10 @@ class Settings(BaseSettings):
     llm_job_ttl_seconds: int = Field(default=3600, ge=60, le=86400)
     # Advisory lock file that keeps the in-memory draft queue to one API process.
     llm_lock_path: Path | None = None
+    # Experimental local LLM explanation of a simulation result (issue #84). Disabled by default.
+    # Same local-only model server, model, timeout and job limits as the draft; the model only
+    # selects statements over server-extracted facts (docs/llm_explain/DESIGN.md).
+    llm_explain_enabled: bool = False
 
     def ml_split_key_id_value(self) -> str | None:
         """The configured split key ID when it is exactly 64 lowercase hex characters, else None."""
