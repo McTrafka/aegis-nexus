@@ -218,3 +218,63 @@ def test_job_is_private_to_its_creator_and_viewer_is_forbidden(env) -> None:
     import_id, _ = _import(env, "other")
     assert _accept(other, job_id, import_id).status_code == 404
     assert viewer.post(URL, json={"text": TEXT}).status_code == 403
+
+
+def _failed_job(client) -> dict:
+    response = client.post(URL, json={"text": TEXT})
+    assert response.status_code == 202, response.text
+    job_id = response.json()["job_id"]
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        body = client.get(f"{URL}/{job_id}").json()
+        if body["status"] in {"succeeded", "failed"}:
+            assert body["status"] == "failed", body
+            return body
+        time.sleep(0.05)
+    raise AssertionError("job did not finish")
+
+
+def _unreachable_model(text, **kwargs):
+    """The real Ollama HTTP call (llm_draft.ollama_chat) against a closed local port: connection refused."""
+    from aegis_nexus.llm_draft import generate_draft, ollama_chat
+
+    return generate_draft(text, chat=lambda _url, model, user_text, _timeout: ollama_chat("http://127.0.0.1:9", model, user_text, 5), **kwargs)
+
+
+def _non_json_model(text, **kwargs):
+    from aegis_nexus.llm_draft import generate_draft
+
+    return generate_draft(text, chat=lambda *_a: "The payment gateway depends on processing.", **kwargs)
+
+
+@pytest.mark.parametrize(
+    ("model", "expected_code"),
+    [(_unreachable_model, "llm_draft.unavailable"), (_non_json_model, None)],
+    ids=["model-unreachable", "model-answers-free-text"],
+)
+def test_failed_draft_is_audited_as_failed_on_postgresql(env, monkeypatch, model, expected_code) -> None:
+    """Issue #89 regression: the real failure path of the draft job (POST -> queued job -> generate_draft ->
+    LlmDraftError -> _audit) stores one imports.llm_draft record with result='failed' and the error code,
+    accepted by the audit_event CHECK (success | denied | failed), without the input text."""
+    monkeypatch.setattr("aegis_nexus.routers.llm_draft.generate_draft", model)
+    client = _client("modeler")
+    job = _failed_job(client)
+    code = job["error"]["code"]
+    assert code.startswith("llm_draft.") and (expected_code is None or code == expected_code), job["error"]
+    assert job["result"] is None
+
+    rows = _sql(
+        env,
+        "SELECT actor_user_id, object_type, result, details FROM audit_event "
+        "WHERE action = 'imports.llm_draft' AND object_id = %s",
+        (job["job_id"],),
+    )
+    assert len(rows) == 1, rows
+    actor, object_type, result, details = rows[0]
+    assert str(actor) == str(env["users"]["modeler"]) and object_type == "import_draft"
+    assert result == "failed"
+    assert details == {"llm_model": "m:1", "error": code, "input_chars": len(TEXT)}
+    # the input text is stored nowhere in the audit log, neither in this record nor in any other
+    assert TEXT not in json.dumps(details, ensure_ascii=False)
+    everything = _sql(env, "SELECT details::text FROM audit_event")
+    assert not [row for row in everything if TEXT in row[0]]
