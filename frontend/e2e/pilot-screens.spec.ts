@@ -126,7 +126,7 @@ test('клавиатура: пропуск навигации, фокус вид
   await expect(pg.locator('#main')).toBeFocused();
   // фокусная рамка задана для :focus-visible
   await pg.keyboard.press('Tab');
-  const outline = await pg.evaluate(() => getComputedStyle(document.activeElement as Element).outlineStyle);
+  const outline = String(await pg.evaluate('getComputedStyle(document.activeElement).outlineStyle'));
   expect(outline).not.toBe('none');
   // пункт навигации «Риски» достижим с клавиатуры и открывается Enter
   const risks = pg.getByRole('link', { name: /^Риски/ }).first();
