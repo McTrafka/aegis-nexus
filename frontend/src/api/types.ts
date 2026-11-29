@@ -86,6 +86,13 @@ export type ExternalDatasetReviewDecisionCreate = S['ExternalDatasetReviewDecisi
 export type ExternalDatasetReviewDecisionRead = S['ExternalDatasetReviewDecisionRead'];
 export type ExternalDatasetReviewSubmissionRead = S['ExternalDatasetReviewSubmissionRead'];
 export type ExternalDatasetReviewHistoryRead = S['ExternalDatasetReviewHistoryRead'];
+// 0.20.0 (issue #83): набор для модели инфраструктуры — только учётная запись с отдельным правом.
+export type InfrastructureReadinessRead = S['InfrastructureReadinessRead'];
+export type InfrastructureReadinessCheck = S['InfrastructureReadinessCheck'];
+export type ImportFromDatasetCreate = S['ImportFromDatasetCreate'];
+export type ImportFromDatasetCreated = S['ImportFromDatasetCreated'];
+export type ComponentProvenanceRead = S['ComponentProvenanceRead'];
+export type ComponentProvenancePage = S['ComponentProvenancePage'];
 export type ExternalDatasetValidationJobCreate = S['ExternalDatasetValidationJobCreate'];
 export type ExternalDatasetReprofileCreate = S['ExternalDatasetReprofileCreate'];
 export type ExternalDatasetValidationJobRead = S['ExternalDatasetValidationJobRead'];
@@ -142,7 +149,7 @@ export type ActionRead = S['ActionRead'];
 export type ActionPage = S['ActionPage'];
 
 /**
- * Ответы, которые в OpenAPI 0.19.0-working описаны как `object` без схемы:
+ * Ответы, которые в OpenAPI 0.20.0-working описаны как `object` без схемы:
  * cascade-trace, simulation-comparisons, ml-capabilities,
  * simulation-capabilities, publication/approve. Читаются через нормализаторы (src/lib).
  * Результат запуска с 0.18.0 описан схемой SimulationResultDocument (открытый объект: поля,

@@ -72,3 +72,65 @@ def test_ci_runs_the_chain_on_a_real_backend() -> None:
     ci = CI.read_text(encoding="utf-8")
     assert "name: E2E · pilot chain on real backend" in ci
     assert "bash scripts/run_pilot_chain_real_stack.sh" in ci
+
+
+# ---------------------------------------------------------------- issue #83: dataset part of the pilot chain
+DATASET_SCRIPT = ROOT / "scripts" / "pilot_dataset_chain_e2e.py"
+OPENAPI_0_20 = ROOT / "backend" / "src" / "aegis_nexus" / "openapi-v1.11.json"
+RECORDS = ROOT / "examples" / "pilot" / "pilot_infrastructure_records.csv"
+
+
+def load_dataset_script():
+    spec = importlib.util.spec_from_file_location("pilot_dataset_chain_e2e", DATASET_SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_dataset_chain_uses_only_frozen_0_20_operations_through_api() -> None:
+    module = load_dataset_script()
+    paths = json.loads(OPENAPI_0_20.read_text(encoding="utf-8"))["paths"]
+    missing = sorted(f"{m} {p}" for m, p in module.OPERATIONS if m.lower() not in paths.get(p, {}))
+    assert not missing, f"not in openapi-v1.11.json: {missing}"
+    assert module.base.OPERATIONS is module.OPERATIONS  # api() of the base script enforces this list
+    text = DATASET_SCRIPT.read_text(encoding="utf-8")
+    calls = set(re.findall(r'api\(\s*[A-Za-z_]+,\s*"([A-Z]+)",\s*"([^"]+)"', text))
+    assert calls and calls <= module.OPERATIONS, sorted(calls - module.OPERATIONS)
+    assert "urlopen(" not in text, "only api() of the base script may reach the network"
+
+
+def test_dataset_chain_never_trains_predicts_prepares_or_calls_the_llm() -> None:
+    module = load_dataset_script()
+    forbidden = re.compile(r"llm|explanation|preparation|training|prediction|/ml/models|/ml/datasets")
+    assert not [p for _, p in module.OPERATIONS if forbidden.search(p)]
+
+
+def test_dataset_chain_covers_the_granted_import_monte_carlo_and_refusals() -> None:
+    module = load_dataset_script()
+    ops = module.OPERATIONS
+    for needed in (("GET", "/api/v1/ml/external-datasets/versions/{version_id}/infrastructure-readiness"),
+                   ("POST", "/api/v1/imports/from-dataset-version"), ("POST", "/api/v1/imports/{import_id}/commit"),
+                   ("GET", "/api/v1/models/{model_id}/components/{component_id}/provenance"),
+                   ("POST", "/api/v1/simulation-runs")):
+        assert needed in ops, needed
+    assert not [p for _, p in ops if "review-" in p or "approval" in p], "no approval workflow (Project Lead decision)"
+    text = DATASET_SCRIPT.read_text(encoding="utf-8")
+    for label in ("cannot import from the dataset", "(admin2, \"ordinary Admin\")", "an ordinary Admin cannot commit the import",
+                  "open finding refuses the import", "provenance without cyber_risk_modelling refuses the import",
+                  "a missing retention date refuses the import", "after the revocation the account cannot import",
+                  "after the revocation the earlier import cannot be committed", "another organization cannot import"):
+        assert label in text, label
+    runner = RUNNER.read_text(encoding="utf-8")
+    for phase in ("main", "revoked", "foreign"):
+        assert f"pilot_dataset_chain_e2e.py {phase}" in runner, phase
+    assert "aegis_grant_dataset_use" in runner and "aegis_revoke_dataset_use" in runner
+    assert "pilot-admin2:Admin" in runner and 'FOREIGN_ACCOUNTS="pilot-foreign:Admin"' in runner
+    assert "e2e-real/pilot-dataset-source.spec.ts" in runner
+
+
+def test_the_records_sample_is_synthetic_and_a_valid_import_package() -> None:
+    from aegis_nexus.infrastructure_dataset import checked_package
+
+    envelope, summary = checked_package(RECORDS.read_bytes())
+    assert summary == {"component": 3, "dependency": 2, "business_service": 1, "service_component": 2}
+    assert all(c.name.startswith("Synthetic") for c in envelope.components)

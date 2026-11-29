@@ -30,7 +30,7 @@ HOST = "demo.aegis.test"
 IP = "203.0.113.10"
 IN_CI = os.environ.get("GITHUB_ACTIONS") == "true" or os.environ.get("CI", "").lower() in {"true", "1"}
 EXPECTED_REGISTRY = ("0001,0002,0002-ml-foundation,0003-risk-response,0004,0005,0006,0007,0008,0009,0010,"
-                     "0011,0012,0013,0014")
+                     "0011,0012,0013,0014,0015")
 MIGRATION_ORDER = [
     "0001_foundation.up.sql", "0002_simulation.up.sql", "0002_ml_foundation.sql", "0003_risk_response.sql",
     "0004_migration_registry_repair.sql", "0005_external_ml_dataset_foundation.sql",
@@ -38,7 +38,7 @@ MIGRATION_ORDER = [
     "0008_external_dataset_approval.sql", "0009_external_training_mapping.sql",
     "0010_external_mapping_continuous_target.sql", "0011_external_dataset_reprofiling.sql",
     "0012_external_training_prep_worker.sql", "0013_security_definer_hardening.sql",
-    "0014_security_definer_owner_hardening.sql",
+    "0014_security_definer_owner_hardening.sql", "0015_dataset_use_infrastructure_import.sql",
 ]
 
 
@@ -456,7 +456,7 @@ def test_rerun_on_a_correct_installation_changes_nothing(host: Host) -> None:
 def test_resume_after_a_failed_migration(host: Host) -> None:
     failed = host.run(FAKE_FAIL="migration:0007")
     assert failed.returncode != 0
-    assert "INSTALL FAILED at step [MIGRATIONS 0001-0014]" in failed.output
+    assert "INSTALL FAILED at step [MIGRATIONS 0001-0015]" in failed.output
     assert "migration 0007_dataset_privacy_quality_provenance.sql failed" in failed.output
     st = host.fake_state()
     assert st["applied"] == MIGRATION_ORDER[:7]
@@ -468,8 +468,8 @@ def test_resume_after_a_failed_migration(host: Host) -> None:
     done = host.install()
     assert "install kind: resume" in done.output
     st = host.fake_state()
-    assert st["applied"] == MIGRATION_ORDER                      # 0007..0014 applied once, in order
-    assert "applied now: 8, already applied: 7" in done.output
+    assert st["applied"] == MIGRATION_ORDER                      # 0007..0015 applied once, in order
+    assert "applied now: 9, already applied: 7" in done.output
     assert host.secrets() == secrets
 
 
@@ -477,8 +477,8 @@ def test_resume_after_a_failed_migration(host: Host) -> None:
     ("up:postgres", "POSTGRESQL", ""),
     ("unhealthy:aegis-postgres", "POSTGRESQL", "aegis-postgres is not healthy"),
     ("role", "ROLE aegis_app", ""),
-    ("migration:0001", "MIGRATIONS 0001-0014", "migration 0001_foundation/0001_foundation.up.sql failed"),
-    ("security", "MIGRATIONS 0001-0014", "v14_6b1 security checks failed"),
+    ("migration:0001", "MIGRATIONS 0001-0015", "migration 0001_foundation/0001_foundation.up.sql failed"),
+    ("security", "MIGRATIONS 0001-0015", "v14_6b1 security checks failed"),
     ("build", "API AND FRONTEND", "image build failed"),
     ("unhealthy:aegis-api", "API AND FRONTEND", "aegis-api is not healthy"),
     ("up:edge", "EDGE", ""),
@@ -572,10 +572,10 @@ def test_firewall_rich_rules_are_never_touched(host: Host) -> None:
 def test_unknown_migration_in_the_registry_stops(host: Host) -> None:
     host.install()
     state = host.fake_state()
-    state["registry"].append("0015")
+    state["registry"].append("0016")
     (host.fake / "state.json").write_text(json.dumps(state))
     done = host.run()
-    assert done.returncode != 0 and "unknown migration in the registry: 0015" in done.output
+    assert done.returncode != 0 and "unknown migration in the registry: 0016" in done.output
 
 
 def test_checkout_drift_is_a_conflict(host: Host) -> None:

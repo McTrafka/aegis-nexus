@@ -160,6 +160,9 @@
     "GET /api/v1/ml/external-datasets/versions/{version_id}": [
       "ml_external_dataset:read"
     ],
+    "GET /api/v1/ml/external-datasets/versions/{version_id}/infrastructure-readiness": [
+      "ml_external_dataset:read"
+    ],
     "GET /api/v1/ml/external-datasets/versions/{version_id}/provenance": [
       "ml_external_dataset:read"
     ],
@@ -188,6 +191,7 @@
     "GET /api/v1/models/{model_id}": [],
     "GET /api/v1/models/{model_id}/components": [],
     "GET /api/v1/models/{model_id}/components/{component_id}": [],
+    "GET /api/v1/models/{model_id}/components/{component_id}/provenance": [],
     "GET /api/v1/models/{model_id}/dependencies": [],
     "GET /api/v1/models/{model_id}/dependencies/{dependency_id}": [],
     "GET /api/v1/parameter-sets": [
@@ -258,6 +262,9 @@
       "control:publish"
     ],
     "POST /api/v1/imports": [
+      "import:upload"
+    ],
+    "POST /api/v1/imports/from-dataset-version": [
       "import:upload"
     ],
     "POST /api/v1/imports/llm-draft": [

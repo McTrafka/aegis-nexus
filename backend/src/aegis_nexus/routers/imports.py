@@ -10,11 +10,13 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, Depends, File, Request, UploadFile
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 
 from aegis_nexus.audit import append_audit
 from aegis_nexus.auth import AuthenticatedUser, current_user_from_request, validate_csrf
 from aegis_nexus.authorization import require_permission
 from aegis_nexus.database import get_engine
+from aegis_nexus import infrastructure_dataset
 from aegis_nexus.import_commit import commit_envelope
 from aegis_nexus.import_validation import (
     ALLOWED_CSV_FILES,
@@ -457,6 +459,25 @@ def preview_import(import_id: UUID, user: ImportReader) -> ImportPreview:
     )
 
 
+def _recheck_dataset_source(import_id: UUID, job, user: AuthenticatedUser, correlation_id: str) -> None:
+    """Issue #83: an import from a dataset version is committed only by the granted account and only
+    while the dataset version still passes every check (audited when refused)."""
+    engine = get_engine()
+    version_id = job["source_dataset_version_id"]
+    with engine.connect() as connection:
+        granted = infrastructure_dataset.holds_grant(connection, user)
+        reasons = infrastructure_dataset.blockers(connection, version_id, user, job["source_sha256"]) if granted else []
+    if granted and not reasons:
+        return
+    with engine.begin() as connection:
+        append_audit(connection, user=user, action="imports.commit", object_type="import_job", object_id=import_id,
+                     result="denied", correlation_id=correlation_id,
+                     details={"dataset_version_id": str(version_id), "reason": "not_granted" if not granted else "not_ready"})
+    if not granted:
+        raise infrastructure_dataset.not_granted()
+    raise infrastructure_dataset.not_ready(reasons)
+
+
 @router.post("/{import_id}/commit", response_model=ImportCommitted, status_code=201)
 def commit_import(
     import_id: UUID,
@@ -501,6 +522,13 @@ def commit_import(
             detail="The import no longer passes semantic validation",
         )
 
+    with get_engine().connect() as connection:
+        source = connection.execute(
+            text("SELECT source_dataset_version_id, source_sha256 FROM import_job WHERE id = :id"), {"id": import_id}
+        ).mappings().one()
+    if source["source_dataset_version_id"] is not None:
+        _recheck_dataset_source(import_id, source, user, request.state.correlation_id)
+
     with get_engine().begin() as connection:
         current = _job(connection, import_id, user, lock=True)
         if current["status"] != "valid" or current["content_sha256"] != initial["content_sha256"]:
@@ -510,10 +538,15 @@ def commit_import(
                 title="Import state changed",
                 detail="The import job changed while commit was being prepared",
             )
-        connection.execute(
-            text("UPDATE import_job SET status = 'committing' WHERE id = :id"),
-            {"id": import_id},
-        )
+        try:
+            with connection.begin_nested():
+                # issue #83: the database guard re-checks the right of committed_by and the dataset state
+                connection.execute(
+                    text("UPDATE import_job SET status = 'committing', committed_by = :user WHERE id = :id"),
+                    {"id": import_id, "user": user.id},
+                )
+        except DBAPIError as exc:
+            raise infrastructure_dataset.db_problem(exc) from exc
         model_id = commit_envelope(connection, envelope=envelope, user=user)
         connection.execute(
             text(

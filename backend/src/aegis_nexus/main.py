@@ -13,6 +13,7 @@ from aegis_nexus.routers.controls import router as controls_router
 from aegis_nexus.routers.external_datasets import router as external_datasets_router
 from aegis_nexus.routers.external_training import router as external_training_router
 from aegis_nexus.routers.infrastructure import router as infrastructure_router
+from aegis_nexus.routers.infrastructure_dataset import router as infrastructure_dataset_router
 from aegis_nexus.routers.imports import router as imports_router
 from aegis_nexus.routers.llm_draft import router as llm_draft_router
 from aegis_nexus.routers.llm_explain import router as llm_explain_router
@@ -39,6 +40,7 @@ def create_app() -> FastAPI:
     application.middleware("http")(request_context_middleware)
     application.include_router(authentication_router, prefix="/api/v1")
     application.include_router(infrastructure_router, prefix="/api/v1")
+    application.include_router(infrastructure_dataset_router, prefix="/api/v1")
     application.include_router(imports_router, prefix="/api/v1")
     application.include_router(llm_draft_router, prefix="/api/v1")
     application.include_router(operations_router, prefix="/api/v1")

@@ -60,6 +60,7 @@ export const CONSOLE_ROUTES: readonly string[] = Object.values(ROUTES).filter((p
 export const consoleUrl = {
   model: (id: string) => `${ROUTES.models}/${encodeURIComponent(id)}`,
   run: (id: string) => `${ROUTES.runs}/${encodeURIComponent(id)}`,
+  importJob: (id: string) => `${ROUTES.import}?${new URLSearchParams({ import: id })}`,
   compare: (pair?: { baseline: string; treated: string }) =>
     pair ? `${ROUTES.compare}?${new URLSearchParams({ baseline: pair.baseline, treated: pair.treated })}` : ROUTES.compare,
 };

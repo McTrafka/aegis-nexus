@@ -1,8 +1,8 @@
 // Contract-тесты: каждый запрос клиента проверяется на точный метод, URL, payload и
-// заголовки, а также автоматически валидируется против contract/openapi-0.19.0-working.json.
+// заголовки, а также автоматически валидируется против contract/openapi-0.20.0-working.json.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import specJson from '../../contract/openapi-0.19.0-working.json';
+import specJson from '../../contract/openapi-0.20.0-working.json';
 import generatedTypes from './schema.d.ts?raw';
 import { contractVersionModule, openapiToTs } from '../../scripts/openapi-to-ts.mjs';
 import versionModule from './contractVersion.ts?raw';
@@ -65,7 +65,7 @@ describe('сгенерированные типы актуальны', () => {
     expect(versionModule).toBe(contractVersionModule(spec));
   });
   it('версия контракта', () => {
-    expect(spec.info.version).toBe('0.19.0-working');
+    expect(spec.info.version).toBe('0.20.0-working');
   });
 });
 
@@ -547,6 +547,24 @@ describe('imports', () => {
     recorded = [];
     const c = await call(() => api.imports.commit(IMP));
     expect([c.method, c.url, c.body]).toEqual(['POST', `/api/v1/imports/${IMP}/commit`, undefined]);
+  });
+});
+
+describe('dataset for the infrastructure model (issue #83)', () => {
+  it('readiness: GET', async () => {
+    const g = await call(() => api.externalDatasets.infrastructureReadiness(XV));
+    expect([g.method, g.url, g.body]).toEqual(['GET', `/api/v1/ml/external-datasets/versions/${XV}/infrastructure-readiness`, undefined]);
+  });
+  it('import from dataset version: dataset_version_id and optional model_name', async () => {
+    const a = await call(() => api.imports.fromDatasetVersion({ dataset_version_id: XV, model_name: 'Из набора' }));
+    expect([a.method, a.url, a.body]).toEqual(['POST', '/api/v1/imports/from-dataset-version', { dataset_version_id: XV, model_name: 'Из набора' }]);
+    recorded = [];
+    const b = await call(() => api.imports.fromDatasetVersion({ dataset_version_id: XV, model_name: null }));
+    expect(b.body).toEqual({ dataset_version_id: XV });
+  });
+  it('component provenance: GET', async () => {
+    const r = await call(() => api.components.provenance(M, C));
+    expect([r.method, r.url, r.body]).toEqual(['GET', `/api/v1/models/${M}/components/${C}/provenance`, undefined]);
   });
 });
 
