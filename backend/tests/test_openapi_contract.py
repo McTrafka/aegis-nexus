@@ -17,10 +17,10 @@ def test_frozen_v1_paths_remain_available_in_extended_runtime() -> None:
 
 
 def test_runtime_snapshot_matches_application() -> None:
-    snapshot = Path(aegis_nexus.__file__).with_name("openapi-v1.11.json")
+    snapshot = Path(aegis_nexus.__file__).with_name("openapi-v1.12.json")
     expected = json.loads(snapshot.read_text(encoding="utf-8"))
     assert expected == app.openapi()
-    assert expected["info"]["version"] == "0.20.0-working"
+    assert expected["info"]["version"] == "0.21.0-working"
     assert "/api/v1/risks" in expected["paths"]
     assert "/api/v1/risk-dashboard" in expected["paths"]
 
@@ -147,7 +147,7 @@ V14_6B_OPERATIONS = {
 
 
 def test_v14_6a_external_training_contract_is_exact_and_additive() -> None:
-    current = app.openapi()
+    current = json.loads(Path(aegis_nexus.__file__).with_name("openapi-v1.11.json").read_text(encoding="utf-8"))  # 0.20.0 snapshot
     paths = current["paths"]
     found = {
         (method, path): operation["operationId"]
@@ -179,7 +179,7 @@ def test_v14_6a_external_training_contract_is_exact_and_additive() -> None:
 
 
 def test_v14_6a1_reprofiling_contract_is_additive_and_strict() -> None:
-    current = app.openapi()
+    current = json.loads(Path(aegis_nexus.__file__).with_name("openapi-v1.11.json").read_text(encoding="utf-8"))  # 0.20.0 snapshot
     operation = current["paths"]["/api/v1/ml/external-datasets/versions/{version_id}/reprofiling-jobs"]
     assert set(operation) == {"post"}
     post = operation["post"]
@@ -270,15 +270,15 @@ def test_llm_draft_contract_labels_ai_output_and_is_async() -> None:
 
 
 def test_contract_version_and_copies_are_in_sync() -> None:
-    """The runtime reports 0.16.2 (database hardening), the published contract is 0.20.0-working."""
+    """The runtime reports 0.16.2 (database hardening), the published contract is 0.21.0-working."""
     from aegis_nexus.settings import Settings, get_settings
 
     assert get_settings().app_version == "0.16.2-working"
-    assert Settings.api_contract_version == "0.20.0-working"
+    assert Settings.api_contract_version == "0.21.0-working"
     current = app.openapi()
-    assert current["info"]["version"] == "0.20.0-working"
-    snapshot = Path(aegis_nexus.__file__).with_name("openapi-v1.11.json")
-    frontend = Path(aegis_nexus.__file__).resolve().parents[3] / "frontend" / "contract" / "openapi-0.20.0-working.json"
+    assert current["info"]["version"] == "0.21.0-working"
+    snapshot = Path(aegis_nexus.__file__).with_name("openapi-v1.12.json")
+    frontend = Path(aegis_nexus.__file__).resolve().parents[3] / "frontend" / "contract" / "openapi-0.21.0-working.json"
     assert json.loads(snapshot.read_text(encoding="utf-8")) == current
     if frontend.exists():  # not present inside the server test image
         assert json.loads(frontend.read_text(encoding="utf-8")) == current
@@ -373,7 +373,7 @@ def test_0_20_0_contract_is_additive_over_v1_10() -> None:
     """0.20.0 (issue #83) only adds the readiness read for infrastructure_model, the import from a dataset
     version (granted account only) and the component provenance read; every 0.19.0 operation is unchanged."""
     previous = json.loads(Path(aegis_nexus.__file__).with_name("openapi-v1.10.json").read_text(encoding="utf-8"))
-    current = app.openapi()
+    current = json.loads(Path(aegis_nexus.__file__).with_name("openapi-v1.11.json").read_text(encoding="utf-8"))  # 0.20.0 snapshot
     for path, operations in previous["paths"].items():
         assert set(current["paths"][path]) == set(operations), path
         for method, operation in operations.items():
@@ -386,3 +386,64 @@ def test_0_20_0_contract_is_additive_over_v1_10() -> None:
     readiness = current["components"]["schemas"]["InfrastructureReadinessRead"]["properties"]
     assert readiness["purpose"]["const"] == "infrastructure_model"
     assert readiness["records_schema"]["const"] == "infrastructure-records-1.0"
+
+
+EXPERIMENTAL_TRAINING_PATHS = {
+    "/api/v1/ml/external-training/dataset-versions/{version_id}/experimental-readiness": {"get"},
+    "/api/v1/ml/external-training/dataset-versions/{version_id}/experimental-mappings": {"post"},
+    "/api/v1/ml/external-training/dataset-versions/{version_id}/training-runs": {"get", "post"},
+    "/api/v1/ml/external-training/training-runs/{run_id}": {"get"},
+}
+EXPERIMENTAL_TRAINING_SCHEMAS = {
+    "ExperimentalReadinessRead", "ExperimentalTrainingRunCreate", "ExperimentalTrainingRunRead",
+    "ExperimentalTrainingRunPage", "ExperimentalSplitRows",
+}
+# Response schemas of 0.20.0 that gain fields in 0.21.0 (every 0.20.0 field is unchanged).
+EXTENDED_SCHEMAS = {
+    "ExternalTrainingEligibilityRead": {"experimental_training_enabled"},
+    "FeatureMappingRead": {"approval_mode", "holder_approved_by"},
+    "FeatureMappingSummary": {"approval_mode"},
+}
+
+
+def test_0_21_0_contract_is_additive_over_v1_11() -> None:
+    """0.21.0 (issue #93) adds the experimental path of the holder of experimental_ml and three response fields;
+    every 0.20.0 operation is unchanged and every 0.20.0 field keeps its schema."""
+    previous = json.loads(Path(aegis_nexus.__file__).with_name("openapi-v1.11.json").read_text(encoding="utf-8"))
+    current = app.openapi()
+    for path, operations in previous["paths"].items():
+        assert set(current["paths"][path]) == set(operations), path
+        for method, operation in operations.items():
+            assert current["paths"][path][method] == operation, (method, path)
+    schemas = current["components"]["schemas"]
+    for name, schema in previous["components"]["schemas"].items():
+        if name not in EXTENDED_SCHEMAS:
+            assert schemas[name] == schema, name
+            continue
+        added = set(schemas[name]["properties"]) - set(schema["properties"])
+        assert added == EXTENDED_SCHEMAS[name], name
+        for field, definition in schema["properties"].items():
+            assert schemas[name]["properties"][field] == definition, (name, field)
+        assert set(schema.get("required", [])) <= set(schemas[name].get("required", [])), name
+    added_paths = {path: set(ops) for path, ops in current["paths"].items() if path not in previous["paths"]}
+    assert added_paths == EXPERIMENTAL_TRAINING_PATHS
+    assert set(schemas) - set(previous["components"]["schemas"]) == EXPERIMENTAL_TRAINING_SCHEMAS
+
+
+def test_0_21_0_experimental_result_is_labelled_and_never_synthetic_only() -> None:
+    schemas = app.openapi()["components"]["schemas"]
+    run = schemas["ExperimentalTrainingRunRead"]["properties"]
+    assert run["validation_status"]["const"] == "experimental_external"
+    assert run["label"]["const"] == "Эксперимент · внешние данные · не проверено"
+    for word in ("weights", "coefficients", "prediction", "rows_sample", "group_values", "model_id"):
+        assert word not in run
+    readiness = schemas["ExperimentalReadinessRead"]["properties"]
+    assert readiness["purpose"]["const"] == "experimental_ml"
+    assert schemas["ExperimentalTrainingRunCreate"]["additionalProperties"] is False
+    # the two-person eligibility still reports no training
+    assert schemas["ExternalTrainingEligibilityRead"]["properties"]["training_enabled"]["const"] is False
+    # no inference, publication or model route on external data
+    for path in app.openapi()["paths"]:
+        if path.startswith("/api/v1/ml/external"):
+            for word in ("/models", "predict", "inference", "publication", "publish"):
+                assert word not in path, path

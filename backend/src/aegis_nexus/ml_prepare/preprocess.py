@@ -113,6 +113,13 @@ def _boolean(values: list[bool | None], train: list[int], transform: Mapping[str
 
 
 def fit_preprocessing(data: ColumnData, part: array, features: Sequence[FeatureSpec]) -> PreprocessingSummary:
+    return fit_parameters(data, part, features)[1]
+
+
+def fit_parameters(
+    data: ColumnData, part: array, features: Sequence[FeatureSpec]
+) -> tuple[list[list[Any]], PreprocessingSummary]:
+    """The train-only parameters and their summary (issue #93: the training worker transforms with them)."""
     train = [i for i, value in enumerate(part) if value == 0]
     parameters: list[list[Any]] = []
     levels_per_categorical: dict[str, int] = {}
@@ -130,4 +137,48 @@ def fit_preprocessing(data: ColumnData, part: array, features: Sequence[FeatureS
         width += fitted["width"]
         parameters.append([spec.column, spec.feature_type, fitted])
     checksum = canonical.digest(canonical.PREP_PREPROCESSING_DOMAIN, parameters)
-    return PreprocessingSummary(checksum=checksum, design_width=width, levels_per_categorical=levels_per_categorical)
+    summary = PreprocessingSummary(checksum=checksum, design_width=width, levels_per_categorical=levels_per_categorical)
+    return parameters, summary
+
+
+def _categorical_mode(values: list[str | None], train: list[int]) -> str | None:
+    counts: dict[str, int] = {}
+    for i in train:
+        value = values[i]
+        if value is not None:
+            counts[value] = counts.get(value, 0) + 1
+    return min(counts, key=lambda level: (-counts[level], level)) if counts else None
+
+
+def design_matrix(
+    data: ColumnData, part: array, features: Sequence[FeatureSpec], parameters: Sequence[Sequence[Any]]
+) -> list[list[float]]:
+    """Rows of the design matrix (no intercept), transformed with the train-only ``parameters``."""
+    train = [i for i, value in enumerate(part) if value == 0]
+    columns: list[list[float]] = []
+    for spec, (_, _, fitted) in zip(features, parameters, strict=True):
+        if spec.feature_type == "numeric":
+            fill, shift, scale = float(fitted["fill"]), float(fitted["shift"]), float(fitted["scale"])
+            values = data.numeric[spec.column]
+            columns.append([((fill if math.isnan(v) else v) - shift) / scale for v in values])
+        elif spec.feature_type == "categorical":
+            levels = list(fitted["levels"])
+            index = {level: position for position, level in enumerate(levels)}
+            mode = _categorical_mode(data.categorical[spec.column], train) if fitted["missing"] == "mode" else None
+            width = len(levels) + 1
+            encoded = [[0.0] * len(data.categorical[spec.column]) for _ in range(width)]
+            for row, value in enumerate(data.categorical[spec.column]):
+                if value is None:
+                    value = MISSING if fitted["missing"] == "category" else mode
+                encoded[index.get(value, width - 1) if value is not None else width - 1][row] = 1.0
+            columns.extend(encoded)
+        else:
+            values = data.boolean[spec.column]
+            if fitted["missing"] == "category":
+                columns.append([1.0 if v is True else 0.0 for v in values])
+                columns.append([1.0 if v is None else 0.0 for v in values])
+            else:
+                fill = fitted["missing"] == "true"
+                columns.append([1.0 if (fill if v is None else v) else 0.0 for v in values])
+    rows = len(part)
+    return [[column[row] for column in columns] for row in range(rows)]

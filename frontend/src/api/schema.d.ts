@@ -1,5 +1,5 @@
 // АВТОГЕНЕРИРУЕМЫЙ ФАЙЛ — не редактировать вручную.
-// Источник: AEGIS NEXUS API 0.20.0-working (OpenAPI 3.1.0)
+// Источник: AEGIS NEXUS API 0.21.0-working (OpenAPI 3.1.0)
 // Обновление: npm run gen:api
 
 export interface components {
@@ -240,6 +240,72 @@ export interface components {
       kind: "conditional_on_initial_failures" | "sampled_iterations";
       mode: "deterministic" | "monte_carlo";
       [key: string]: unknown;
+    };
+    ExperimentalReadinessRead: {
+      approved_mapping_id: string | null;
+      blockers: (components["schemas"]["TrainingBlockerRead"])[];
+      can_create_mapping: boolean;
+      can_prepare: boolean;
+      can_train: boolean;
+      dataset_version_id: string;
+      eligible: boolean;
+      experimental_training_enabled: boolean;
+      granted: boolean;
+      label: "Эксперимент · внешние данные · не проверено";
+      preparation_id: string | null;
+      preparation_status: "queued" | "running" | "succeeded" | "failed" | "cancelled" | null;
+      purpose: "experimental_ml";
+    };
+    ExperimentalSplitRows: {
+      test: number;
+      train: number;
+      validation: number;
+    };
+    ExperimentalTrainingRunCreate: {
+      alpha?: number | string;
+      mapping_id: string;
+      preparation_id: string;
+      seed?: number;
+    };
+    ExperimentalTrainingRunPage: {
+      items: (components["schemas"]["ExperimentalTrainingRunRead"])[];
+      limit: number;
+      offset: number;
+      total: number;
+    };
+    ExperimentalTrainingRunRead: {
+      algorithm: string;
+      artifact_checksum: string | null;
+      asset_sha256: string;
+      attempt: number;
+      completed_at: string | null;
+      config_checksum: string;
+      created_at: string;
+      created_by: string;
+      dataset_version_id: string;
+      design_width: number | null;
+      failure_code: "checksum_drift.mapping" | "checksum_drift.profile" | "checksum_drift.policy_snapshot" | "checksum_drift.asset" | "checksum_drift.config" | "policy.blocked" | "mapping.not_approved" | "mapping.unsupported" | "accounting.row_count_mismatch" | "accounting.sum_mismatch" | "schema.header_mismatch" | "schema.type_mismatch" | "split.group_overlap" | "split.min_rows" | "limits.rows_exceeded" | "limits.timeout" | "limits.memory" | "lease_expired" | "internal_error" | "train.prep_mismatch" | "train.degenerate" | null;
+      hyperparameters: {
+        [key: string]: unknown;
+      };
+      id: string;
+      label: "Эксперимент · внешние данные · не проверено";
+      mapping_checksum: string;
+      mapping_id: string;
+      max_attempts: number;
+      metrics: {
+        [key: string]: unknown;
+      } | null;
+      policy_snapshot_checksum: string;
+      preparation_id: string;
+      preparation_result_checksum: string;
+      result_checksum: string | null;
+      rows: components["schemas"]["ExperimentalSplitRows"] | null;
+      seed: number;
+      started_at: string | null;
+      status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
+      updated_at: string;
+      validation_status: "experimental_external";
     };
     /** A fact the server extracted from the result. ``label`` is an untrusted name: it is never sent */
     ExplanationFact: {
@@ -482,6 +548,7 @@ export interface components {
       dataset_version_id: string;
       eligible: boolean;
       evaluated_at: string;
+      experimental_training_enabled: boolean;
       rule_version: string;
       training_enabled: false;
     };
@@ -517,6 +584,7 @@ export interface components {
       total: number;
     };
     FeatureMappingRead: {
+      approval_mode: "two_person" | "sole_holder";
       approvals_count: number;
       approvals_required: number;
       based_on_mapping_id: string | null;
@@ -526,6 +594,7 @@ export interface components {
       decided_at: string | null;
       decisions: (components["schemas"]["FeatureMappingDecisionRead"])[];
       feature_schema_version: string;
+      holder_approved_by: string | null;
       id: string;
       mapping_checksum: string;
       mapping_document: {
@@ -562,6 +631,7 @@ export interface components {
       strategy: "group_time" | "group" | "time" | "random_stratified";
     };
     FeatureMappingSummary: {
+      approval_mode: "two_person" | "sole_holder";
       created_at: string;
       created_by: string;
       decided_at: string | null;

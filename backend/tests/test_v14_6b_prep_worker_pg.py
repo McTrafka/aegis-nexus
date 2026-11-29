@@ -600,6 +600,9 @@ def test_worker_executes_only_the_lease_interface(env) -> None:
     assert sorted(row[0] for row in rows) == sorted([
         "ml_prep_job_claim", "ml_prep_job_heartbeat", "ml_prep_job_input",
         "ml_prep_job_complete", "ml_prep_job_fail", "ml_prep_job_reap",
+        # issue #93 (0017): the lease interface of experimental training runs, same pattern
+        "ml_train_job_claim", "ml_train_job_heartbeat", "ml_train_job_input",
+        "ml_train_job_complete", "ml_train_job_fail", "ml_train_job_reap",
     ])
 
 

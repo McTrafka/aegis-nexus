@@ -127,6 +127,12 @@ export type PrepJobRead = S['PrepJobRead'];
 export type PrepJobPage = S['PrepJobPage'];
 export type PrepJobStatus = PrepJobRead['status'];
 export type PrepResult = S['PrepResult'];
+// --- 0.21.0 (issue #93): экспериментальное обучение держателя experimental_ml (результат experimental_external) ---
+export type ExperimentalReadinessRead = S['ExperimentalReadinessRead'];
+export type ExperimentalTrainingRunCreate = S['ExperimentalTrainingRunCreate'];
+export type ExperimentalTrainingRunRead = S['ExperimentalTrainingRunRead'];
+export type ExperimentalTrainingRunPage = S['ExperimentalTrainingRunPage'];
+export type ExperimentalTrainingRunStatus = ExperimentalTrainingRunRead['status'];
 export type DatasetPage = S['DatasetPage'];
 export type TrainCreate = S['TrainCreate'];
 export type MlModelRead = S['aegis_nexus__routers__ml__ModelRead'];
@@ -149,7 +155,7 @@ export type ActionRead = S['ActionRead'];
 export type ActionPage = S['ActionPage'];
 
 /**
- * Ответы, которые в OpenAPI 0.20.0-working описаны как `object` без схемы:
+ * Ответы, которые в OpenAPI 0.21.0-working описаны как `object` без схемы:
  * cascade-trace, simulation-comparisons, ml-capabilities,
  * simulation-capabilities, publication/approve. Читаются через нормализаторы (src/lib).
  * Результат запуска с 0.18.0 описан схемой SimulationResultDocument (открытый объект: поля,

@@ -38,6 +38,7 @@ MIGRATIONS = [
     # with the SECURITY DEFINER functions owned by the non-superuser aegis_function_owner (0014).
     "0013_security_definer_hardening.sql",
     "0014_security_definer_owner_hardening.sql", "0015_dataset_use_infrastructure_import.sql",
+    "0016_import_dataset_commit_guard.sql", "0017_experimental_external_training.sql",
 ]
 PASSWORD = "it-" + secrets.token_hex(12)
 APP_PASSWORD = "app-" + secrets.token_hex(8)
@@ -701,8 +702,15 @@ def test_external_training_stays_disabled(env, clients) -> None:
         "/api/v1/ml/external-training/dataset-versions/{version_id}/preparations",
         "/api/v1/ml/external-training/preparations/{job_id}",
         "/api/v1/ml/external-training/preparations/{job_id}/cancel",
+        # Issue #93: the experimental path of the holder of experimental_ml only (two-person path: no training).
+        "/api/v1/ml/external-training/dataset-versions/{version_id}/experimental-readiness",
+        "/api/v1/ml/external-training/dataset-versions/{version_id}/experimental-mappings",
+        "/api/v1/ml/external-training/dataset-versions/{version_id}/training-runs",
+        "/api/v1/ml/external-training/training-runs/{run_id}",
     ])
     assert eligibility(clients["viewer"], report["id"])["training_enabled"] is False
+    # an approved two-person mapping never reaches training: the guard needs a sole-holder mapping
+    assert sql(env, "SELECT ml_external_training_enabled()")[0][0] is False
 
 
 # ------------------------------------------------------- isolation, RBAC, CSRF

@@ -1,8 +1,8 @@
 // Contract-тесты: каждый запрос клиента проверяется на точный метод, URL, payload и
-// заголовки, а также автоматически валидируется против contract/openapi-0.20.0-working.json.
+// заголовки, а также автоматически валидируется против contract/openapi-0.21.0-working.json.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import specJson from '../../contract/openapi-0.20.0-working.json';
+import specJson from '../../contract/openapi-0.21.0-working.json';
 import generatedTypes from './schema.d.ts?raw';
 import { contractVersionModule, openapiToTs } from '../../scripts/openapi-to-ts.mjs';
 import versionModule from './contractVersion.ts?raw';
@@ -65,7 +65,7 @@ describe('сгенерированные типы актуальны', () => {
     expect(versionModule).toBe(contractVersionModule(spec));
   });
   it('версия контракта', () => {
-    expect(spec.info.version).toBe('0.20.0-working');
+    expect(spec.info.version).toBe('0.21.0-working');
   });
 });
 
@@ -565,6 +565,37 @@ describe('dataset for the infrastructure model (issue #83)', () => {
   it('component provenance: GET', async () => {
     const r = await call(() => api.components.provenance(M, C));
     expect([r.method, r.url, r.body]).toEqual(['GET', `/api/v1/models/${M}/components/${C}/provenance`, undefined]);
+  });
+});
+
+describe('experimental training of the holder of experimental_ml (issue #93)', () => {
+  const RUNX = '93939393-9393-4393-8393-939393939393';
+  const FM = '12121212-1212-4212-8212-121212121212';
+  it('readiness: GET', async () => {
+    const g = await call(() => api.externalTraining.experimentalReadiness(XV));
+    expect([g.method, g.url, g.body]).toEqual(['GET', `/api/v1/ml/external-training/dataset-versions/${XV}/experimental-readiness`, undefined]);
+  });
+  it('mapping of the holder: POST with the mapping body', async () => {
+    const body = {
+      feature_schema_version: 'exp-fs-1',
+      target: { column: 'incident', kind: 'binary', positive_label: '1' },
+      split: { strategy: 'group', fractions_percent: { train: 70, validation: 15, test: 15 }, embargo_seconds: 0,
+               min_rows: { train: 10, validation: 3, test: 3 }, min_positive: { train: 3, validation: 1, test: 1 }, dedup: 'none' },
+      columns: [{ column: 'component_ref', role: 'group' }, { column: 'incident', role: 'target' }],
+    };
+    const r = await call(() => api.externalTraining.createExperimentalMapping(XV, body as never));
+    expect([r.method, r.url]).toEqual(['POST', `/api/v1/ml/external-training/dataset-versions/${XV}/experimental-mappings`]);
+  });
+  it('training runs: list, start (mapping, preparation, seed, alpha) and read', async () => {
+    const l = await call(() => api.externalTraining.trainingRuns(XV, { limit: 20, offset: 0 }));
+    expect([l.method, l.url]).toEqual(['GET', `/api/v1/ml/external-training/dataset-versions/${XV}/training-runs?limit=20&offset=0`]);
+    recorded = [];
+    const s = await call(() => api.externalTraining.startTrainingRun(XV, { mapping_id: FM, preparation_id: RUNX, seed: 7, alpha: 1, extra: true } as never));
+    expect([s.method, s.url, s.body]).toEqual(['POST', `/api/v1/ml/external-training/dataset-versions/${XV}/training-runs`,
+      { mapping_id: FM, preparation_id: RUNX, seed: 7, alpha: 1 }]);
+    recorded = [];
+    const g = await call(() => api.externalTraining.trainingRun(RUNX));
+    expect([g.method, g.url, g.body]).toEqual(['GET', `/api/v1/ml/external-training/training-runs/${RUNX}`, undefined]);
   });
 });
 

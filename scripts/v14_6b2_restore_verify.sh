@@ -68,10 +68,13 @@ fi
 # 1. The dump must carry owners and privileges.
 LISTING="$(pg "pg_restore --list" < "$DUMP_FILE")" || fail "pg_restore cannot read the dump"
 ACL_ENTRIES="$(grep -cE '^[0-9]+; [0-9]+ [0-9]+ ACL ' <<<"$LISTING" || true)"
-OWNED="$(grep -cE '^[0-9]+; [0-9]+ [0-9]+ FUNCTION public ml_(prep_job|feature_mapping_revoke)[a-z_]*\(.*\) aegis_function_owner$' <<<"$LISTING" || true)"
+OWNED="$(grep -cE '^[0-9]+; [0-9]+ [0-9]+ FUNCTION public ml_(prep_job|train_job|feature_mapping_revoke)[a-z_]*\(.*\) aegis_function_owner$' <<<"$LISTING" || true)"
+# issue #93: migration 0017 adds seven ml_train_job_* functions owned by aegis_function_owner
+EXPECTED_OWNED=10
+if grep -qE '^[0-9]+; [0-9]+ [0-9]+ FUNCTION public ml_train_job_claim\(' <<<"$LISTING"; then EXPECTED_OWNED=17; fi
 (( ACL_ENTRIES > 0 )) || fail "the dump has no ACL entries (made with --no-acl?)"
-[[ "$OWNED" == "10" ]] || fail "the dump lists $OWNED of 10 SECURITY DEFINER functions owned by aegis_function_owner (made with --no-owner, or before 0014?)"
-echo "PASS: dump carries owners and privileges ($ACL_ENTRIES ACL entries, 10 functions owned by aegis_function_owner)"
+[[ "$OWNED" == "$EXPECTED_OWNED" ]] || fail "the dump lists $OWNED of $EXPECTED_OWNED SECURITY DEFINER functions owned by aegis_function_owner (made with --no-owner, or before 0014?)"
+echo "PASS: dump carries owners and privileges ($ACL_ENTRIES ACL entries, $EXPECTED_OWNED functions owned by aegis_function_owner)"
 
 # 2. Roles before objects.
 pg "psql -X -q -v ON_ERROR_STOP=1 --username=\"\$POSTGRES_USER\" --dbname=\"\$POSTGRES_DB\"" \

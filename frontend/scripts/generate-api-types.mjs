@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { contractVersionModule, openapiToTs } from './openapi-to-ts.mjs';
 
-const input = process.argv[2] ?? 'contract/openapi-0.20.0-working.json';
+const input = process.argv[2] ?? 'contract/openapi-0.21.0-working.json';
 const output = process.argv[3] ?? 'src/api/schema.d.ts';
 
 const raw = readFileSync(input);

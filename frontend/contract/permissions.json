@@ -169,6 +169,9 @@
     "GET /api/v1/ml/external-datasets/versions/{version_id}/review-history": [
       "ml_external_dataset:read"
     ],
+    "GET /api/v1/ml/external-training/dataset-versions/{version_id}/experimental-readiness": [
+      "ml_external_training:read"
+    ],
     "GET /api/v1/ml/external-training/dataset-versions/{version_id}/mappings": [
       "ml_external_training:read"
     ],
@@ -178,10 +181,16 @@
     "GET /api/v1/ml/external-training/dataset-versions/{version_id}/training-eligibility": [
       "ml_external_training:read"
     ],
+    "GET /api/v1/ml/external-training/dataset-versions/{version_id}/training-runs": [
+      "ml_external_training:read"
+    ],
     "GET /api/v1/ml/external-training/mappings/{mapping_id}": [
       "ml_external_training:read"
     ],
     "GET /api/v1/ml/external-training/preparations/{job_id}": [
+      "ml_external_training:read"
+    ],
+    "GET /api/v1/ml/external-training/training-runs/{run_id}": [
       "ml_external_training:read"
     ],
     "GET /api/v1/ml/models": [
@@ -303,10 +312,16 @@
     "POST /api/v1/ml/external-datasets/versions/{version_id}/review-submission": [
       "ml_external_dataset:validate"
     ],
+    "POST /api/v1/ml/external-training/dataset-versions/{version_id}/experimental-mappings": [
+      "ml_external_prep:run"
+    ],
     "POST /api/v1/ml/external-training/dataset-versions/{version_id}/mappings": [
       "ml_external_mapping:edit"
     ],
     "POST /api/v1/ml/external-training/dataset-versions/{version_id}/preparations": [
+      "ml_external_prep:run"
+    ],
+    "POST /api/v1/ml/external-training/dataset-versions/{version_id}/training-runs": [
       "ml_external_prep:run"
     ],
     "POST /api/v1/ml/external-training/mappings/{mapping_id}/decisions": [

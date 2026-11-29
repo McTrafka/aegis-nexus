@@ -7,8 +7,8 @@
 import { useMemo, useState } from 'react';
 import { isApiError } from '../api/problem';
 import {
-  useCreateFeatureMapping, useDecideFeatureMapping, useFeatureMapping, useFeatureMappings, useSubmitFeatureMapping,
-  useTrainingEligibility, useUpdateFeatureMapping,
+  useCreateExperimentalMapping, useCreateFeatureMapping, useDecideFeatureMapping, useFeatureMapping, useFeatureMappings,
+  useSubmitFeatureMapping, useTrainingEligibility, useUpdateFeatureMapping,
 } from '../api/queries';
 import type { ExternalDatasetVersionRead, FeatureMappingRead, FeatureMappingSummary } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
@@ -119,11 +119,15 @@ function TransformEditor({ value, onChange, id }: { value: Transform; onChange: 
   );
 }
 
-function MappingEditor({ v, initial, mapping, etag, onDone }: {
+/** ``holder``: mapping держателя права experimental_ml (issue #93) — создаётся и утверждается им одним. */
+export function MappingEditor({ v, initial, mapping, etag, onDone, holder = false }: {
   v: Version; initial: MappingDraft; mapping: FeatureMappingRead | null; etag: string | null; onDone: (id: string) => void;
+  holder?: boolean;
 }) {
   const toast = useToast();
-  const create = useCreateFeatureMapping(v.id);
+  const createTwoPerson = useCreateFeatureMapping(v.id);
+  const createHolder = useCreateExperimentalMapping(v.id);
+  const create = holder ? createHolder : createTwoPerson;
   const update = useUpdateFeatureMapping(v.id);
   const [draft, setDraft] = useState<MappingDraft>(initial);
   const issues = useMemo(() => checkDraft(draft, v), [draft, v]);
@@ -138,7 +142,10 @@ function MappingEditor({ v, initial, mapping, etag, onDone }: {
     if (mapping) {
       update.mutate({ id: mapping.id, body, etag }, { onSuccess: (r) => { toast(`Черновик v${r.data.version_no} сохранён`); onDone(r.data.id); } });
     } else {
-      create.mutate(body, { onSuccess: (r) => { toast(`Создан черновик mapping v${r.data.version_no}`); onDone(r.data.id); } });
+      create.mutate(body, { onSuccess: (r) => {
+        toast(holder ? `Mapping v${r.data.version_no} утверждён держателем права` : `Создан черновик mapping v${r.data.version_no}`);
+        onDone(r.data.id);
+      } });
     }
   };
 
@@ -252,7 +259,7 @@ function MappingEditor({ v, initial, mapping, etag, onDone }: {
       <ActionError error={error} rows={draft.columns.map((c) => c.column)} />
       <div className="form__actions">
         <button type="button" className="btn btn--primary" disabled={busy || issues.length > 0} onClick={save}>
-          {mapping ? 'Сохранить черновик' : 'Создать черновик'}
+          {mapping ? 'Сохранить черновик' : holder ? 'Утвердить mapping держателя' : 'Создать черновик'}
         </button>
       </div>
     </div>

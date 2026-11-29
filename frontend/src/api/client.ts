@@ -108,6 +108,10 @@ import type {
   ImportFromDatasetCreate,
   ImportFromDatasetCreated,
   InfrastructureReadinessRead,
+  ExperimentalReadinessRead,
+  ExperimentalTrainingRunCreate,
+  ExperimentalTrainingRunPage,
+  ExperimentalTrainingRunRead,
 } from './types';
 
 /** Копирует только перечисленные поля схемы и отбрасывает undefined. */
@@ -497,6 +501,22 @@ export const api = {
     /** Только Admin; отменить можно только задачу в очереди (queued). */
     cancelPreparation: (id: string) =>
       data(apiRequest<PrepJobRead>(E.externalTraining.cancelPreparation(id), { method: 'POST' })),
+    // 0.21.0 (issue #93): только учётная запись с отдельным правом experimental_ml (aegisadmin); остальные — 403.
+    experimentalReadiness: (versionId: string, signal?: AbortSignal) =>
+      data(apiRequest<ExperimentalReadinessRead>(E.externalTraining.experimentalReadiness(versionId), { signal })),
+    /** Держатель права оформляет и утверждает mapping один (sole_holder), без второго одобряющего. */
+    createExperimentalMapping: (versionId: string, body: FeatureMappingCreate) =>
+      apiRequest<FeatureMappingRead>(E.externalTraining.experimentalMappings(versionId), { method: 'POST', json: featureMappingBody(body, true) }),
+    trainingRuns: (versionId: string, q: PageQuery = {}, signal?: AbortSignal) =>
+      data(apiRequest<ExperimentalTrainingRunPage>(E.externalTraining.trainingRuns(versionId), { query: page(q), signal })),
+    trainingRun: (id: string, signal?: AbortSignal) =>
+      data(apiRequest<ExperimentalTrainingRunRead>(E.externalTraining.trainingRun(id), { signal })),
+    /** 503 ml.experimental_training.disabled, пока флаг сервера или переключатель БД выключен. */
+    startTrainingRun: (versionId: string, body: ExperimentalTrainingRunCreate) =>
+      data(apiRequest<ExperimentalTrainingRunRead>(E.externalTraining.trainingRuns(versionId), {
+        method: 'POST',
+        json: pickFields(body, ['mapping_id', 'preparation_id', 'seed', 'alpha']),
+      })),
   },
   risks: {
     list: (q?: PageQuery, signal?: AbortSignal) => data(apiRequest<RiskPage>(E.risks.list, { query: page(q), signal })),
@@ -628,6 +648,11 @@ export const USED_OPERATIONS: ReadonlyArray<{ method: string; path: string; purp
   { method: 'POST', path: '/api/v1/ml/external-training/dataset-versions/{version_id}/preparations', purpose: 'Постановка задачи подготовки данных, только Admin (V14.6b)' },
   { method: 'GET', path: '/api/v1/ml/external-training/preparations/{job_id}', purpose: 'Статус задачи подготовки данных (V14.6b)' },
   { method: 'POST', path: '/api/v1/ml/external-training/preparations/{job_id}/cancel', purpose: 'Отмена задачи подготовки данных, только Admin (V14.6b)' },
+  { method: 'GET', path: '/api/v1/ml/external-training/dataset-versions/{version_id}/experimental-readiness', purpose: 'Готовность экспериментального пути держателя experimental_ml (0.21.0)' },
+  { method: 'POST', path: '/api/v1/ml/external-training/dataset-versions/{version_id}/experimental-mappings', purpose: 'Mapping держателя права, утверждается им одним (0.21.0)' },
+  { method: 'GET', path: '/api/v1/ml/external-training/dataset-versions/{version_id}/training-runs', purpose: 'Экспериментальные прогоны обучения версии (0.21.0)' },
+  { method: 'POST', path: '/api/v1/ml/external-training/dataset-versions/{version_id}/training-runs', purpose: 'Запуск экспериментального обучения, только держатель права (0.21.0)' },
+  { method: 'GET', path: '/api/v1/ml/external-training/training-runs/{run_id}', purpose: 'Результат experimental_external: метрики и checksum (0.21.0)' },
   { method: 'GET', path: '/api/v1/risks', purpose: 'Реестр рисков' },
   { method: 'POST', path: '/api/v1/risks', purpose: 'Создание риска' },
   { method: 'GET', path: '/api/v1/risks/{risk_id}', purpose: 'Карточка риска' },

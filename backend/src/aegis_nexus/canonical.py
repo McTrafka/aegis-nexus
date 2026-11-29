@@ -132,6 +132,10 @@ PREP_CONFIG_DOMAIN = "aegis.ml.prep.config.v1"
 PREP_SPLIT_DOMAIN = "aegis.ml.prep.split.v1"
 PREP_PREPROCESSING_DOMAIN = "aegis.ml.prep.preprocessing.v1"
 PREP_RESULT_DOMAIN = "aegis.ml.prep.result.v1"
+# Issue #93 experimental training (configuration, model artifact and result are hashed).
+TRAIN_CONFIG_DOMAIN = "aegis.ml.train.config.v1"
+TRAIN_ARTIFACT_DOMAIN = "aegis.ml.train.artifact.v1"
+TRAIN_RESULT_DOMAIN = "aegis.ml.train.result.v1"
 
 
 def _message(domain: str, value) -> bytes:

@@ -19,7 +19,7 @@ class Settings(BaseSettings):
     # are database security hardening releases (migrations 0013 and 0014) with byte-identical
     # operations and schemas, so the published contract stays 0.16.0-working;
     # /api/v1/version reports app_version.
-    api_contract_version: ClassVar[str] = "0.20.0-working"
+    api_contract_version: ClassVar[str] = "0.21.0-working"
     app_version: str = "0.16.2-working"
     document_status: str = "IN REVIEW"
     environment: str = "demo"
@@ -76,6 +76,10 @@ class Settings(BaseSettings):
     # config and refuses to enqueue without a valid one (fail-closed); the API never
     # receives the key itself. The worker compares it with the ID of its key at start.
     ml_split_key_id: str | None = None
+    # Issue #93: experimental training on an external dataset version (holder of experimental_ml only).
+    # Disabled by default; the database switch ml_external_training_switch (operator only) is a second,
+    # independent stage. With this flag off the API refuses to enqueue and the worker claims no run.
+    ml_external_training_enabled: bool = False
 
     # Experimental LLM draft of an import batch (text -> graph draft). Disabled by default.
     # Only a locally deployed model server is allowed (see llm_draft.assert_local_endpoint):

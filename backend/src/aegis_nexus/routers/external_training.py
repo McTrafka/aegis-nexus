@@ -190,6 +190,9 @@ class ExternalTrainingEligibilityRead(StrictModel):
     blockers: list[TrainingBlockerRead]
     approved_mapping: ApprovedMappingSummary | None
     training_enabled: Literal[False] = Field(description="External training is disabled in V14.6a")
+    experimental_training_enabled: bool = Field(
+        description="Issue #93: experimental training of the holder of experimental_ml is enabled on this server "
+                    "and in the database (both stages of the flag); the two-person path stays without training")
 
 
 class FeatureMappingDecisionRead(StrictModel):
@@ -230,6 +233,10 @@ class FeatureMappingRead(StrictModel):
     superseded_at: datetime | None
     revoked_at: datetime | None
     revoked_by: UUID | None
+    approval_mode: Literal["two_person", "sole_holder"] = Field(
+        description="two_person: two independent approvals (V14.6a); sole_holder: approved by its author, the "
+                    "holder of experimental_ml (issue #93)")
+    holder_approved_by: UUID | None
     approvals_required: int
     approvals_count: int
     decisions: list[FeatureMappingDecisionRead]
@@ -246,6 +253,7 @@ class FeatureMappingSummary(StrictModel):
     created_at: datetime
     submitted_at: datetime | None
     decided_at: datetime | None
+    approval_mode: Literal["two_person", "sole_holder"]
 
 
 class FeatureMappingPage(StrictModel):

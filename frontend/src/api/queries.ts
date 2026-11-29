@@ -716,6 +716,48 @@ export function useCancelPreparation(versionId: string) {
   });
 }
 
+// ---- 0.21.0 (issue #93): экспериментальное обучение держателя права experimental_ml
+export function useExperimentalReadiness(versionId: string | null | undefined, enabled = true) {
+  return useQuery({
+    queryKey: ['ext-experimental-readiness', versionId],
+    queryFn: ({ signal }) => api.externalTraining.experimentalReadiness(versionId as string, signal),
+    enabled: !!versionId && enabled,
+    retry: false,
+  });
+}
+/** Пока есть queued/running — опрос раз в 5 секунд. */
+export function useTrainingRuns(versionId: string | null | undefined, enabled = true) {
+  return useQuery({
+    queryKey: ['ext-training-runs', versionId],
+    queryFn: ({ signal }) => api.externalTraining.trainingRuns(versionId as string, { limit: 20, offset: 0 }, signal),
+    enabled: !!versionId && enabled,
+    retry: false,
+    refetchInterval: (q) => (q.state.data?.items.some((r) => r.status === 'queued' || r.status === 'running') ? 5_000 : false),
+  });
+}
+export function useCreateExperimentalMapping(versionId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: FeatureMappingCreate) => api.externalTraining.createExperimentalMapping(versionId, body),
+    onSuccess: (r) => {
+      qc.setQueryData(['ext-mapping', r.data.id], r);
+      refreshMappings(qc, versionId);
+      qc.invalidateQueries({ queryKey: ['ext-experimental-readiness', versionId] });
+    },
+  });
+}
+export function useStartTrainingRun(versionId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { mapping_id: string; preparation_id: string; seed?: number; alpha?: number }) =>
+      api.externalTraining.startTrainingRun(versionId, body as never),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ['ext-training-runs', versionId] });
+      qc.invalidateQueries({ queryKey: ['ext-experimental-readiness', versionId] });
+    },
+  });
+}
+
 // ---- 0.20.0 (issue #83): набор для модели инфраструктуры (только учётная запись с правом), источник актива
 export function useInfrastructureReadiness(versionId: string | null | undefined) {
   return useQuery({
