@@ -1,0 +1,9 @@
+record_type,external_key,name,component_type,criticality,capacity,provider_id,dependent_id,dependency_type,weight,propagation_probability,delay_steps,rto_target_minutes,rpo_target_minutes,service_id,component_id,mandatory
+component,ds-db,Synthetic dataset payment DB,database,critical,100,,,,,,,,,,,
+component,ds-api,Synthetic dataset payment API,application,high,100,,,,,,,,,,,
+component,ds-gateway,Synthetic dataset gateway,gateway,critical,100,,,,,,,,,,,
+dependency,,,,,,ds-db,ds-api,data,0.8,0.4,1,,,,,
+dependency,,,,,,ds-api,ds-gateway,hard,0.9,0.9,1,,,,,
+business_service,ds-payments,Synthetic dataset card payments,,critical,,,,,,,,60,15,,,
+service_component,,,,,,,,,0.9,,,,,ds-payments,ds-api,true
+service_component,,,,,,,,,1,,,,,ds-payments,ds-gateway,true

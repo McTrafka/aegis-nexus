@@ -79,7 +79,7 @@ live_sql() {
     docker exec -i aegis-postgres sh -c 'exec psql -X -q -At -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
 }
 REGISTRY="$(live_sql <<<"SELECT string_agg(version, ',' ORDER BY version) FROM schema_migrations")"
-[[ "$REGISTRY" == "$EXPECTED_REGISTRY" ]] || fail "schema_migrations is '$REGISTRY', expected 0001-0014"
+[[ "$REGISTRY" == "$EXPECTED_REGISTRY" ]] || fail "schema_migrations is '$REGISTRY', expected 0001-0015"
 FINGERPRINT="$(fingerprint_sql "$REPO_DIR" | live_sql)"
 [[ "$FINGERPRINT" =~ ^[0-9a-f]{32}\|[0-9]+$ ]] || fail "cannot compute the owner/ACL fingerprint"
 SERVER_VERSION="$(live_sql <<<"SHOW server_version")"
@@ -214,6 +214,6 @@ chmod 0700 "$WORK"
 mv -T "$WORK" "$BACKUP_ROOT/$NAME" || fail "could not rename the backup into place"
 WORK=""
 log "OK $BACKUP_ROOT/$NAME"
-log "dump sha256 $(sed -n 's/  aegis_nexus.dump$//p' "$BACKUP_ROOT/$NAME/SHA256SUMS"), $(stat -c %s "$BACKUP_ROOT/$NAME/aegis_nexus.dump") bytes; $ACL_ENTRIES ACL entries; migrations 0001-0014"
+log "dump sha256 $(sed -n 's/  aegis_nexus.dump$//p' "$BACKUP_ROOT/$NAME/SHA256SUMS"), $(stat -c %s "$BACKUP_ROOT/$NAME/aegis_nexus.dump") bytes; $ACL_ENTRIES ACL entries; migrations 0001-0015"
 log "stored files: $STORED"
 log "next: bash $SCRIPT_DIR/restore-verify.sh $BACKUP_ROOT/$NAME"

@@ -7,7 +7,9 @@ $AEGIS_E2E_WORK (never printed, never committed). Synthetic data only.
 
 Env: AEGIS_E2E_ADMIN_DSN (superuser DSN, db=postgres), AEGIS_E2E_WORK (output directory),
 optional AEGIS_E2E_ACCOUNTS ("user:Role,user:Role", default: the three accounts below; used by
-scripts/run_pilot_chain_real_stack.sh for its Modeler/Analyst/Admin accounts).
+scripts/run_pilot_chain_real_stack.sh for its Modeler/Analyst/Admin accounts), optional
+AEGIS_E2E_FOREIGN_ACCOUNTS (same format): accounts of a second, inactive organization for the
+cross-organization checks (only one organization can be active; the runner switches them).
 """
 import os
 import secrets
@@ -25,21 +27,21 @@ MIGRATIONS = [
     "0007_dataset_privacy_quality_provenance.sql", "0008_external_dataset_approval.sql",
     "0009_external_training_mapping.sql", "0010_external_mapping_continuous_target.sql",
     "0011_external_dataset_reprofiling.sql", "0012_external_training_prep_worker.sql",
-    "0013_security_definer_hardening.sql", "0014_security_definer_owner_hardening.sql",
+    "0013_security_definer_hardening.sql", "0014_security_definer_owner_hardening.sql", "0015_dataset_use_infrastructure_import.sql",
 ]
 DBNAME = "aegis_e2e"
 ACCOUNTS = (("e2e-uploader", "Analyst"), ("e2e-reviewer-1", "Admin"), ("e2e-reviewer-2", "Admin"))
 ROLES = {"Admin", "Modeler", "Analyst", "Viewer"}
 
 
-def accounts() -> tuple[tuple[str, str], ...]:
-    spec = os.environ.get("AEGIS_E2E_ACCOUNTS", "").strip()
+def accounts(variable: str = "AEGIS_E2E_ACCOUNTS", default: tuple[tuple[str, str], ...] = ACCOUNTS) -> tuple[tuple[str, str], ...]:
+    spec = os.environ.get(variable, "").strip()
     if not spec:
-        return ACCOUNTS
+        return default
     parsed = tuple(tuple(item.strip().split(":", 1)) for item in spec.split(","))
     for item in parsed:
         if len(item) != 2 or not item[0].replace("-", "").isalnum() or item[1] not in ROLES:
-            raise SystemExit(f"AEGIS_E2E_ACCOUNTS: invalid entry {':'.join(item)!r}")
+            raise SystemExit(f"{variable}: invalid entry {':'.join(item)!r}")
     return parsed  # type: ignore[return-value]
 
 
@@ -69,13 +71,19 @@ def main() -> None:
         org = uuid.uuid4()
         c.execute("INSERT INTO organization (id, name, organization_type, timezone, status) "
                   "VALUES (%s, 'E2E synthetic org', 'bank', 'UTC', 'active')", (org,))
-        for username, role in accounts():
-            password = secrets.token_urlsafe(18)
-            secret(f"{username}.password", password)
-            user = uuid.uuid4()
-            c.execute("INSERT INTO app_user (id, organization_id, username, password_hash, status) "
-                      "VALUES (%s, %s, %s, %s, 'active')", (user, org, username, hash_password(password)))
-            c.execute("INSERT INTO user_role (user_id, role) VALUES (%s, %s)", (user, role))
+        foreign = accounts("AEGIS_E2E_FOREIGN_ACCOUNTS", ())
+        other = uuid.uuid4()
+        if foreign:
+            c.execute("INSERT INTO organization (id, name, organization_type, timezone, status) "
+                      "VALUES (%s, 'E2E foreign synthetic org', 'bank', 'UTC', 'inactive')", (other,))
+        for organization, entries in ((org, accounts()), (other, foreign)):
+            for username, role in entries:
+                password = secrets.token_urlsafe(18)
+                secret(f"{username}.password", password)
+                user = uuid.uuid4()
+                c.execute("INSERT INTO app_user (id, organization_id, username, password_hash, status) "
+                          "VALUES (%s, %s, %s, %s, 'active')", (user, organization, username, hash_password(password)))
+                c.execute("INSERT INTO user_role (user_id, role) VALUES (%s, %s)", (user, role))
         versions = c.execute("SELECT string_agg(version, ',' ORDER BY version) FROM schema_migrations").fetchone()[0]
     print("registered migrations:", versions)
 

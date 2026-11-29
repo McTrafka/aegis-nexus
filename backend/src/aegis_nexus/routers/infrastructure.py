@@ -2,6 +2,7 @@ from datetime import datetime
 from decimal import Decimal
 from hashlib import sha256
 import json
+import re
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
@@ -877,6 +878,75 @@ def get_component(
         )
     set_etag(response, etag)
     return ComponentRead(**row)
+
+
+class ComponentProvenanceRead(StrictModel):
+    source_type: Literal["manual", "csv", "json", "synthetic", "document", "derived"]
+    source_ref: str | None
+    observed_at: datetime
+    confidence: Decimal
+    verification_status: Literal["unverified", "reviewed", "approved", "rejected"]
+    verified_by_role: Literal["Admin", "Modeler", "Analyst", "Viewer"] | None
+    field_name: str | None
+    note: str | None
+    source_dataset_version_id: UUID | None = Field(
+        description="0.20.0: the external dataset version the record came from (parsed from source_ref), if any")
+    source_sha256: str | None = Field(description="0.20.0: sha256 of that dataset file, if any")
+
+
+class ComponentProvenancePage(StrictModel):
+    items: list[ComponentProvenanceRead]
+
+
+_DATASET_REF = re.compile(r"^external-dataset-version:([0-9a-f-]{36});sha256:([0-9a-f]{64})$")
+
+
+@router.get("/{model_id}/components/{component_id}/provenance", response_model=ComponentProvenancePage)
+def get_component_provenance(
+    model_id: UUID,
+    component_id: UUID,
+    request: Request,
+    user: CurrentUser,
+) -> ComponentProvenancePage:
+    """Where a component's data came from (0.20.0, issue #83): e.g. an external dataset version
+    approved for infrastructure_model and the sha256 of its file."""
+    with get_engine().connect() as connection:
+        model = _require_model(connection, model_id, user)
+        _require_content_read(user, request, model["status"])
+        exists = connection.execute(
+            text("SELECT 1 FROM technical_component WHERE id = :id AND model_id = :model_id"),
+            {"id": component_id, "model_id": model_id},
+        ).one_or_none()
+        if exists is None:
+            raise ProblemException(
+                status=404,
+                code="component.not_found",
+                title="Component not found",
+                detail="The requested technical component was not found",
+            )
+        rows = connection.execute(
+            text(
+                """
+                SELECT dp.source_type::text AS source_type, dp.source_ref, dp.observed_at, dp.confidence,
+                       dp.verification_status::text AS verification_status,
+                       dp.verified_by_role::text AS verified_by_role, cp.field_name, dp.note
+                  FROM component_provenance cp
+                  JOIN data_provenance dp ON dp.id = cp.provenance_id AND dp.model_id = cp.model_id
+                 WHERE cp.component_id = :id AND cp.model_id = :model_id
+                 ORDER BY dp.observed_at, dp.id
+                """
+            ),
+            {"id": component_id, "model_id": model_id},
+        ).mappings().all()
+    items = []
+    for row in rows:
+        match = _DATASET_REF.fullmatch(row["source_ref"] or "")
+        items.append(ComponentProvenanceRead(
+            **row,
+            source_dataset_version_id=UUID(match.group(1)) if match else None,
+            source_sha256=match.group(2) if match else None,
+        ))
+    return ComponentProvenancePage(items=items)
 
 
 @router.patch("/{model_id}/components/{component_id}", response_model=ComponentRead)

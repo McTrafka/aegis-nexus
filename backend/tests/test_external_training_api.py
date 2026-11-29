@@ -37,7 +37,7 @@ MIGRATIONS = [
     # 0.16.1/0.16.2 hardening: the API, governance and mapping suites run on the hardened schema,
     # with the SECURITY DEFINER functions owned by the non-superuser aegis_function_owner (0014).
     "0013_security_definer_hardening.sql",
-    "0014_security_definer_owner_hardening.sql",
+    "0014_security_definer_owner_hardening.sql", "0015_dataset_use_infrastructure_import.sql",
 ]
 PASSWORD = "it-" + secrets.token_hex(12)
 APP_PASSWORD = "app-" + secrets.token_hex(8)
