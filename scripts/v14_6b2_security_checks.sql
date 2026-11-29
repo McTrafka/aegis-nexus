@@ -16,6 +16,9 @@
 -- non-system schema, owners from pg_roles, grants from aclexplode(), so a new function,
 -- a new owner or a new grantee fails the checks even if nobody added it here.
 -- The V14.6b.1 checks (scripts/v14_6b1_security_checks.sql) stay valid and are run too.
+-- Issue #93: with migration 0017 registered the expected set is the 0017 set (17 SECURITY DEFINER
+-- functions: the ten of 0014 plus seven ml_train_job_* functions, their EXECUTE grants and the additional
+-- privileges of aegis_function_owner listed below); without 0017 it is exactly the 0014 set.
 
 \set ON_ERROR_STOP 1
 \if :{?report_only}
@@ -122,7 +125,21 @@ DECLARE
         'aegis_worker:ml_prep_job_fail', 'aegis_worker:ml_prep_job_heartbeat', 'aegis_worker:ml_prep_job_input',
         'aegis_worker:ml_prep_job_reap'];
     actual text[];
+    has_0017 boolean := EXISTS (SELECT 1 FROM schema_migrations WHERE version = '0017');
+    expected_definer integer := 10;
+    owner_tables text[] := ARRAY['ml_training_prep_job', 'ml_dataset_provenance'];
+    owner_executes text[] := ARRAY[]::text[];
 BEGIN
+    IF has_0017 THEN
+        expected_definer := 17;
+        expected_execute := expected_execute || ARRAY[
+            'aegis_app:ml_train_job_enqueue', 'aegis_app:ml_train_job_reap', 'aegis_worker:ml_train_job_claim',
+            'aegis_worker:ml_train_job_complete', 'aegis_worker:ml_train_job_fail',
+            'aegis_worker:ml_train_job_heartbeat', 'aegis_worker:ml_train_job_input', 'aegis_worker:ml_train_job_reap'];
+        owner_tables := owner_tables || ARRAY['ml_training_run', 'dataset_use_grant', 'ml_external_training_switch'];
+        owner_executes := ARRAY['dataset_use_allowed', 'ml_external_training_enabled', 'ml_experimental_training_blockers',
+                                'ml_mode_training_blockers', 'ml_policy_input', 'ml_train_job_audit'];
+    END IF;
     IF NOT EXISTS (SELECT 1 FROM schema_migrations WHERE version = '0014') THEN
         RAISE EXCEPTION 'CHECK FAILED: migration 0014 is not registered';
     END IF;
@@ -134,8 +151,8 @@ BEGIN
     -- 1. SECURITY DEFINER functions: count, owner, owner attributes, search_path.
     SELECT count(*) INTO n FROM pg_proc p JOIN pg_namespace ns ON ns.oid = p.pronamespace
      WHERE p.prosecdef AND ns.nspname NOT IN ('pg_catalog', 'information_schema') AND ns.nspname NOT LIKE 'pg\_%';
-    IF n <> 10 THEN
-        RAISE EXCEPTION 'CHECK FAILED: expected 10 SECURITY DEFINER functions, found %', n;
+    IF n <> expected_definer THEN
+        RAISE EXCEPTION 'CHECK FAILED: expected % SECURITY DEFINER functions, found %', expected_definer, n;
     END IF;
     SELECT string_agg(p.oid::regprocedure::text || ' (owner ' || r.rolname || ')', ', ') INTO bad
       FROM pg_proc p JOIN pg_namespace ns ON ns.oid = p.pronamespace JOIN pg_roles r ON r.oid = p.proowner
@@ -158,7 +175,7 @@ BEGIN
     IF bad IS NOT NULL THEN
         RAISE EXCEPTION 'CHECK FAILED: SECURITY DEFINER functions without search_path pg_catalog, public, pg_temp: %', bad;
     END IF;
-    RAISE NOTICE 'PASS: 10 SECURITY DEFINER functions, owner aegis_function_owner (not superuser, NOLOGIN, no administrative attribute), search_path pg_catalog, public, pg_temp';
+    RAISE NOTICE 'PASS: % SECURITY DEFINER functions, owner aegis_function_owner (not superuser, NOLOGIN, no administrative attribute), search_path pg_catalog, public, pg_temp', expected_definer;
 
     -- 2. EXECUTE matrix (no PUBLIC, no default ACL, no other grantee).
     IF EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace ns ON ns.oid = p.pronamespace
@@ -176,7 +193,8 @@ BEGIN
                     AND cardinality(actual) = cardinality(expected_execute), false) THEN
         RAISE EXCEPTION 'CHECK FAILED: EXECUTE matrix differs: %', actual;
     END IF;
-    RAISE NOTICE 'PASS: EXECUTE matrix unchanged (aegis_app 4 functions, aegis_worker 6 functions, no PUBLIC)';
+    RAISE NOTICE 'PASS: EXECUTE matrix as expected (% entries%, no PUBLIC)', cardinality(expected_execute),
+        CASE WHEN has_0017 THEN ', 0017 set' ELSE '' END;
 
     -- 3. The owner role itself.
     IF EXISTS (SELECT 1 FROM pg_roles WHERE oid = fo
@@ -189,24 +207,26 @@ BEGIN
     END IF;
     IF EXISTS (SELECT 1 FROM pg_database WHERE datdba = fo) OR EXISTS (SELECT 1 FROM pg_namespace WHERE nspowner = fo)
        OR EXISTS (SELECT 1 FROM pg_class WHERE relowner = fo) OR EXISTS (SELECT 1 FROM pg_type WHERE typowner = fo)
-       OR (SELECT count(*) FROM pg_proc WHERE proowner = fo) <> 10 THEN
-        RAISE EXCEPTION 'CHECK FAILED: aegis_function_owner owns objects other than the 10 functions';
+       OR (SELECT count(*) FROM pg_proc WHERE proowner = fo) <> expected_definer THEN
+        RAISE EXCEPTION 'CHECK FAILED: aegis_function_owner owns objects other than the % functions', expected_definer;
     END IF;
     IF EXISTS (SELECT 1 FROM pg_class c, aclexplode(c.relacl) a
-                WHERE a.grantee = fo AND (a.privilege_type <> 'SELECT'
-                                          OR c.relname NOT IN ('ml_training_prep_job', 'ml_dataset_provenance')))
+                WHERE a.grantee = fo AND (a.privilege_type <> 'SELECT' OR c.relname <> ALL (owner_tables)))
        OR EXISTS (SELECT 1 FROM pg_attribute t JOIN pg_class c ON c.oid = t.attrelid, aclexplode(t.attacl) a
                    WHERE a.grantee = fo AND a.privilege_type NOT IN ('SELECT', 'INSERT', 'UPDATE'))
-       OR has_table_privilege(fo, 'ml_training_run', 'SELECT,INSERT,UPDATE,DELETE')
+       OR has_table_privilege(fo, 'ml_training_run', CASE WHEN has_0017 THEN 'DELETE,TRUNCATE' ELSE 'SELECT,INSERT,UPDATE,DELETE' END)
        OR has_column_privilege(fo, 'app_user', 'password_hash', 'SELECT')
        OR has_table_privilege(fo, 'audit_event', 'UPDATE,DELETE,TRUNCATE')
        OR has_table_privilege(fo, 'ml_training_prep_job', 'DELETE,TRUNCATE')
        OR EXISTS (SELECT 1 FROM pg_namespace ns, aclexplode(ns.nspacl) a WHERE a.grantee = fo)
        OR EXISTS (SELECT 1 FROM pg_database d, aclexplode(d.datacl) a WHERE a.grantee = fo)
-       OR EXISTS (SELECT 1 FROM pg_proc p, aclexplode(p.proacl) a WHERE a.grantee = fo AND p.proowner <> fo) THEN
-        RAISE EXCEPTION 'CHECK FAILED: aegis_function_owner holds a privilege outside the 0014 set';
+       OR EXISTS (SELECT 1 FROM pg_proc p, aclexplode(p.proacl) a
+                   WHERE a.grantee = fo AND p.proowner <> fo AND p.proname <> ALL (owner_executes)) THEN
+        RAISE EXCEPTION 'CHECK FAILED: aegis_function_owner holds a privilege outside the % set',
+            CASE WHEN has_0017 THEN '0017' ELSE '0014' END;
     END IF;
-    RAISE NOTICE 'PASS: aegis_function_owner NOLOGIN NOINHERIT, no membership, owns only the 10 functions, privileges within the 0014 set';
+    RAISE NOTICE 'PASS: aegis_function_owner NOLOGIN NOINHERIT, no membership, owns only the % functions, privileges within the % set',
+        expected_definer, CASE WHEN has_0017 THEN '0017' ELSE '0014' END;
 
     -- 4. TEMPORARY / CREATE for PUBLIC and all three roles; CONNECT for aegis_app.
     IF EXISTS (SELECT 1 FROM pg_database d, aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) a

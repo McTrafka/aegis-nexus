@@ -167,12 +167,23 @@ def _version_exists(connection: Connection, version_id: UUID, user: Authenticate
         raise not_found("version")
 
 
-def training_blockers(connection: Connection, version_id: UUID, organization_id: UUID) -> list[str]:
+def training_blockers(connection: Connection, version_id: UUID, organization_id: UUID,
+                      mode: str = "two_person") -> list[str]:
+    """Blockers of the approval mode (0017): two_person = 0009 rules, sole_holder = without the dataset approval."""
     rows = connection.execute(
-        text("SELECT DISTINCT reason FROM ml_external_training_blockers(:id, :org) ORDER BY reason"),
-        {"id": version_id, "org": organization_id},
+        text("SELECT DISTINCT reason FROM ml_mode_training_blockers(:id, :org, :mode) ORDER BY reason"),
+        {"id": version_id, "org": organization_id, "mode": mode},
     ).scalars().all()
     return list(rows)
+
+
+def experimental_training_enabled(connection: Connection) -> bool:
+    """Both stages of the flag (issue #93): the setting of this process and the database switch."""
+    from aegis_nexus.settings import get_settings
+
+    if not get_settings().ml_external_training_enabled:
+        return False
+    return bool(connection.execute(text("SELECT ml_external_training_enabled()")).scalar_one())
 
 
 def eligibility(connection: Connection, user: AuthenticatedUser, version_id: UUID) -> dict[str, Any]:
@@ -184,6 +195,7 @@ def eligibility(connection: Connection, user: AuthenticatedUser, version_id: UUI
             SELECT id, version_no, mapping_checksum, policy_snapshot_checksum, policy_snapshot::text AS snapshot
               FROM ml_feature_mapping
              WHERE organization_id = :org AND dataset_version_id = :id AND status = 'approved'
+               AND approval_mode = 'two_person'
             """
         ),
         {"id": version_id, "org": user.organization_id},
@@ -209,6 +221,7 @@ def eligibility(connection: Connection, user: AuthenticatedUser, version_id: UUI
         "blockers": [{"code": reason} for reason in blockers],
         "approved_mapping": approved_mapping,
         "training_enabled": False,
+        "experimental_training_enabled": experimental_training_enabled(connection),
     }
 
 
@@ -272,7 +285,8 @@ def _snapshot(
     return json.loads(canonical.canonical_bytes(snapshot)), checksum
 
 
-def policy_snapshot(connection: Connection, version_id: UUID, organization_id: UUID) -> tuple[dict[str, Any], str]:
+def policy_snapshot(connection: Connection, version_id: UUID, organization_id: UUID,
+                    mode: str = "two_person") -> tuple[dict[str, Any], str]:
     """Snapshot of the dataset governance state a mapping decision relies on (read by aegis_app)."""
     version = connection.execute(
         text(
@@ -315,7 +329,7 @@ def policy_snapshot(connection: Connection, version_id: UUID, organization_id: U
         profile_checksum=version["profile_checksum"],
         detector_ruleset=json_document(version["summary"]).get("detector_ruleset"),
         submission_id=version["submission_id"], approvals=list(approvals), overrides=list(overrides),
-        blockers=training_blockers(connection, version_id, organization_id),
+        blockers=training_blockers(connection, version_id, organization_id, mode),
         provenance=provenance_checksum(connection, version_id),
     )
 
@@ -576,7 +590,7 @@ MAPPING_COLUMNS = """
     m.mapping_checksum, m.profile_checksum, m.provenance_checksum,
     m.policy_snapshot::text AS policy_snapshot, m.policy_snapshot_checksum,
     m.created_by, m.created_at, m.updated_at, m.submitted_by, m.submitted_at, m.decided_at,
-    m.superseded_by, m.superseded_at, m.revoked_at, m.revoked_by
+    m.superseded_by, m.superseded_at, m.revoked_at, m.revoked_by, m.approval_mode, m.holder_approved_by
 """
 
 
@@ -636,7 +650,9 @@ def mapping_view(connection: Connection, row) -> dict[str, Any]:
         "superseded_at": row["superseded_at"],
         "revoked_at": row["revoked_at"],
         "revoked_by": row["revoked_by"],
-        "approvals_required": APPROVALS_REQUIRED,
+        "approval_mode": row["approval_mode"],
+        "holder_approved_by": row["holder_approved_by"],
+        "approvals_required": APPROVALS_REQUIRED if row["approval_mode"] == "two_person" else 0,
         "approvals_count": len({d["voter_id"] for d in decisions if d["decision"] == "approve"}),
         "decisions": [dict(item) for item in decisions],
     }
@@ -659,7 +675,7 @@ def list_mappings(connection: Connection, user: AuthenticatedUser, version_id: U
         text(
             f"""
             SELECT id, version_no, status::text AS status, row_version, mapping_checksum,
-                   split_strategy, created_by, created_at, submitted_at, decided_at
+                   split_strategy, created_by, created_at, submitted_at, decided_at, approval_mode
               FROM ml_feature_mapping WHERE {where}
              ORDER BY version_no DESC LIMIT :limit OFFSET :offset
             """
@@ -831,6 +847,9 @@ def submit_mapping(connection: Connection, *, user: AuthenticatedUser, mapping_i
     require_if_match(if_match, mapping_etag(row))
     _require_author(row, user)
     _require_draft(row)
+    if row["approval_mode"] == "sole_holder":
+        raise _state("ml.external_mapping.sole_holder", "Mapping of the holder",
+                     "A mapping of the holder of experimental_ml is submitted by the experimental path")
     version_id = row["dataset_version_id"]
     _require_eligible(connection, version_id, user.organization_id)
     # Re-validate against the current profile: the stored document must still hold.
@@ -888,6 +907,9 @@ def decide_mapping(connection: Connection, *, user: AuthenticatedUser, mapping_i
                    rationale: str, mapping_checksum_value: str, snapshot_checksum_value: str,
                    correlation_id: str) -> tuple[dict[str, Any], str]:
     row = _mapping_row(connection, mapping_id, user, lock=True)
+    if row["approval_mode"] == "sole_holder":
+        raise _state("ml.external_mapping.sole_holder", "Mapping takes no votes",
+                     "A mapping of the holder of experimental_ml is approved by its author alone")
     version = connection.execute(
         text(
             """

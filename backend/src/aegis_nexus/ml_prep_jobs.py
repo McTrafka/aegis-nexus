@@ -112,7 +112,8 @@ def enqueue_prep_job(connection: Connection, user: AuthenticatedUser, settings: 
     mapping = connection.execute(
         text(
             """
-            SELECT status::text AS status, mapping_checksum, policy_snapshot_checksum, mapping_document
+            SELECT status::text AS status, mapping_checksum, policy_snapshot_checksum, mapping_document,
+                   approval_mode
               FROM ml_feature_mapping
              WHERE id = :id AND organization_id = :org AND dataset_version_id = :version
             """
@@ -121,16 +122,26 @@ def enqueue_prep_job(connection: Connection, user: AuthenticatedUser, settings: 
     ).mappings().one_or_none()
     if mapping is None:
         raise mapping_not_found()
+    mode = mapping["approval_mode"]
+    if mode == "sole_holder":
+        # Issue #93: a mapping of the holder of experimental_ml is prepared by the holder only.
+        from aegis_nexus.experimental_training import audit_denied, holds_right, not_granted
+
+        if not holds_right(connection, user):
+            audit_denied(user, action="ml.external_training.prep_job.enqueue", object_type="ml_feature_mapping",
+                         object_id=mapping_id, code="grant.not_held", correlation_id=correlation_id,
+                         details={"dataset_version_id": str(version_id)})
+            raise not_granted()
     if mapping["status"] != "approved":
         raise _problem(409, "ml.prep_job.mapping_not_approved", "Mapping not approved",
                        "Only an approved feature mapping can be prepared")
     if unsupported_reason(json_document(mapping["mapping_document"])) is not None:
         raise _problem(409, "ml.prep_job.mapping_unsupported", "Mapping not supported by V14.6b",
                        "V14.6b prepares group-split mappings with numeric, categorical or boolean features only")
-    blockers = training_blockers(connection, version_id, user.organization_id)
+    blockers = training_blockers(connection, version_id, user.organization_id, mode)
     if blockers:
         raise not_eligible(blockers)
-    _, current_snapshot = policy_snapshot(connection, version_id, user.organization_id)
+    _, current_snapshot = policy_snapshot(connection, version_id, user.organization_id, mode)
     if mapping["policy_snapshot_checksum"] is None or current_snapshot != mapping["policy_snapshot_checksum"].strip():
         raise _problem(409, "ml.prep_job.policy_snapshot_stale", "Policy snapshot changed",
                        "The dataset governance state changed after the mapping was approved")

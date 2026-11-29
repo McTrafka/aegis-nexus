@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Pilot chain E2E against a REAL stack: PostgreSQL 17 + uvicorn API in throw-away containers,
-# migrations 0001-0016, synthetic accounts (Modeler, Analyst, Admin), then scripts/pilot_chain_e2e.py:
+# migrations 0001-0017, synthetic accounts (Modeler, Analyst, Admin), then scripts/pilot_chain_e2e.py:
 # import -> publish model -> run -> Monte Carlo (fixed seed) -> paired comparison with a control
 # -> publication, exports -> risk; then (issue #81) the result pages and exports in a real browser,
 # including a result stored without the 0.18.0 fields; then (issue #83) scripts/pilot_dataset_chain_e2e.py:

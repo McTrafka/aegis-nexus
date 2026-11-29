@@ -118,7 +118,7 @@ BEGIN
     RAISE NOTICE 'PASS: aegis_worker has 0 table, column and sequence privileges';
 END $$;
 
-\echo '--- role aegis_worker: exactly the 6 lease functions'
+\echo '--- role aegis_worker: exactly the lease functions'
 DO $$
 DECLARE
     worker oid := (SELECT oid FROM pg_roles WHERE rolname = 'aegis_worker');
@@ -127,6 +127,12 @@ DECLARE
                      'ml_prep_job_input,ml_prep_job_reap';
     leaked text;
 BEGIN
+    -- issue #93: with migration 0017 the worker also holds the six lease functions of experimental training
+    IF EXISTS (SELECT 1 FROM schema_migrations WHERE version = '0017') THEN
+        expected := 'ml_prep_job_claim,ml_prep_job_complete,ml_prep_job_fail,ml_prep_job_heartbeat,'
+                    'ml_prep_job_input,ml_prep_job_reap,ml_train_job_claim,ml_train_job_complete,ml_train_job_fail,'
+                    'ml_train_job_heartbeat,ml_train_job_input,ml_train_job_reap';
+    END IF;
     SELECT string_agg(p.proname, ',' ORDER BY p.proname) INTO granted
       FROM pg_proc p
       CROSS JOIN LATERAL aclexplode(p.proacl) a
@@ -150,7 +156,7 @@ BEGIN
            AND EXISTS (SELECT 1 FROM unnest(p.proconfig) c WHERE c LIKE 'search_path=%')) <> 6 THEN
         RAISE EXCEPTION 'CHECK FAILED: lease functions are not all SECURITY DEFINER with a fixed search_path';
     END IF;
-    RAISE NOTICE 'PASS: aegis_worker executes exactly 6 functions: %', granted;
+    RAISE NOTICE 'PASS: aegis_worker executes exactly the lease functions: %', granted;
 END $$;
 
 \echo '--- prepare queue: guards and application privileges'

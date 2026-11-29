@@ -10,13 +10,13 @@
 #      of the dump, roles.sql and files.tar recorded in manifest.json, files.tar = storage inventory; the PostgreSQL image ID of the
 #      backup must be on this host (never pulled; the refusal names the registry digest to pull);
 #   2. temporary PostgreSQL 17: POSTGRES_USER = the database owner of the manifest, only "postgres";
-#   3. pg_restore --list: owners and ACLs present (10 functions owned by aegis_function_owner);
+#   3. pg_restore --list: owners and ACLs present (17 functions owned by aegis_function_owner: 10 of 0014, 7 of 0017);
 #   4. cluster roles first: roles.sql (without its CREATE ROLE of the bootstrap superuser, which
 #      the temporary server already has); role attributes and memberships == manifest;
 #   5. pg_restore --create --exit-on-error: database, owners and ACLs as in the dump (including the
 #      database-level REVOKE TEMPORARY of 0013); database owner and privileges == manifest;
 #   6. owner/ACL fingerprint == manifest (taken from the live database at backup time),
-#      schema_migrations == 0001-0016 == manifest, public tables == manifest; every stored-file
+#      schema_migrations == 0001-0017 == manifest, public tables == manifest; every stored-file
 #      reference of the restored rows (ml_dataset_asset, import_job) is in files.tar;
 #   7. the existing scripts/v14_6b2_restore_verify.sh, run unchanged against the temporary server
 #      (AEGIS_PG_LOCAL=1 with psql/pg_restore/createdb/dropdb shims): second restore into a temporary
@@ -156,9 +156,9 @@ pass "temporary PostgreSQL $SCRATCH_VERSION ($SCRATCH, no network)"
 STEP="dump listing"
 LISTING="$(docker exec -i "$SCRATCH" pg_restore --list < "$BACKUP/aegis_nexus.dump")" || fail "pg_restore cannot read the dump"
 ACL_ENTRIES="$(grep -cE '^[0-9]+; [0-9]+ [0-9]+ ACL ' <<<"$LISTING" || true)"
-OWNED="$(grep -cE '^[0-9]+; [0-9]+ [0-9]+ FUNCTION public ml_(prep_job|feature_mapping_revoke)[a-z_]*\(.*\) aegis_function_owner$' <<<"$LISTING" || true)"
-(( ACL_ENTRIES > 0 )) && [[ "$OWNED" == 10 ]] || fail "the dump lacks owners or ACLs ($ACL_ENTRIES ACL entries, $OWNED/10 functions)"
-pass "dump lists $ACL_ENTRIES ACL entries and 10 functions owned by aegis_function_owner"
+OWNED="$(grep -cE '^[0-9]+; [0-9]+ [0-9]+ FUNCTION public ml_(prep_job|train_job|feature_mapping_revoke)[a-z_]*\(.*\) aegis_function_owner$' <<<"$LISTING" || true)"
+(( ACL_ENTRIES > 0 )) && [[ "$OWNED" == 17 ]] || fail "the dump lacks owners or ACLs ($ACL_ENTRIES ACL entries, $OWNED/17 functions)"
+pass "dump lists $ACL_ENTRIES ACL entries and 17 functions owned by aegis_function_owner"
 
 # ------------------------------------------------------------------ 4. roles first
 STEP="roles"
@@ -184,10 +184,10 @@ STEP="compare"
 FINGERPRINT_SQL="$(fingerprint_sql "$REPO_DIR")"
 [[ "$(scratch_sql <<<"$FINGERPRINT_SQL")" == "$FINGERPRINT" ]] || fail "owners/ACLs of the restored database differ from the live database at backup time"
 [[ "$(scratch_sql <<<"SELECT string_agg(version, ',' ORDER BY version) FROM schema_migrations")" == "$EXPECTED_REGISTRY" ]] \
-    || fail "schema_migrations of the restored database is not 0001-0016"
+    || fail "schema_migrations of the restored database is not 0001-0017"
 [[ "$(scratch_sql <<<"SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public'")" == "$TABLES" ]] \
     || fail "public table count differs from the manifest"
-pass "owner/ACL fingerprint = live database at backup time (${FINGERPRINT#*|} entries); migrations 0001-0016; $TABLES public tables"
+pass "owner/ACL fingerprint = live database at backup time (${FINGERPRINT#*|} entries); migrations 0001-0017; $TABLES public tables"
 # Every stored file a row of the restored database refers to is in files.tar with the same digest.
 scratch_sql <<<"$STORAGE_REFS_SQL" > "$WORK/refs" || fail "cannot list the stored-file references"
 python3 -I "$BACKUP_FILES_PY" covers "$WORK/refs" "$BACKUP/manifest.json" || fail "the backup does not contain every file its rows refer to"

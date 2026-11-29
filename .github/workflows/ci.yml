@@ -249,6 +249,50 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  experimental-training:
+    # Issue #93 (Project Lead decision 2026-11-29): experimental training of the holder of experimental_ml
+    # against a REAL API, worker and PostgreSQL 17 (nothing mocked, synthetic data, OpenAPI 0.21.0 only).
+    # The worker runs as aegis_worker in its own container on an internal network without internet.
+    # Operator steps grant experimental_ml to one account by its id and switch the database stage on.
+    # Synthetic CSV -> checks -> mapping of the holder -> preparation in the worker -> training in the worker ->
+    # experimental_external; refusals of an ordinary Admin and a Modeler, the revoked right (403), the database
+    # switch off (503); same seed = same artifact; synthetic_only regression before and after (API and database);
+    # the label and the runs in a real browser (frontend/e2e-real/experimental-training.spec.ts).
+    name: E2E · experimental training on real stack
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run the experimental training chain on a real stack
+        run: bash scripts/run_experimental_training_real_stack.sh
+
+      - name: Experimental training evidence
+        if: always()
+        run: |
+          for phase in main revoked switched_off; do sudo cat ".e2e-work/experimental/experimental-training-evidence-$phase.json" || true; done
+
+      - name: Upload experimental training evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: experimental-training-evidence
+          path: |
+            .e2e-work/experimental/experimental-training-evidence-*.json
+            .e2e-work/experimental/pilot-chain-evidence.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload experimental training browser results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: experimental-training-browser-results
+          path: .e2e-work/experimental/results/
+          if-no-files-found: ignore
+          retention-days: 7
+
   llm-explain:
     # Issue #84: local LLM explanation against a REAL API and PostgreSQL 17 with a deterministic Ollama
     # stub (not a model: no claim about model quality). Correct answer, invented fact, wrong kind, free
@@ -338,7 +382,7 @@ jobs:
               "0009_external_training_mapping.sql", "0010_external_mapping_continuous_target.sql",
               "0011_external_dataset_reprofiling.sql", "0012_external_training_prep_worker.sql",
               "0013_security_definer_hardening.sql", "0014_security_definer_owner_hardening.sql",
-              "0015_dataset_use_infrastructure_import.sql", "0016_import_dataset_commit_guard.sql",
+              "0015_dataset_use_infrastructure_import.sql", "0016_import_dataset_commit_guard.sql", "0017_experimental_external_training.sql",
           ]
           with psycopg.connect(admin.replace("dbname=postgres", "dbname=aegis_smoke"), autocommit=True) as c:
               for migration in migrations:
@@ -1022,7 +1066,7 @@ jobs:
 
   cloud-install:
     # Cloud demo fresh install (install_cloud_demo.sh) end to end on this ephemeral runner:
-    # real Docker builds, PostgreSQL 17, migrations 0001-0016, API, frontend, edge and the
+    # real Docker builds, PostgreSQL 17, migrations 0001-0017, API, frontend, edge and the
     # certbot deploy hook. OS-level doubles only (SELinux, firewalld, systemd, sshd, DNS, disk)
     # and a certbot double: no ACME request, no host firewall or systemd change.
     name: Cloud demo · fresh install
@@ -1040,7 +1084,7 @@ jobs:
 
   cloud-backup:
     # PR 4: backup of the cloud demo database WITH owners and ACLs, then restore verification in a
-    # NEW temporary PostgreSQL 17 (roles, owners, ACLs, migrations 0001-0016 and the unchanged
+    # NEW temporary PostgreSQL 17 (roles, owners, ACLs, migrations 0001-0017 and the unchanged
     # scripts/v14_6b2_restore_verify.sh), then the manual recovery of README 10.5 onto a second,
     # fresh stand on the same runner after the source stand and its PostgreSQL image are removed. Real failures too: pg_dump / pg_dumpall errors, no space
     # (tmpfs), damaged dump, wrong sha256, failed restore. The production containers and database

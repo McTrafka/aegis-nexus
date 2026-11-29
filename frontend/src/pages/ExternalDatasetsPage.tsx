@@ -23,6 +23,7 @@ import { ReviewCard } from './DatasetReview';
 import { InfrastructureReadinessCard } from './InfrastructureReadiness';
 import { FeatureMappingCard } from './FeatureMapping';
 import { PreparationJobsCard } from './PreparationJobs';
+import { ExperimentalTrainingCard } from './ExperimentalTraining';
 import { formatNumber, formatPercent } from '../lib/format';
 import {
   allowedDecisions, buildProvenance, checkDatasetFile, checkRationale, DATASET_FORMATS, FINDING_LABEL, formatBytes,
@@ -370,6 +371,7 @@ function VersionDetail({ versionId }: { versionId: string }) {
         <ProvenanceCard versionId={v.id} />
       </div>
       {v.status !== 'failed' && <InfrastructureReadinessCard v={v} />}
+      {v.status !== 'failed' && <ExperimentalTrainingCard v={v} />}
       {v.status === 'approved' && <FeatureMappingCard v={v} />}
       {v.status === 'approved' && <PreparationJobsCard v={v} />}
       <FindingsTable title="Находки приватности" rows={privacy} versionId={v.id} />

@@ -134,3 +134,55 @@ def test_the_records_sample_is_synthetic_and_a_valid_import_package() -> None:
     envelope, summary = checked_package(RECORDS.read_bytes())
     assert summary == {"component": 3, "dependency": 2, "business_service": 1, "service_component": 2}
     assert all(c.name.startswith("Synthetic") for c in envelope.components)
+
+
+# ---------------------------------------------------------------- issue #93: experimental training on a real stack
+EXPERIMENTAL_SCRIPT = ROOT / "scripts" / "experimental_training_e2e.py"
+EXPERIMENTAL_RUNNER = ROOT / "scripts" / "run_experimental_training_real_stack.sh"
+OPENAPI_0_21 = ROOT / "backend" / "src" / "aegis_nexus" / "openapi-v1.12.json"
+
+
+def load_experimental_script():
+    spec = importlib.util.spec_from_file_location("experimental_training_e2e", EXPERIMENTAL_SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_experimental_chain_uses_only_0_21_operations_through_api() -> None:
+    module = load_experimental_script()
+    paths = json.loads(OPENAPI_0_21.read_text(encoding="utf-8"))["paths"]
+    missing = sorted(f"{m} {p}" for m, p in module.OPERATIONS if m.lower() not in paths.get(p, {}))
+    assert not missing, f"not in openapi-v1.12.json: {missing}"
+    assert module.base.OPERATIONS is module.OPERATIONS
+    text = EXPERIMENTAL_SCRIPT.read_text(encoding="utf-8")
+    assert "urlopen(" not in text, "only api() of the base script may reach the network"
+    assert not [p for _, p in module.OPERATIONS if re.search(r"llm|explanation|review-|decisions|/ml/models/\{model_id\}/archive", p)]
+
+
+def test_experimental_chain_covers_the_holder_path_refusals_and_regression() -> None:
+    module = load_experimental_script()
+    ops = module.OPERATIONS
+    for needed in (("POST", "/api/v1/ml/external-training/dataset-versions/{version_id}/experimental-mappings"),
+                   ("POST", "/api/v1/ml/external-training/dataset-versions/{version_id}/preparations"),
+                   ("POST", "/api/v1/ml/external-training/dataset-versions/{version_id}/training-runs"),
+                   ("GET", "/api/v1/ml/external-training/training-runs/{run_id}"),
+                   ("POST", "/api/v1/ml/models/{model_id}/predictions")):
+        assert needed in ops, needed
+    text = EXPERIMENTAL_SCRIPT.read_text(encoding="utf-8")
+    for label in ("cannot create the experimental mapping", "ordinary Admin cannot prepare the holder mapping",
+                  "ordinary Admin cannot start the training", "same seed: same artifact, result and metrics",
+                  "experimental runs are not models", "synthetic prediction unchanged",
+                  "after the revocation a new run is refused", "database switch off: a new run is refused"):
+        assert label in text, label
+    runner = EXPERIMENTAL_RUNNER.read_text(encoding="utf-8")
+    for phase in ("main", "revoked", "switched_off"):
+        assert f"experimental_training_e2e.py {phase}" in runner, phase
+    assert "docker network create --internal" in runner and '--network "$INTERNAL"' in runner
+    assert "python -m aegis_nexus.ml_worker" in runner and "AEGIS_DB_USER=aegis_worker" in runner
+    assert "aegis_grant_dataset_use" in runner and "'experimental_ml'" in runner and "aegis_set_external_training" in runner
+    assert "scripts/pilot_chain_e2e.py" in runner and "e2e-real/experimental-training.spec.ts" in runner
+    assert "AEGIS_LLM_DRAFT_ENABLED=false" in runner
+    ci = CI.read_text(encoding="utf-8")
+    assert "name: E2E · experimental training on real stack" in ci
+    assert "bash scripts/run_experimental_training_real_stack.sh" in ci

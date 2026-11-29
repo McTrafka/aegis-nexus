@@ -1,5 +1,5 @@
 // Подмена API для Playwright (в production-сборку не попадает).
-// Каждый запрос UI проверяется против OpenAPI 0.20.0-working, каждая фикстура — против схемы ответа.
+// Каждый запрос UI проверяется против OpenAPI 0.21.0-working, каждая фикстура — против схемы ответа.
 
 import type { Page, Route } from '@playwright/test';
 import { readFileSync } from 'node:fs';
@@ -7,7 +7,7 @@ import { validateRequest, validateValue, type OpenApiDoc } from '../src/api/open
 
 // Playwright загружает e2e как ESM: импорт JSON без import attributes в Node 22 запрещён,
 // поэтому контракт читается из файла.
-const spec = JSON.parse(readFileSync(new URL('../contract/openapi-0.20.0-working.json', import.meta.url), 'utf8')) as OpenApiDoc;
+const spec = JSON.parse(readFileSync(new URL('../contract/openapi-0.21.0-working.json', import.meta.url), 'utf8')) as OpenApiDoc;
 const T0 = '2026-11-04T08:00:00Z';
 const ORG = '00000000-0000-4000-8000-000000000000';
 const U = '00000000-0000-4000-8000-0000000000aa';
@@ -310,7 +310,7 @@ export async function mockApi(pg: Page, opts: MockOptions = {}) {
   const fmRead = () => fx('FeatureMappingRead', fmMapping);
   const fmSummary = () => {
     const m = fmMapping as Record<string, unknown>;
-    return fx('FeatureMappingSummary', { id: m.id, version_no: m.version_no, status: m.status, row_version: m.row_version, mapping_checksum: m.mapping_checksum, split_strategy: m.split_strategy, created_by: m.created_by, created_at: m.created_at, submitted_at: m.submitted_at, decided_at: m.decided_at });
+    return fx('FeatureMappingSummary', { id: m.id, version_no: m.version_no, status: m.status, row_version: m.row_version, mapping_checksum: m.mapping_checksum, split_strategy: m.split_strategy, created_by: m.created_by, created_at: m.created_at, submitted_at: m.submitted_at, decided_at: m.decided_at, approval_mode: m.approval_mode });
   };
   const extAsset = () => fx('ExternalDatasetAssetRead', {
     id: XA, original_filename: 'customers.csv', asset_format: 'csv', declared_media_type: 'text/csv', detected_media_type: 'text/csv',
@@ -553,7 +553,7 @@ export async function mockApi(pg: Page, opts: MockOptions = {}) {
     }
     if (p === `/ml/external-training/dataset-versions/${XSV}/training-eligibility`) {
       const blockers = scenarioTarget === null ? [{ code: 'policy.target_not_profiled' }] : [];
-      return json(route, fx('ExternalTrainingEligibilityRead', { dataset_version_id: XSV, evaluated_at: T0, rule_version: 'v14.6a-1', eligible: blockers.length === 0, blockers, approved_mapping: null, training_enabled: false }));
+      return json(route, fx('ExternalTrainingEligibilityRead', { dataset_version_id: XSV, evaluated_at: T0, rule_version: 'v14.6a-1', eligible: blockers.length === 0, blockers, approved_mapping: null, training_enabled: false, experimental_training_enabled: false }));
     }
     if (p === `/ml/external-training/dataset-versions/${XSV}/mappings` && m === 'POST') {
       fmMapping = {
@@ -563,7 +563,8 @@ export async function mockApi(pg: Page, opts: MockOptions = {}) {
         mapping_document: { ...body, dataset_version_id: XSV, profile_checksum: 'f'.repeat(64) },
         mapping_checksum: '1'.repeat(64), profile_checksum: 'f'.repeat(64), provenance_checksum: null, policy_snapshot: null, policy_snapshot_checksum: null,
         created_by: USERS[me].id, created_at: T0, updated_at: T0, submitted_by: null, submitted_at: null, decided_at: null,
-        superseded_by: null, superseded_at: null, revoked_at: null, revoked_by: null, approvals_required: 2, approvals_count: 0, decisions: [],
+        superseded_by: null, superseded_at: null, revoked_at: null, revoked_by: null, approval_mode: 'two_person', holder_approved_by: null,
+        approvals_required: 2, approvals_count: 0, decisions: [],
       };
       return json(route, fmRead(), 201, { ETag: '"fm-1"', Location: `/api/v1/ml/external-training/mappings/${FMID}` });
     }
@@ -571,6 +572,20 @@ export async function mockApi(pg: Page, opts: MockOptions = {}) {
       return json(route, fx('FeatureMappingPage', { items: fmMapping ? [fmSummary()] : [], total: fmMapping ? 1 : 0, limit: 50, offset: 0 }));
     }
     if (p === `/ml/external-training/mappings/${FMID}` && fmMapping) return json(route, fmRead(), 200, { ETag: '"fm-1"' });
+    // 0.21.0 (issue #93): у мока нет держателя права experimental_ml и нет экспериментальных прогонов
+    if (p.startsWith('/ml/external-training/dataset-versions/') && p.endsWith('/experimental-readiness')) {
+      return json(route, fx('ExperimentalReadinessRead', {
+        dataset_version_id: p.split('/')[4], purpose: 'experimental_ml', label: 'Эксперимент · внешние данные · не проверено',
+        granted: false, experimental_training_enabled: false, eligible: false, blockers: [{ code: 'policy.provenance_missing' }],
+        approved_mapping_id: null, preparation_id: null, preparation_status: null, can_create_mapping: false, can_prepare: false, can_train: false,
+      }));
+    }
+    if (p.startsWith('/ml/external-training/dataset-versions/') && p.endsWith('/training-runs') && m === 'GET') {
+      return json(route, fx('ExperimentalTrainingRunPage', { items: [], total: 0, limit: 20, offset: 0 }));
+    }
+    if (/^\/ml\/external-training\/dataset-versions\/[0-9a-f-]+\/preparations$/.test(p) && m === 'GET' && !p.includes(XSV)) {
+      return json(route, fx('PrepJobPage', { items: [], total: 0, limit: 50, offset: 0 }));
+    }
     if (p === `/ml/external-training/dataset-versions/${XSV}/preparations` && m === 'GET') {
       return json(route, fx('PrepJobPage', { items: [], total: 0, limit: 50, offset: 0 }));
     }
