@@ -124,7 +124,8 @@ const STATUS_TEXT: Record<string, string> = {
 
 export function StatusBadge({ status, label }: { status: string | null | undefined; label?: string }) {
   const s = status ?? 'unknown';
-  return <span className={`badge badge--${STATUS_TONE[s] ?? 'neutral'}`} title={label ? undefined : s}>{label ?? STATUS_TEXT[s] ?? s}</span>;
+  const text = label ?? STATUS_TEXT[s];
+  return <span className={`badge badge--${STATUS_TONE[s] ?? 'neutral'}`} title={!label && text ? s : undefined}>{text ?? s}</span>;
 }
 
 export function CopyButton({ value, label = 'Копировать' }: { value: string; label?: string }) {
