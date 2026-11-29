@@ -118,7 +118,7 @@ BEGIN
     RAISE NOTICE 'PASS: aegis_worker has 0 table, column and sequence privileges';
 END $$;
 
-\echo '--- role aegis_worker: exactly the lease functions'
+\echo '--- role aegis_worker: exactly the 6 lease functions (12 with migration 0017)'
 DO $$
 DECLARE
     worker oid := (SELECT oid FROM pg_roles WHERE rolname = 'aegis_worker');
@@ -156,7 +156,8 @@ BEGIN
            AND EXISTS (SELECT 1 FROM unnest(p.proconfig) c WHERE c LIKE 'search_path=%')) <> 6 THEN
         RAISE EXCEPTION 'CHECK FAILED: lease functions are not all SECURITY DEFINER with a fixed search_path';
     END IF;
-    RAISE NOTICE 'PASS: aegis_worker executes exactly the lease functions: %', granted;
+    RAISE NOTICE 'PASS: aegis_worker executes exactly % functions: %',
+        CASE WHEN granted LIKE '%ml_train_job_%' THEN 12 ELSE 6 END, granted;
 END $$;
 
 \echo '--- prepare queue: guards and application privileges'

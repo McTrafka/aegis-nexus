@@ -193,8 +193,11 @@ BEGIN
                     AND cardinality(actual) = cardinality(expected_execute), false) THEN
         RAISE EXCEPTION 'CHECK FAILED: EXECUTE matrix differs: %', actual;
     END IF;
-    RAISE NOTICE 'PASS: EXECUTE matrix as expected (% entries%, no PUBLIC)', cardinality(expected_execute),
-        CASE WHEN has_0017 THEN ', 0017 set' ELSE '' END;
+    IF has_0017 THEN
+        RAISE NOTICE 'PASS: EXECUTE matrix of 0017 (aegis_app 6 functions, aegis_worker 12 functions, no PUBLIC)';
+    ELSE
+        RAISE NOTICE 'PASS: EXECUTE matrix unchanged (aegis_app 4 functions, aegis_worker 6 functions, no PUBLIC)';
+    END IF;
 
     -- 3. The owner role itself.
     IF EXISTS (SELECT 1 FROM pg_roles WHERE oid = fo

@@ -21,7 +21,7 @@ const ready: ExperimentalReadinessRead = {
 
 describe('experimental training (issue #93)', () => {
   it('the label is the one of the contract', () => {
-    const schemas = (spec as { components: { schemas: Record<string, { properties: Record<string, { const?: string }> }> } }).components.schemas;
+    const schemas = (spec as unknown as { components: { schemas: Record<string, { properties: Record<string, { const?: string }> }> } }).components.schemas;
     expect(schemas.ExperimentalTrainingRunRead.properties.label.const).toBe(EXPERIMENT_LABEL);
     expect(schemas.ExperimentalTrainingRunRead.properties.validation_status.const).toBe('experimental_external');
   });
