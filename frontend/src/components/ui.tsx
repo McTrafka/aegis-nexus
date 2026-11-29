@@ -95,9 +95,36 @@ const STATUS_TONE: Record<string, string> = {
   restricted: 'error',
 };
 
+/** Русские подписи кодов статуса по умолчанию; код сервера остаётся в подсказке (title). */
+const STATUS_TEXT: Record<string, string> = {
+  quarantined: 'в карантине',
+  validating: 'проверяется',
+  profiled: 'профилирован',
+  review_required: 'на рассмотрении',
+  approved: 'утверждён',
+  rejected: 'отклонён',
+  revoked: 'отозван',
+  expired: 'истёк',
+  superseded: 'заменён',
+  queued: 'в очереди',
+  running: 'выполняется',
+  succeeded: 'готово',
+  completed: 'завершён',
+  failed: 'ошибка',
+  cancelled: 'отменён',
+  draft: 'черновик',
+  submitted: 'отправлен',
+  published: 'опубликован',
+  archived: 'в архиве',
+  open: 'открыта',
+  accepted: 'принята',
+  resolved: 'устранена',
+  false_positive: 'ложное срабатывание',
+};
+
 export function StatusBadge({ status, label }: { status: string | null | undefined; label?: string }) {
   const s = status ?? 'unknown';
-  return <span className={`badge badge--${STATUS_TONE[s] ?? 'neutral'}`}>{label ?? s}</span>;
+  return <span className={`badge badge--${STATUS_TONE[s] ?? 'neutral'}`} title={label ? undefined : s}>{label ?? STATUS_TEXT[s] ?? s}</span>;
 }
 
 export function CopyButton({ value, label = 'Копировать' }: { value: string; label?: string }) {

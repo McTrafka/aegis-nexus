@@ -51,7 +51,7 @@ const columns: Column<Asset>[] = [
   { key: 'fmt', header: 'Формат', render: (a) => a.asset_format.toUpperCase() },
   { key: 'size', header: 'Размер', align: 'right', render: (a) => formatBytes(a.byte_size) },
   { key: 'status', header: 'Статус', render: (a) => <StatusBadge status={a.status} /> },
-  { key: 'uploader', header: 'Загрузил', render: () => <span className="muted small" title="Поля uploader нет в ExternalDatasetAssetRead (OpenAPI 0.13.0)">ожидает Backend</span> },
+  { key: 'uploader', header: 'Загрузил', render: () => <span className="muted small" title="Сервер не передаёт автора загрузки (ExternalDatasetAssetRead)">—</span> },
   { key: 'at', header: 'Дата', render: (a) => <DateTime value={a.created_at} /> },
   { key: 'ver', header: 'Последняя версия', render: (a) => <LatestVersionCell asset={a} /> },
   { key: 'blk', header: 'Блокеры', align: 'right', render: (a) => <BlockersCell asset={a} /> },

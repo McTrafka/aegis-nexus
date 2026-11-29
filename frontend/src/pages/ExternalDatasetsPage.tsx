@@ -78,7 +78,7 @@ function QuarantineCard({ assetId }: { assetId: string }) {
           ['Размер', formatBytes(a.byte_size)],
           ['SHA-256', <Checksum key="c" value={a.sha256} />],
           ['Загружен', <DateTime key="d" value={a.created_at} />],
-          ['Загрузил', <span key="u" className="muted small">ожидает Backend — поля нет в ExternalDatasetAssetRead</span>],
+          ['Загрузил', <span key="u" className="muted small" title="Сервер не передаёт автора загрузки в ExternalDatasetAssetRead">сервер не передаёт</span>],
         ]} />
       )}
     </Card>
@@ -429,12 +429,12 @@ export function ExternalDatasetsPage() {
     <>
       <PageHeader
         title="Внешние датасеты"
-        subtitle="Реестр, карантин, проверка, приватность, происхождение и утверждение внешних данных"
+        subtitle="Загрузка в карантин, проверка, приватность, происхождение и утверждение внешних данных"
         actions={assetId ? <Link className="btn" to="/console/risks/datasets">Все датасеты</Link> : undefined}
       />
       <Notice tone="info">
-        Здесь — только <strong>внешние</strong> датасеты (dataset_mode: external). Встроенные ML-модели платформы остаются synthetic-only
-        и описаны в разделе «Риски → Synthetic ML»; утверждение внешнего датасета обучение не запускает.
+        Здесь только внешние датасеты. Встроенные ML-модели обучены на синтетике (synthetic-only), они в разделе «Риски → Synthetic ML».
+        Утверждение датасета обучение не запускает.
       </Notice>
       {assetId ? (
         <AssetView assetId={assetId} versionId={versionId} onVersion={(v) => open(assetId, v)} />

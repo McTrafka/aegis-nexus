@@ -231,7 +231,7 @@ test('внешний датасет: карантин → проверка → �
   await pg.getByRole('button', { name: 'Загрузить в карантин' }).click();
   await expect(pg).toHaveURL(new RegExp(`asset=${XA}`));
   await expect(pg.getByRole('heading', { name: 'Карантин' })).toBeVisible();
-  await expect(pg.locator('.card').filter({ hasText: 'SHA-256' }).getByText('quarantined')).toBeVisible();
+  await expect(pg.locator('.card').filter({ hasText: 'SHA-256' }).getByText('в карантине')).toBeVisible();
 
   await expect(pg.getByLabel('Название датасета')).toHaveValue('customers');
   // V14.6a.1: без target проверка запускается только после явного подтверждения.
@@ -239,7 +239,7 @@ test('внешний датасет: карантин → проверка → �
   await expect(pg.getByRole('button', { name: 'Запустить проверку' })).toBeDisabled();
   await pg.getByLabel('Запустить проверку без target-колонки').check();
   await pg.getByRole('button', { name: 'Запустить проверку' }).click();
-  await expect(pg.getByText('review_required').first()).toBeVisible({ timeout: 15_000 });
+  await expect(pg.getByText('на рассмотрении').first()).toBeVisible({ timeout: 15_000 });
   await pg.getByText('блокеров: 2').click();
   await expect(pg.getByText('Версия v1 · customers')).toBeVisible();
   await expect(pg.getByText('Не записано происхождение (provenance)')).toBeVisible();

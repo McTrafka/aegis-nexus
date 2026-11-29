@@ -48,7 +48,9 @@ async function holderExperiment(pg: Page) {
 async function shoot(pg: Page, name: string, vp: (typeof VIEWPORTS)[number]) {
   await pg.waitForLoadState('networkidle');
   await pg.evaluate('window.scrollTo(0, 0)');
-  OVERFLOW[`${name}-${vp.name}`] = Number(await pg.evaluate('document.documentElement.scrollWidth - document.documentElement.clientWidth'));
+  const overflow = Number(await pg.evaluate('document.documentElement.scrollWidth - document.documentElement.clientWidth'));
+  OVERFLOW[`${name}-${vp.name}`] = overflow;
+  expect(overflow, `горизонтальная прокрутка на ${name} ${vp.name}`).toBe(0);
   await pg.screenshot({ path: `${DIR}/${name}-${vp.name}.png` });
   await pg.screenshot({ path: `${DIR}/${name}-${vp.name}-full.png`, fullPage: true });
 }
@@ -113,6 +115,25 @@ for (const vp of VIEWPORTS) {
     });
   });
 }
+
+test('клавиатура: пропуск навигации, фокус виден, разделы достижимы Tab', async ({ page: pg }) => {
+  await pg.setViewportSize({ width: 1440, height: 900 });
+  await open(pg, '/workspace');
+  await pg.keyboard.press('Tab');
+  const skip = pg.locator('.skip-link');
+  await expect(skip).toBeFocused();
+  await pg.keyboard.press('Enter');
+  await expect(pg.locator('#main')).toBeFocused();
+  // фокусная рамка задана для :focus-visible
+  await pg.keyboard.press('Tab');
+  const outline = await pg.evaluate(() => getComputedStyle(document.activeElement as Element).outlineStyle);
+  expect(outline).not.toBe('none');
+  // пункт навигации «Риски» достижим с клавиатуры и открывается Enter
+  const risks = pg.getByRole('link', { name: /^Риски/ }).first();
+  await risks.focus();
+  await pg.keyboard.press('Enter');
+  await expect(pg).toHaveURL(/\/workspace\/risks/);
+});
 
 test.afterAll(() => {
   mkdirSync(DIR, { recursive: true });
