@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
-import { M, mockApi, type MockOptions, type MockUser } from './mockApi';
+import { DATASET_SOURCE_SHA, M, mockApi, type MockOptions, type MockUser } from './mockApi';
 
 // Рабочая панель: цифровая модель инфраструктуры (/workspace/infrastructure) — главный экран.
 // Обзор → «Открыть цифровую модель», карта и паспорт актива, последствия отказа, запуск
@@ -93,6 +93,25 @@ test('1. Обзор → «Открыть цифровую модель» → к�
   await expect(pg.locator('#main form, #main input:not([type="checkbox"]), #main textarea')).toHaveCount(0);
   // запросы: только чтение моделей, состава и связей
   expect(requests.filter((r) => r.includes(M))).toEqual(expect.arrayContaining([`GET /api/v1/models/${M}/components`, `GET /api/v1/models/${M}/dependencies`]));
+  expect(mutating()).toEqual([]);
+  expect(violations).toEqual([]);
+});
+
+test('1a. Паспорт актива показывает источник: внешний набор и sha256 файла (issue #83)', async ({ page: pg }) => {
+  const { mutating, violations, requests } = await open(pg, URL_);
+  await node(pg, 'База данных').click();
+  await expect(pg.getByTestId('asset-name')).toHaveText('База данных');
+  const source = pg.getByTestId('asset-source');
+  await expect(source.getByTestId('asset-source-dataset')).toContainText('Внешний набор данных, проверенный для модели инфраструктуры');
+  await expect(source.getByTestId('asset-source-dataset')).toContainText('проверено');
+  await expect(source.getByTestId('asset-source-sha')).toHaveText(`${DATASET_SOURCE_SHA.slice(0, 8)}…${DATASET_SOURCE_SHA.slice(-4)}`);
+  await expect(source.getByTestId('asset-source-sha')).toHaveAttribute('title', DATASET_SOURCE_SHA);
+  await node(pg, 'ERP').click();
+  await expect(pg.getByTestId('asset-name')).toHaveText('ERP');
+  await expect(source.getByTestId('asset-source-other')).toContainText('ручной ввод');
+  await expect(source.getByTestId('asset-source-dataset')).toHaveCount(0);
+  expect(await visibleMain(pg)).not.toMatch(UUID);
+  expect(requests.some((r) => r.endsWith('/provenance'))).toBe(true);
   expect(mutating()).toEqual([]);
   expect(violations).toEqual([]);
 });

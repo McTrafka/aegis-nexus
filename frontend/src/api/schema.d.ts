@@ -1,5 +1,5 @@
 // АВТОГЕНЕРИРУЕМЫЙ ФАЙЛ — не редактировать вручную.
-// Источник: AEGIS NEXUS API 0.19.0-working (OpenAPI 3.1.0)
+// Источник: AEGIS NEXUS API 0.20.0-working (OpenAPI 3.1.0)
 // Обновление: npm run gen:api
 
 export interface components {
@@ -119,6 +119,21 @@ export interface components {
       limit: number;
       offset: number;
       total: number;
+    };
+    ComponentProvenancePage: {
+      items: (components["schemas"]["ComponentProvenanceRead"])[];
+    };
+    ComponentProvenanceRead: {
+      confidence: string;
+      field_name: string | null;
+      note: string | null;
+      observed_at: string;
+      source_dataset_version_id: string | null;
+      source_ref: string | null;
+      source_sha256: string | null;
+      source_type: "manual" | "csv" | "json" | "synthetic" | "document" | "derived";
+      verification_status: "unverified" | "reviewed" | "approved" | "rejected";
+      verified_by_role: "Admin" | "Modeler" | "Analyst" | "Viewer" | null;
     };
     ComponentRead: {
       capacity: string | null;
@@ -578,6 +593,21 @@ export interface components {
       model_status: string;
       model_url: string;
     };
+    ImportFromDatasetCreate: {
+      dataset_version_id: string;
+      model_name?: string | null;
+    };
+    ImportFromDatasetCreated: {
+      content_sha256: string;
+      format: "json";
+      import_id: string;
+      preview_url: string;
+      size_bytes: number;
+      source_dataset_version_id: string;
+      source_sha256: string;
+      status: "uploaded";
+      validate_url: string;
+    };
     ImportPreview: {
       committed_model_id: string | null;
       content_sha256: string;
@@ -605,6 +635,29 @@ export interface components {
       preview_url: string;
       status: string;
       validation_status: string;
+    };
+    InfrastructureReadinessCheck: {
+      code: "schema" | "file_sha256" | "provenance" | "usage_rights" | "privacy_findings" | "organization";
+      passed: boolean;
+      reasons: (string)[];
+    };
+    /** Server checks of one dataset version for the purpose infrastructure_model. */
+    InfrastructureReadinessRead: {
+      can_import: boolean;
+      checks: (components["schemas"]["InfrastructureReadinessCheck"])[];
+      dataset_version_id: string;
+      granted: boolean;
+      purpose: "infrastructure_model";
+      ready: boolean;
+      records: components["schemas"]["InfrastructureRecordCounts"] | null;
+      records_schema: "infrastructure-records-1.0";
+      source_sha256: string;
+    };
+    InfrastructureRecordCounts: {
+      business_service?: number;
+      component?: number;
+      dependency?: number;
+      service_component?: number;
     };
     LiveResponse: {
       status: string;

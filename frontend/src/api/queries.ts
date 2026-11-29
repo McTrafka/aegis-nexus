@@ -715,3 +715,24 @@ export function useCancelPreparation(versionId: string) {
     onSettled: () => qc.invalidateQueries({ queryKey: ['ext-preparations', versionId] }),
   });
 }
+
+// ---- 0.20.0 (issue #83): набор для модели инфраструктуры (только учётная запись с правом), источник актива
+export function useInfrastructureReadiness(versionId: string | null | undefined) {
+  return useQuery({
+    queryKey: ['ext-infra-readiness', versionId],
+    queryFn: ({ signal }) => api.externalDatasets.infrastructureReadiness(versionId as string, signal),
+    enabled: !!versionId,
+    retry: false,
+  });
+}
+export function useImportFromDataset() {
+  return useMutation({ mutationFn: (body: { dataset_version_id: string; model_name?: string | null }) => api.imports.fromDatasetVersion(body) });
+}
+export function useComponentProvenance(modelId: string | null | undefined, componentId: string | null | undefined, enabled = true) {
+  return useQuery({
+    queryKey: ['component-provenance', modelId, componentId],
+    queryFn: ({ signal }) => api.components.provenance(modelId as string, componentId as string, signal),
+    enabled: enabled && !!modelId && !!componentId,
+    retry: false,
+  });
+}
