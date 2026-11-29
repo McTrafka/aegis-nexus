@@ -251,7 +251,7 @@ test('внешний датасет: карантин → проверка → �
   await expect(d.getByText(/только «ложное срабатывание»/)).toBeVisible();
   await d.getByLabel('Обоснование').fill('Синтетические тестовые токены');
   await d.getByRole('button', { name: 'Записать решение' }).click();
-  await expect(pg.getByText('false_positive').first()).toBeVisible();
+  await expect(pg.getByText('ложное срабатывание').first()).toBeVisible();
 
   await pg.getByLabel('Владелец источника').fill('Risk Office');
   await pg.getByLabel('Лицензия или условия использования').fill('internal use');
