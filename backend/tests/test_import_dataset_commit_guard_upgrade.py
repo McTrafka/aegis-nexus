@@ -131,9 +131,16 @@ def test_0016_over_0001_0015_keeps_rows_and_closes_the_direct_commit(env) -> Non
     assert snapshot(env) == rows_before
     assert sql(env["db_dsn"], "SELECT id, user_id, purpose, revoked_at FROM dataset_use_grant ORDER BY id") == grants_before
 
-    # the committed dataset import is unchanged and immutable now
-    with pytest.raises(psycopg.errors.CheckViolation):
-        sql(env["app_dsn"], "UPDATE import_job SET status = 'valid' WHERE id = %s", (UUID(dataset_jobs[0]),))
+    # the committed dataset import is unchanged and cannot be updated now
+    for statement in ("UPDATE import_job SET status = 'valid' WHERE id = %s",
+                      "UPDATE import_job SET stored_object_ref = 'elsewhere/other.json' WHERE id = %s",
+                      "UPDATE import_job SET original_filename = 'renamed.json' WHERE id = %s"):
+        with pytest.raises(psycopg.errors.CheckViolation, match="cannot be updated"):
+            sql(env["app_dsn"], statement, (UUID(dataset_jobs[0]),))
+    # the valid dataset import keeps its metadata, also together with a transition
+    with pytest.raises(psycopg.errors.CheckViolation, match="only the fields"):
+        sql(env["app_dsn"], "UPDATE import_job SET status = 'validating', stored_object_ref = 'elsewhere/x.json' WHERE id = %s",
+            (UUID(dataset_jobs[1]),))
     # direct valid -> committed of the application role: refused for the dataset import, as before for an ordinary one
     with pytest.raises(psycopg.errors.CheckViolation, match="not allowed"):
         sql(env["app_dsn"], DIRECT_COMMIT, (env["users"]["admin"], model_id, UUID(dataset_jobs[1])))

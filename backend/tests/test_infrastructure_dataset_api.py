@@ -422,7 +422,7 @@ def test_direct_sql_cannot_commit_an_import_from_a_dataset_version(env, clients)
 
     # an import already in committing: the entry into committed re-checks the right and the data state
     sql(env["app_dsn"], "UPDATE import_job SET status = 'committing', committed_by = %s WHERE id = %s", (holder, staged))
-    with pytest.raises(psycopg.errors.CheckViolation, match="set once"):
+    with pytest.raises(psycopg.errors.CheckViolation, match="only the fields"):
         sql(env["app_dsn"], DIRECT_COMMIT, (other, model_id, staged))  # committed_by cannot be swapped
     sql(env["db_dsn"], "SELECT aegis_revoke_dataset_use(%s, 'infrastructure_model', 'Revoked while the import is committing')", (holder,))
     try:
@@ -437,9 +437,27 @@ def test_direct_sql_cannot_commit_an_import_from_a_dataset_version(env, clients)
     finally:
         set_retention(env, version["id"], "'2030-12-31'")
     assert import_status(env, staged) == ("committing", holder)
+    # metadata changed together with committing -> committed is refused, the row stays as it was
+    staged_row = sql(env["db_dsn"], "SELECT to_jsonb(j) FROM import_job j WHERE id = %s", (staged,))[0][0]
+    for extra in ("stored_object_ref = 'elsewhere/other.json'", "original_filename = 'renamed.json'",
+                  "content_sha256 = repeat('0', 64)", "validation_report = '{}'::jsonb", "size_bytes = size_bytes + 1"):
+        with pytest.raises(psycopg.errors.CheckViolation, match="only the fields"):
+            sql(env["app_dsn"], f"UPDATE import_job SET status = 'committed', committed_model_id = %s, "
+                                f"committed_at = clock_timestamp(), {extra} WHERE id = %s", (model_id, staged))
+    assert sql(env["db_dsn"], "SELECT to_jsonb(j) FROM import_job j WHERE id = %s", (staged,))[0][0] == staged_row
+    # exactly the fields of the API pass: the entry into committed by the holder with the right and ready data
+    sql(env["app_dsn"], "UPDATE import_job SET status = 'committed', committed_model_id = %s, committed_at = clock_timestamp() "
+                        "WHERE id = %s", (model_id, staged))
+    assert import_status(env, staged) == ("committed", holder)
 
     # other invalid transitions and changes of a committed import are refused
     for statement, params in (
+        ("UPDATE import_job SET stored_object_ref = 'elsewhere/other.json' WHERE id = %s", (done,)),
+        ("UPDATE import_job SET original_filename = 'renamed.json' WHERE id = %s", (done,)),
+        ("UPDATE import_job SET updated_at = updated_at WHERE id = %s", (done,)),
+        ("UPDATE import_job SET stored_object_ref = 'elsewhere/other.json' WHERE id = %s", (pending,)),
+        ("UPDATE import_job SET original_filename = 'renamed.json' WHERE id = %s", (pending,)),
+        ("UPDATE import_job SET status = 'validating', original_filename = 'renamed.json' WHERE id = %s", (pending,)),
         ("UPDATE import_job SET status = 'valid' WHERE id = %s", (done,)),
         ("UPDATE import_job SET status = 'validating' WHERE id = %s", (done,)),
         ("UPDATE import_job SET committed_by = %s WHERE id = %s", (other, done)),
@@ -479,3 +497,5 @@ def test_imports_without_a_dataset_source_work_as_before(env, clients) -> None:
     # the new guard ignores imports without a dataset source, also for direct SQL of the application role
     sql(env["app_dsn"], DIRECT_COMMIT, (env["users"]["modeler"], UUID(committed.json()["model_id"]), UUID(created[1])))
     assert import_status(env, created[1])[0] == "committed"
+    sql(env["app_dsn"], "UPDATE import_job SET original_filename = 'renamed.json' WHERE id = %s", (UUID(created[0]),))
+    assert sql(env["db_dsn"], "SELECT original_filename FROM import_job WHERE id = %s", (UUID(created[0]),))[0][0] == "renamed.json"

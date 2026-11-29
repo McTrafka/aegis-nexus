@@ -60,7 +60,7 @@ readonly MIGRATIONS=(
   "0013_security_definer_hardening.sql|v:0013|3c65d282887b808259df4bd1707a6631382a9cc45eee76ee3160f88ae75afc9e"
   "0014_security_definer_owner_hardening.sql|v:0014|0e5d45aedeca4c901a7e94b4c70e97c8939e6709f4bcf43a204470dee767a905"
   "0015_dataset_use_infrastructure_import.sql|v:0015|bf848c0a9c4083da0d70c2285df0e5186e723746eab694ff2ae6940e3e00c684"
-  "0016_import_dataset_commit_guard.sql|v:0016|5efc778e1580c655ff74bd77360aa19db998be7d253527db7e162c054ca29563"
+  "0016_import_dataset_commit_guard.sql|v:0016|405002d2230f6a266e95586e385bc5998b16cef372cb5077d0561576a9139d66"
 )
 readonly EXPECTED_REGISTRY="0001,0002,0002-ml-foundation,0003-risk-response,0004,0005,0006,0007,0008,0009,0010,0011,0012,0013,0014,0015,0016"
 

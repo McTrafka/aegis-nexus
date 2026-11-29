@@ -61,10 +61,20 @@ Commit такого импорта API разрешает только держ�
   `validating → valid|invalid`, `valid → committing`, `committing → committed`. Остальные, в том числе прямой
   `valid → committed`, отклоняются;
 - при каждом входе в `committed` повторно проверяет право `committed_by` и состояние набора;
-- `committed_by` задаётся один раз, при переходе в `committing`; `committed`-импорт неизменяем;
+- уже `committed` импорт из набора не обновляется вовсе;
+- при каждом обновлении меняться могут только поля, которые меняет API: `status` и `updated_at`, плюс
+  `validation_report` при `validating → valid|invalid`, `committed_by` (один раз) при `valid → committing`,
+  `committed_model_id` и `committed_at` при `committing → committed`. Остальные поля (`stored_object_ref`,
+  `original_filename`, `content_sha256`, `size_bytes` и т. д.) неизменны;
 - импорт из набора создаётся только в статусе `uploaded`.
 
 Импорты без источника-набора работают как раньше.
+
+**Граница защиты.** Триггер проверяет состояние строки и записанные в ней id (`committed_by`) по праву и
+данным. Общая роль БД `aegis_app` сама по себе не удостоверяет, какой человек действует: тот, кто выполняет SQL
+от этой роли, может записать в строку id держателя права. Проверка пользователя через API (сессия, CSRF,
+право `dataset_use_grant` у вошедшей учётной записи) остаётся обязательной; триггер — защита в глубину, а не её
+замена.
 
 Provenance каждого компонента, сервиса и связи: `source_type = csv`,
 `source_ref = external-dataset-version:<uuid>;sha256:<hex>`; читается через
