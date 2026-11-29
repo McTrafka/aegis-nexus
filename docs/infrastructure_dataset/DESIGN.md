@@ -54,6 +54,18 @@ Commit такого импорта API разрешает только держ�
 `import_job_dataset_source_guard` повторяет обе проверки при вставке (`requested_by`) и при переходе в
 `committing` (`committed_by`). Источник импорта (`source_dataset_version_id`, `source_sha256`) неизменяем.
 
+Миграция `0016_import_dataset_commit_guard.sql` (forward-only, 0015 не изменена) закрывает прямой SQL от роли
+приложения. Для импорта из набора триггер `import_job_dataset_commit_guard`:
+
+- допускает только переходы, которые выполняет API: `uploaded → validating`, `valid|invalid → validating`,
+  `validating → valid|invalid`, `valid → committing`, `committing → committed`. Остальные, в том числе прямой
+  `valid → committed`, отклоняются;
+- при каждом входе в `committed` повторно проверяет право `committed_by` и состояние набора;
+- `committed_by` задаётся один раз, при переходе в `committing`; `committed`-импорт неизменяем;
+- импорт из набора создаётся только в статусе `uploaded`.
+
+Импорты без источника-набора работают как раньше.
+
 Provenance каждого компонента, сервиса и связи: `source_type = csv`,
 `source_ref = external-dataset-version:<uuid>;sha256:<hex>`; читается через
 `GET /models/{model_id}/components/{component_id}/provenance` и показывается в паспорте актива («Источник»).
@@ -71,6 +83,7 @@ ML-рассмотрение (V14.5) не используется и не изм
   при commit (срок хранения, отзыв права, триггер напрямую), единственность и неизменяемость права,
   привязка к id, чужая организация, отсутствие значений CSV в ответах, аудите и логе;
 - `backend/tests/test_infrastructure_dataset_upgrade.py` — 0015 поверх 0001–0014 с ML-одобрением;
+- `backend/tests/test_import_dataset_commit_guard_upgrade.py` — 0016 поверх 0001–0015 с импортами во всех состояниях;
 - `scripts/pilot_dataset_chain_e2e.py` в job «E2E · pilot chain on real backend» (PostgreSQL 17, настоящий API),
   браузер — `frontend/e2e-real/pilot-dataset-source.spec.ts`.
 

@@ -33,7 +33,7 @@ def test_0012_follows_0011_and_earlier_ones_are_untouched() -> None:
     assert numbered[position - 1] == "0011_external_dataset_reprofiling.sql"
     # 0.16.1 and 0.16.2 security hardening follow, then the dataset use for the infrastructure model (issue #83)
     assert numbered[position + 1:] == ["0013_security_definer_hardening.sql", "0014_security_definer_owner_hardening.sql",
-                                       "0015_dataset_use_infrastructure_import.sql"]
+                                       "0015_dataset_use_infrastructure_import.sql", "0016_import_dataset_commit_guard.sql"]
     assert re.findall(r"VALUES \('(\d{4})'", text()) == ["0012"]
 
 

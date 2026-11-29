@@ -26,6 +26,7 @@ MIGRATIONS = [
     "0008_external_dataset_approval.sql", "0009_external_training_mapping.sql", "0010_external_mapping_continuous_target.sql",
     "0011_external_dataset_reprofiling.sql", "0012_external_training_prep_worker.sql", "0013_security_definer_hardening.sql",
     "0014_security_definer_owner_hardening.sql", "0015_dataset_use_infrastructure_import.sql",
+    "0016_import_dataset_commit_guard.sql",
 ]
 PASSWORD = "it-" + secrets.token_hex(12)
 APP_PASSWORD = "app-" + secrets.token_hex(8)
@@ -363,3 +364,118 @@ def test_no_csv_value_in_responses_or_the_application_log(env, clients, caplog) 
         assert MARKER not in clients["steward"].get(f"{BASE}/versions/{report['id']}/infrastructure-readiness").text
     assert MARKER not in caplog.text
     assert MARKER not in sql(env["db_dsn"], "SELECT coalesce(string_agg(details::text, ''), '') FROM audit_event")[0][0]
+
+
+ORDINARY_PACKAGE = (
+    '{"schema_version": "1.0", "model": {"name": "Ordinary import", "description": "Synthetic"},'
+    ' "components": [{"external_key": "ord-a", "name": "Synthetic A", "component_type": "application", "criticality": "high"}],'
+    ' "dependencies": [], "business_services": [], "service_components": [], "provenance": []}'
+).encode()
+DIRECT_COMMIT = ("UPDATE import_job SET status = 'committed', committed_by = %s, committed_model_id = %s, "
+                 "committed_at = clock_timestamp() WHERE id = %s")
+
+
+def import_status(env, import_id) -> tuple:
+    return sql(env["db_dsn"], "SELECT status::text, committed_by FROM import_job WHERE id = %s", (UUID(str(import_id)),))[0]
+
+
+def set_retention(env, version_id: str, value: str) -> None:
+    sql(env["db_dsn"], f"UPDATE ml_dataset_provenance SET retention_until = {value} WHERE dataset_version_id = %s",
+        (UUID(version_id),))
+
+
+def test_direct_sql_cannot_commit_an_import_from_a_dataset_version(env, clients) -> None:
+    """0016: as aegis_app, no direct path into committed skips the right and the data checks."""
+    import psycopg
+
+    steward, holder, other = clients["steward"], env["users"]["steward"], env["users"]["admin2"]
+    version = ready_version(clients, "direct-sql")
+    jobs = [import_from(steward, version["id"]).json() for _ in range(3)]
+    for job in jobs:
+        assert steward.post(job["validate_url"]).json()["status"] == "valid"
+    # the regular path of the holder passes (API: valid -> committing -> committed)
+    committed = steward.post(f"/api/v1/imports/{jobs[0]['import_id']}/commit")
+    assert committed.status_code == 201, committed.text
+    model_id = UUID(committed.json()["model_id"])
+    done, pending, staged = (UUID(job["import_id"]) for job in jobs)
+    assert import_status(env, done) == ("committed", holder)
+
+    # direct valid -> committed is refused for an account without the right, and for the holder too
+    for actor in (other, holder):
+        with pytest.raises(psycopg.errors.CheckViolation, match="not allowed"):
+            sql(env["app_dsn"], DIRECT_COMMIT, (actor, model_id, pending))
+    # ... also after the right is revoked
+    sql(env["db_dsn"], "SELECT aegis_revoke_dataset_use(%s, 'infrastructure_model', 'Direct SQL check of a revocation')", (holder,))
+    try:
+        with pytest.raises(psycopg.errors.CheckViolation, match="not allowed"):
+            sql(env["app_dsn"], DIRECT_COMMIT, (holder, model_id, pending))
+    finally:
+        sql(env["db_dsn"], "SELECT aegis_grant_dataset_use(%s, 'infrastructure_model', 'Re-granted after the direct SQL check')", (holder,))
+    # ... and after the retention date has passed
+    set_retention(env, version["id"], "current_date - 1")
+    try:
+        with pytest.raises(psycopg.errors.CheckViolation, match="not allowed"):
+            sql(env["app_dsn"], DIRECT_COMMIT, (holder, model_id, pending))
+    finally:
+        set_retention(env, version["id"], "'2030-12-31'")
+    assert import_status(env, pending) == ("valid", None)
+
+    # an import already in committing: the entry into committed re-checks the right and the data state
+    sql(env["app_dsn"], "UPDATE import_job SET status = 'committing', committed_by = %s WHERE id = %s", (holder, staged))
+    with pytest.raises(psycopg.errors.CheckViolation, match="set once"):
+        sql(env["app_dsn"], DIRECT_COMMIT, (other, model_id, staged))  # committed_by cannot be swapped
+    sql(env["db_dsn"], "SELECT aegis_revoke_dataset_use(%s, 'infrastructure_model', 'Revoked while the import is committing')", (holder,))
+    try:
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            sql(env["app_dsn"], DIRECT_COMMIT, (holder, model_id, staged))
+    finally:
+        sql(env["db_dsn"], "SELECT aegis_grant_dataset_use(%s, 'infrastructure_model', 'Re-granted after the committing check')", (holder,))
+    set_retention(env, version["id"], "current_date - 1")
+    try:
+        with pytest.raises(psycopg.errors.CheckViolation, match="not ready"):
+            sql(env["app_dsn"], DIRECT_COMMIT, (holder, model_id, staged))
+    finally:
+        set_retention(env, version["id"], "'2030-12-31'")
+    assert import_status(env, staged) == ("committing", holder)
+
+    # other invalid transitions and changes of a committed import are refused
+    for statement, params in (
+        ("UPDATE import_job SET status = 'valid' WHERE id = %s", (done,)),
+        ("UPDATE import_job SET status = 'validating' WHERE id = %s", (done,)),
+        ("UPDATE import_job SET committed_by = %s WHERE id = %s", (other, done)),
+        ("UPDATE import_job SET status = 'uploaded' WHERE id = %s", (pending,)),
+        ("UPDATE import_job SET status = 'failed' WHERE id = %s", (pending,)),
+        ("UPDATE import_job SET committed_by = %s WHERE id = %s", (holder, pending)),
+    ):
+        with pytest.raises(psycopg.errors.CheckViolation):
+            sql(env["app_dsn"], statement, params)
+    # an import with a dataset source cannot be inserted as committed
+    row = sql(env["db_dsn"], "SELECT format, original_filename, stored_object_ref, content_sha256, size_bytes, source_sha256 "
+                             "FROM import_job WHERE id = %s", (pending,))[0]
+    with pytest.raises(psycopg.errors.CheckViolation, match="starts as uploaded"):
+        sql(env["app_dsn"],
+            "INSERT INTO import_job (id, organization_id, requested_by, format, original_filename, stored_object_ref, "
+            "content_sha256, size_bytes, source_sha256, status, source_dataset_version_id, committed_by, committed_model_id, "
+            "committed_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'committed', %s, %s, %s, clock_timestamp())",
+            (uuid4(), env["org_a"], holder, *row, UUID(version["id"]), holder, model_id))
+
+    # the regular API path still works for the remaining import
+    assert steward.post(f"/api/v1/imports/{pending}/commit").status_code == 201
+    assert import_status(env, pending) == ("committed", holder)
+    assert sql(env["db_dsn"], "SELECT count(*) FROM ml_training_run")[0][0] == 0
+
+
+def test_imports_without_a_dataset_source_work_as_before(env, clients) -> None:
+    modeler = clients["modeler"]
+    created = []
+    for _ in range(2):
+        uploaded = modeler.post("/api/v1/imports", files={"files": ("ordinary.json", ORDINARY_PACKAGE, "application/json")})
+        assert uploaded.status_code == 201, uploaded.text
+        created.append(uploaded.json()["import_id"])
+        assert modeler.post(f"/api/v1/imports/{created[-1]}/validate").json()["status"] == "valid"
+    committed = modeler.post(f"/api/v1/imports/{created[0]}/commit")
+    assert committed.status_code == 201, committed.text
+    assert import_status(env, created[0]) == ("committed", env["users"]["modeler"])
+    # the new guard ignores imports without a dataset source, also for direct SQL of the application role
+    sql(env["app_dsn"], DIRECT_COMMIT, (env["users"]["modeler"], UUID(committed.json()["model_id"]), UUID(created[1])))
+    assert import_status(env, created[1])[0] == "committed"

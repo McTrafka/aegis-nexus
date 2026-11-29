@@ -548,17 +548,22 @@ def commit_import(
         except DBAPIError as exc:
             raise infrastructure_dataset.db_problem(exc) from exc
         model_id = commit_envelope(connection, envelope=envelope, user=user)
-        connection.execute(
-            text(
-                """
-                UPDATE import_job
-                SET status = 'committed', committed_model_id = :model_id,
-                    committed_at = clock_timestamp()
-                WHERE id = :id
-                """
-            ),
-            {"model_id": model_id, "id": import_id},
-        )
+        try:
+            # 0016: for an import from a dataset version the database checks the right and the data state
+            # again on the entry into committed
+            connection.execute(
+                text(
+                    """
+                    UPDATE import_job
+                    SET status = 'committed', committed_model_id = :model_id,
+                        committed_at = clock_timestamp()
+                    WHERE id = :id
+                    """
+                ),
+                {"model_id": model_id, "id": import_id},
+            )
+        except DBAPIError as exc:
+            raise infrastructure_dataset.db_problem(exc) from exc
         append_audit(
             connection,
             user=user,
