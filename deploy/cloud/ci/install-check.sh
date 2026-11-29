@@ -144,7 +144,7 @@ expect "no worker, no ollama" "" "$(docker ps -aq --filter name=aegis-ml-worker 
 secrets_before="$(pair)"; started_before="$(started)"; env_before="$(sha256sum /opt/aegis-nexus/.env)"
 run install-rerun --issue-certificate --acme-staging AEGIS_ACME_EMAIL=ops@example.org
 contains "re-run: installed" "install kind: installed" "$WORK/install-rerun.out"
-contains "re-run: no migration applied" "applied now: 0, already applied: 16" "$WORK/install-rerun.out"
+contains "re-run: no migration applied" "applied now: 0, already applied: 17" "$WORK/install-rerun.out"
 contains "re-run: certificate not requested again" "not requested again" "$WORK/install-rerun.out"
 contains "re-run: images verified, not rebuilt" "images verified against the install state" "$WORK/install-rerun.out"
 expect "re-run: secrets unchanged" "$secrets_before" "$(pair)"

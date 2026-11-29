@@ -470,7 +470,7 @@ def test_resume_after_a_failed_migration(host: Host) -> None:
     assert "install kind: resume" in done.output
     st = host.fake_state()
     assert st["applied"] == MIGRATION_ORDER                      # 0007..0016 applied once, in order
-    assert "applied now: 9, already applied: 7" in done.output
+    assert "applied now: 10, already applied: 7" in done.output
     assert host.secrets() == secrets
 
 
