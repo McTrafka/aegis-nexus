@@ -355,7 +355,7 @@ def not_ready(reasons: list[str]) -> ProblemException:
 
 
 def db_problem(exc: DBAPIError) -> ProblemException:
-    """Map the import guard of 0015: no right -> 403, data state -> 409. Fixed texts, never values."""
+    """Map the import guards of 0015/0016: no right -> 403, data state -> 409. Fixed texts, never values."""
     state = getattr(getattr(exc, "orig", None), "sqlstate", None)
     if state == "42501":
         return not_granted()

@@ -5,7 +5,7 @@ Nothing is mocked; data is synthetic. Requires Docker.
 
     bash scripts/run_e2e_real_stack.sh
 
-The script starts PostgreSQL 17 and the API in throw-away containers, applies migrations 0001–0015,
+The script starts PostgreSQL 17 and the API in throw-away containers, applies migrations 0001–0016,
 creates three synthetic accounts (Analyst + two Admins; random passwords in `.e2e-work/`, git-ignored),
 builds the frontend inside the Playwright container and runs `playwright.real.config.ts`.
 Results and traces: `.e2e-work/results/`.

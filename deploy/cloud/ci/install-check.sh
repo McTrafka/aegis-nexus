@@ -4,7 +4,7 @@
 #   sudo deploy/cloud/ci/install-check.sh        (GitHub Actions only)
 #
 # Real: the installer, git, Docker and Compose, image builds, PostgreSQL 17 with migrations
-# 0001-0015 and the security checks, the API, the frontend, the edge proxy, the certbot deploy
+# 0001-0016 and the security checks, the API, the frontend, the edge proxy, the certbot deploy
 # hook, nginx, curl and openssl against the running edge. Doubles (backend/tests/fixtures/
 # cloud_install/bin) stand in only for what an Ubuntu runner cannot be or must not change:
 # SELinux (getenforce, `docker info` security options), NTP, DNS, free space, the listening
@@ -110,9 +110,9 @@ expect "preflight and dry-run started no container" "" "$(docker ps -aq --filter
 # ------------------------------------------------------------------ install (bootstrap)
 run install-bootstrap
 contains "bootstrap: certificate pending" "certificate pending" "$WORK/install-bootstrap.out"
-contains "bootstrap: all 16 migrations applied" "applied now: 16, already applied: 0" "$WORK/install-bootstrap.out"
+contains "bootstrap: all 17 migrations applied" "applied now: 17, already applied: 0" "$WORK/install-bootstrap.out"
 contains "bootstrap: verify passed" "VERIFY: all checks passed" "$WORK/install-bootstrap.out"
-expect "registry on PostgreSQL 17" "0001,0002,0002-ml-foundation,0003-risk-response,0004,0005,0006,0007,0008,0009,0010,0011,0012,0013,0014,0015" \
+expect "registry on PostgreSQL 17" "0001,0002,0002-ml-foundation,0003-risk-response,0004,0005,0006,0007,0008,0009,0010,0011,0012,0013,0014,0015,0016" \
     "$(docker exec aegis-postgres sh -c 'psql -X -At -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT string_agg(version, '"','"' ORDER BY version) FROM schema_migrations"')"
 expect "aegis_app can log in" "t" \
     "$(docker exec aegis-postgres sh -c 'psql -X -At -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT rolcanlogin FROM pg_roles WHERE rolname = '"'aegis_app'"'"')"
@@ -144,7 +144,7 @@ expect "no worker, no ollama" "" "$(docker ps -aq --filter name=aegis-ml-worker 
 secrets_before="$(pair)"; started_before="$(started)"; env_before="$(sha256sum /opt/aegis-nexus/.env)"
 run install-rerun --issue-certificate --acme-staging AEGIS_ACME_EMAIL=ops@example.org
 contains "re-run: installed" "install kind: installed" "$WORK/install-rerun.out"
-contains "re-run: no migration applied" "applied now: 0, already applied: 16" "$WORK/install-rerun.out"
+contains "re-run: no migration applied" "applied now: 0, already applied: 17" "$WORK/install-rerun.out"
 contains "re-run: certificate not requested again" "not requested again" "$WORK/install-rerun.out"
 contains "re-run: images verified, not rebuilt" "images verified against the install state" "$WORK/install-rerun.out"
 expect "re-run: secrets unchanged" "$secrets_before" "$(pair)"
