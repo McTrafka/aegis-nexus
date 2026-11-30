@@ -228,6 +228,7 @@ jobs:
         run: |
           sudo cat .e2e-work/pilot/pilot-chain-evidence.json || true
           for phase in main revoked foreign; do sudo cat ".e2e-work/pilot/pilot-dataset-evidence-$phase.json" || true; done
+          sudo cat .e2e-work/pilot/kz-conversion-evidence.json || true
 
       - name: Upload pilot chain evidence
         if: always()
@@ -237,6 +238,8 @@ jobs:
           path: |
             .e2e-work/pilot/pilot-chain-evidence.json
             .e2e-work/pilot/pilot-dataset-evidence-*.json
+            .e2e-work/pilot/kz-conversion-evidence.json
+            .e2e-work/pilot/kz/out/manifest.json
           if-no-files-found: ignore
           retention-days: 14
 
