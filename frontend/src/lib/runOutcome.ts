@@ -154,9 +154,52 @@ export function affectedComponents(r: NormalizedResult): AffectedComponent[] {
  *  - если состояний нет ни у одного компонента — так и сказано;
  *  - если часть неизвестна — подтверждённые затронутые активы и отдельное указание на неизвестные.
  */
+export interface FrequentFailure {
+  id: string;
+  name: string;
+  /** Доля повторов (0..1), в которых актив отказал. */
+  share: number;
+}
+
+const isSampled = (r: Pick<NormalizedResult, 'mode' | 'executionSemantics'>) =>
+  r.executionSemantics === 'sampled_iterations' || r.mode === 'monte_carlo';
+
+/**
+ * Монте-Карло: состояние «на конец расчёта» относится к одному повтору и ничего не говорит о
+ * других. Показываем, как часто каждый актив отказывал по всем повторам (failure_frequency).
+ * null — режим не Монте-Карло или сервер частоты не передал.
+ */
+export function failureFrequencies(r: NormalizedResult): FrequentFailure[] | null {
+  if (!isSampled(r)) return null;
+  const known = r.components.filter((c) => c.failureProbability !== null);
+  if (!known.length) return null;
+  return known
+    .filter((c) => (c.failureProbability ?? 0) > 0)
+    .map((c) => ({ id: c.id, name: c.name, share: c.failureProbability as number }))
+    .sort((a, b) => b.share - a.share || a.name.localeCompare(b.name, 'ru'));
+}
+
+/** Доля повторов в процентах: «8,7 %», «12 %». */
+export function shareText(share: number): string {
+  const v = share * 100;
+  return `${v >= 10 || v === 0 ? Math.round(v) : v.toFixed(1).replace('.', ',')} %`;
+}
+
 export function assetStatements(r: NormalizedResult): string[] {
   const st = componentStates(r);
   if (st.total === 0) return [];
+  const freq = failureFrequencies(r);
+  if (freq) {
+    if (!freq.length) return ['Ни в одном из повторов расчёта активы модели не отказали.'];
+    const lines: string[] = [];
+    const mean = r.meanImpactedComponents;
+    if (mean !== null && mean !== undefined) {
+      lines.push(`В среднем за один повтор затрагивается ${String(Math.round(mean * 10) / 10).replace('.', ',')} ${plural(Math.max(1, Math.ceil(mean)), 'актив', 'актива', 'активов')} модели.`);
+    }
+    const head = freq.slice(0, 3).map((f) => `${f.name} (${shareText(f.share)} повторов)`).join(', ');
+    lines.push(`Хотя бы в одном повторе ${plural(freq.length, 'отказал', 'отказали', 'отказали')} ${freq.length} ${plural(freq.length, 'актив', 'актива', 'активов')}; чаще всего: ${head}.`);
+    return lines;
+  }
   if (st.unknown === st.total) return ['Сервер не передал состояния активов модели.'];
   const lines: string[] = [];
   if (st.affected.length) {
@@ -177,13 +220,37 @@ export interface ServiceLine {
   name: string;
   availability: number | null;
   impact: number | null;
+  rto?: number | null;
 }
 
-/** Бизнес-сервисы с переданными показателями (без показателей сервис не выводится). */
-export function servicesWithData(r: NormalizedResult): ServiceLine[] {
+/**
+ * Бизнес-сервисы с переданными показателями (без показателей сервис не выводится). Названия —
+ * из каталога сервисов модели; если его нет, сервис называется по целевому RTO, а не по UUID.
+ */
+export function servicesWithData(r: NormalizedResult, names?: ReadonlyMap<string, string>): ServiceLine[] {
   return r.services
     .filter((s) => s.availability !== null || s.impact !== null)
-    .map((s) => ({ id: s.id, name: s.name, availability: s.availability, impact: s.impact }));
+    .map((s) => {
+      const known = names?.get(s.id) ?? readableAssetName(s.name, s.id);
+      const name = known ?? (s.rto !== null ? `Бизнес-сервис с целевым RTO ${formatMinutes(s.rto)}` : 'Бизнес-сервис');
+      return { id: s.id, name, availability: s.availability, impact: s.impact, rto: s.rto };
+    })
+    .sort((a, b) => (a.availability ?? 1) - (b.availability ?? 1));
+}
+
+function formatMinutes(m: number): string {
+  if (m >= 60 && m % 60 === 0) return `${m / 60} ч`;
+  return `${m} мин`;
+}
+
+/** Предупреждения расчёта понятным языком; неизвестные — как есть. */
+export function warningText(w: string): string {
+  const m = /^(\d+) control effect\(s\) matched no scenario parameter$/.exec(w.trim());
+  if (m) {
+    const n = Number(m[1]);
+    return `${n} ${plural(n, 'эффект', 'эффекта', 'эффектов')} из набора мер защиты относятся к активам, которых нет в этом сценарии, — на этот результат они не влияют.`;
+  }
+  return w;
 }
 
 export interface Metric {
@@ -238,7 +305,7 @@ export function outcomeSummary(
 
   const measures = run.control_set_id
     ? `Применялся набор мер защиты «${names.controlSet ?? 'набор мер'}». Насколько меры снижают последствия, показывает только сравнение с сопоставимым запуском без мер.`
-    : 'Меры защиты не применялись: это исходный уровень (baseline) для сравнения.';
+    : 'Меры защиты не применялись: это исходный уровень для сравнения.';
   const synthetic = 'Это расчёт на цифровой модели инфраструктуры, а не реальный инцидент. Реальные атаки не выполнялись, рабочие системы не затрагивались.';
   return { lines, measures, synthetic };
 }

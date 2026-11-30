@@ -112,10 +112,10 @@ export interface ServerComparison {
  * какой-то показатель, он вычисляется из impact score результатов (fallback).
  */
 export function normalizeComparison(raw: unknown, base: NormalizedResult | null, treat: NormalizedResult | null): ServerComparison {
-  const b = num(pick(raw, 'baseline_impact_score', 'baseline_impact', 'baseline.impact_score', 'baseline.mean_impact_score', 'summary.baseline_impact_score'));
-  const t = num(pick(raw, 'treated_impact_score', 'treated_impact', 'treated.impact_score', 'treated.mean_impact_score', 'summary.treated_impact_score'));
-  const abs = num(pick(raw, 'absolute_reduction', 'reduction.absolute', 'summary.absolute_reduction', 'impact_reduction'));
-  const rel = num(pick(raw, 'relative_reduction_percent', 'relative_reduction_pct', 'reduction.relative_percent', 'summary.relative_reduction_percent'));
+  const b = num(pick(raw, 'impact_score.baseline', 'baseline_impact_score', 'baseline_impact', 'baseline.impact_score', 'baseline.mean_impact_score', 'summary.baseline_impact_score'));
+  const t = num(pick(raw, 'impact_score.treated', 'treated_impact_score', 'treated_impact', 'treated.impact_score', 'treated.mean_impact_score', 'summary.treated_impact_score'));
+  const abs = num(pick(raw, 'impact_score.absolute_reduction', 'absolute_reduction', 'reduction.absolute', 'summary.absolute_reduction', 'impact_reduction'));
+  const rel = num(pick(raw, 'impact_score.relative_reduction_percent', 'relative_reduction_percent', 'relative_reduction_pct', 'reduction.relative_percent', 'summary.relative_reduction_percent'));
   const relFrac = rel === null ? num(pick(raw, 'relative_reduction', 'reduction.relative')) : null;
   const pairedRaw = pick(raw, 'paired', 'is_paired', 'pairing.paired');
   const warnRaw = pick(raw, 'warnings');

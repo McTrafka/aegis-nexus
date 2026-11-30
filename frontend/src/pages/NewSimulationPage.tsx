@@ -24,6 +24,7 @@ import {
   controlSetsFor,
   hasPrefill,
   initialDraft,
+  isPublishedModel,
   iterationLimit,
   launchErrorInfo,
   modelBlocker,
@@ -49,8 +50,8 @@ const STEPS: Array<{ id: StepId; title: string; question: string; fields: Launch
 ];
 
 const MODE_TEXT: Record<string, { title: string; text: string }> = {
-  deterministic: { title: 'Детерминированный расчёт', text: DETERMINISTIC_NOTE },
-  monte_carlo: { title: 'Monte Carlo', text: `${MONTE_CARLO_NOTE} Показывает разброс исходов и долю итераций без последствий.` },
+  deterministic: { title: 'Пошаговый расчёт', text: DETERMINISTIC_NOTE },
+  monte_carlo: { title: 'Вероятностный расчёт', text: `${MONTE_CARLO_NOTE} Показывает разброс исходов и долю повторов без последствий.` },
 };
 
 const SAFE_NOTE =
@@ -138,6 +139,9 @@ function LaunchWizard() {
     [models.data, scenarios.data, parameterSets.data, controlSets.data],
   );
   const issues = useMemo(() => (loaded ? validateDraft(draft, catalog) : {}), [loaded, draft, catalog]);
+  // в выборе — только опубликованные модели (на остальных запуск невозможен); выбранная по ссылке остаётся видна
+  const launchable = catalog.models.filter((m) => isPublishedModel(m) || m.id === draft.modelId);
+  const hiddenModels = catalog.models.length - launchable.length;
 
   // Предзаполнение (повтор или сопоставимый запуск): сразу к первому шагу с проблемой или к проверке
   useEffect(() => {
@@ -277,9 +281,12 @@ function LaunchWizard() {
         ) : step === 'model' ? (
           <section aria-label="Выбор модели">
             <p className="wizard__lead">Модель — цифровое описание активов и связей между ними. Запуск возможен только на опубликованной модели.</p>
-            {catalog.models.length ? (
+            {hiddenModels > 0 && (
+              <p className="small muted" data-testid="hidden-models">Неопубликованные и архивные версии моделей ({hiddenModels}) не показаны — на них запуск невозможен.</p>
+            )}
+            {launchable.length ? (
               <div className="choices">
-                {catalog.models.map((m) => {
+                {launchable.map((m) => {
                   const blocker = modelBlocker(m, catalog.scenarios, catalog.models);
                   return (
                     <Choice
@@ -296,7 +303,7 @@ function LaunchWizard() {
               </div>
             ) : (
               <EmptyState>
-                Моделей инфраструктуры пока нет. <Link to={ROUTES.models}>Модели инфраструктуры <ToConsole /></Link>
+                Опубликованных моделей инфраструктуры пока нет. <Link to={ROUTES.models}>Модели инфраструктуры <ToConsole /></Link>
               </EmptyState>
             )}
             {show('model') && <div className="field__error">{issues.model}</div>}
@@ -341,16 +348,16 @@ function LaunchWizard() {
 
             <div className="wizard__fields">
               <div className={`field ${show('seed') ? 'field--error' : ''}`}>
-                <label htmlFor="ws-seed">Master seed</label>
+                <label htmlFor="ws-seed">Число для повтора расчёта (seed)</label>
                 <input id="ws-seed" inputMode="numeric" value={draft.seed} onChange={(e) => update({ seed: e.target.value })} aria-invalid={!!show('seed')} aria-describedby="ws-seed-hint" />
                 <span id="ws-seed-hint" className="field__hint">
-                  Начальное число генератора случайных событий. Одинаковый seed при тех же входах даёт тот же результат — так запуски без мер и с мерами можно честно сравнить.
+                  Задаёт случайные события расчёта. С тем же числом расчёт повторится точь-в-точь — поэтому запуски без мер и с мерами с одним и тем же числом можно честно сравнить.
                 </span>
                 {show('seed') && <span className="field__error">{issues.seed}</span>}
               </div>
               {parameterSet?.mode === 'monte_carlo' && (
                 <div className={`field ${show('iterations') ? 'field--error' : ''}`}>
-                  <label htmlFor="ws-iter">Число повторов (iterations)</label>
+                  <label htmlFor="ws-iter">Число повторов</label>
                   <input
                     id="ws-iter"
                     inputMode="numeric"
@@ -367,21 +374,21 @@ function LaunchWizard() {
                 </div>
               )}
               <p className="small muted">
-                Трасса событий (trace) сохраняется: на странице результата будет видна цепочка распространения атаки по шагам.
+                Для пошагового расчёта на странице результата будет видна цепочка распространения атаки по шагам.
               </p>
             </div>
           </section>
         ) : step === 'measures' ? (
           <section aria-label="Меры защиты">
             <p className="wizard__lead">
-              Чтобы понять пользу мер защиты, нужны два сопоставимых запуска одного сценария: <strong>без мер</strong> (baseline — исходный уровень) и{' '}
-              <strong>с мерами</strong> (treated — тот же расчёт с опубликованным набором мер). Один запуск сам по себе эффективность мер не доказывает.
+              Чтобы понять пользу мер защиты, нужны два сопоставимых запуска одного сценария: <strong>без мер</strong> (исходный уровень) и{' '}
+              <strong>с мерами</strong> (тот же расчёт с опубликованным набором мер). Один запуск сам по себе пользу мер не показывает.
             </p>
             <div className="choices choices--two">
               <Choice
                 pressed={draft.kind === 'baseline'}
                 onClick={() => chooseKind('baseline')}
-                title="Без мер защиты (baseline)"
+                title="Без мер защиты"
                 note="Исходный уровень последствий — точка отсчёта для сравнения."
                 testId="kind-baseline"
               />
@@ -389,7 +396,7 @@ function LaunchWizard() {
                 pressed={draft.kind === 'treated'}
                 disabled={!csOptions.length}
                 onClick={() => chooseKind('treated')}
-                title="С опубликованным набором мер (treated)"
+                title="С опубликованным набором мер"
                 note={csOptions.length ? 'Тот же расчёт с учётом действия мер защиты.' : 'Для модели сценария нет опубликованных наборов мер.'}
                 testId="kind-treated"
               />
@@ -399,7 +406,7 @@ function LaunchWizard() {
                 <h3 className="wizard__sub">Набор мер защиты</h3>
                 <div className="choices">
                   {csOptions.map((c) => (
-                    <Choice key={c.id} pressed={c.id === draft.controlSetId} onClick={() => chooseControlSet(c)} title={`${c.name} · v${c.version_no}`} meta={`Мер в наборе: ${c.effect_count}`} />
+                    <Choice key={c.id} pressed={c.id === draft.controlSetId} onClick={() => chooseControlSet(c)} title={`${c.name} · v${c.version_no}`} meta={`Эффектов мер в наборе: ${c.effect_count}`} />
                   ))}
                 </div>
               </>
@@ -414,8 +421,8 @@ function LaunchWizard() {
                 ['Модель инфраструктуры', model ? `${model.name} · v${model.version_no}` : '—'],
                 ['Сценарий атаки', scenario ? `${scenario.name} · v${scenario.version_no}` : '—'],
                 ['Набор параметров', parameterSet ? `${parameterSet.name} · v${parameterSet.version_no} · ${MODE_TEXT[parameterSet.mode]?.title ?? parameterSet.mode}` : '—'],
-                ['Меры защиты', draft.kind === 'treated' ? (controlSet ? `С мерами (treated): ${controlSet.name} · v${controlSet.version_no}` : '—') : 'Без мер защиты (baseline)'],
-                ['Master seed', <span className="mono">{draft.seed.trim()}</span>],
+                ['Меры защиты', draft.kind === 'treated' ? (controlSet ? `С мерами: ${controlSet.name} · v${controlSet.version_no}` : '—') : 'Без мер защиты'],
+                ['Число для повтора расчёта (seed)', <span className="mono">{draft.seed.trim()}</span>],
                 ...(parameterSet?.mode === 'monte_carlo'
                   ? [['Число повторов', draft.iterations.trim() || `как в наборе (${parameterSet.monte_carlo_iterations ?? '—'})`] as [ReactNode, ReactNode]]
                   : []),

@@ -8,7 +8,7 @@
 
 import { useMemo, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
-import { useAllComponents, useCascadeTrace, useControlSets, useModelInfo, useParameterSets, useRun, useRunResult, useRuns, useScenarios } from '../api/queries';
+import { useAllComponents, useCascadeTrace, useComparison, useControlSets, useModelInfo, useParameterSets, useRun, useRunResult, useRuns, useScenarios } from '../api/queries';
 import { isApiError } from '../api/problem';
 import { useAuth } from '../auth/AuthProvider';
 import { canReadAnyModel, canReadModelContent, rolesAllowed } from '../auth/rbac';
@@ -20,9 +20,11 @@ import { formatNumber, formatPercent } from '../lib/format';
 import { COMPONENT_STATE_LABEL, label, roleLabel, RUN_STATUS_LABEL } from '../lib/labels';
 import { TO_CONSOLE } from '../lib/overview';
 import { normalizeCascade, normalizeResult } from '../lib/result';
+import { normalizeComparison } from '../lib/compare';
 import {
   availableMetrics,
   componentStates,
+  failureFrequencies,
   isStageActive,
   outcomeSummary,
   pairCheck,
@@ -30,7 +32,9 @@ import {
   runProgress,
   runStage,
   servicesWithData,
+  shareText,
   STAGE_TEXT,
+  warningText,
   withComponentNames,
   type PairCheck,
 } from '../lib/runOutcome';
@@ -142,6 +146,32 @@ function RunView({ runId }: { runId: string }) {
     </Link>,
   );
 
+  const stateCard = (
+        <Card title={completed ? 'Сведения о запуске' : 'Состояние'}>
+          <div className={`run-stage run-stage--${st.tone}`} data-stage={stage} role="status" aria-live="polite">
+            <span className="run-stage__title">{st.title}</span>
+            <span className="run-stage__text">{st.text}</span>
+          </div>
+          {active && progress.percent !== null && <ProgressBar value={progress.percent} label="Прогресс расчёта" />}
+          <KeyValue
+            items={[
+              ['Статус сервера', label(RUN_STATUS_LABEL, r.status)],
+              ...(progress.percent !== null ? [['Прогресс', `${progress.percent} %`] as [ReactNode, ReactNode]] : []),
+              ...(progress.iterations ? [['Выполнено повторов', progress.iterations] as [ReactNode, ReactNode]] : []),
+              ['Создан', <DateTime value={r.created_at} />],
+              ...(r.finished_at ? [['Завершён', <DateTime value={r.finished_at} />] as [ReactNode, ReactNode]] : []),
+            ]}
+          />
+          {active && <p className="small muted">Состояние обновляется автоматически; страницу можно закрыть и вернуться по этой ссылке позже.</p>}
+          {stage === 'failed' && (
+            <Notice tone="error">
+              Запуск завершился ошибкой{errorText ? `: ${errorText}` : '.'} Результат не сформирован. Проверьте входные данные и повторите запуск или откройте технические детали.
+            </Notice>
+          )}
+          {stage === 'cancelled' && <Notice tone="warn">Запуск отменён — результат не сформирован.</Notice>}
+        </Card>
+  );
+
   return (
     <>
       <PageHeader
@@ -152,44 +182,7 @@ function RunView({ runId }: { runId: string }) {
         Расчёт на цифровой модели инфраструктуры. Реальные атаки не выполнялись, рабочие системы не затрагивались; показатели — расчётные, а не данные реального инцидента.
       </Notice>
 
-      <Card title="Состояние">
-        <div className={`run-stage run-stage--${st.tone}`} data-stage={stage} role="status" aria-live="polite">
-          <span className="run-stage__title">{st.title}</span>
-          <span className="run-stage__text">{st.text}</span>
-        </div>
-        {active && progress.percent !== null && <ProgressBar value={progress.percent} label="Прогресс расчёта" />}
-        <KeyValue
-          items={[
-            ['Статус сервера', label(RUN_STATUS_LABEL, r.status)],
-            ...(progress.percent !== null ? [['Прогресс', `${progress.percent} %`] as [ReactNode, ReactNode]] : []),
-            ...(progress.iterations ? [['Выполнено повторов', progress.iterations] as [ReactNode, ReactNode]] : []),
-            ['Создан', <DateTime value={r.created_at} />],
-            ...(r.finished_at ? [['Завершён', <DateTime value={r.finished_at} />] as [ReactNode, ReactNode]] : []),
-          ]}
-        />
-        {active && <p className="small muted">Состояние обновляется автоматически; страницу можно закрыть и вернуться по этой ссылке позже.</p>}
-        {stage === 'failed' && (
-          <Notice tone="error">
-            Запуск завершился ошибкой{errorText ? `: ${errorText}` : '.'} Результат не сформирован. Проверьте входные данные и повторите запуск или откройте технические детали.
-          </Notice>
-        )}
-        {stage === 'cancelled' && <Notice tone="warn">Запуск отменён — результат не сформирован.</Notice>}
-      </Card>
-
-      <Card title="Что моделировалось">
-        <KeyValue
-          items={[
-            ['Сценарий атаки', scenarioName],
-            ['Набор параметров', ps ? `${ps.name} · v${ps.version_no}` : r.parameter_set_version_id.slice(0, 8)],
-            ['Режим расчёта', modeLabel(r.mode)],
-            ['Меры защиты', treated ? `Применялись: ${csName}` : 'Не применялись (baseline)'],
-            ['Master seed', <span className="mono">{r.master_seed}</span>],
-          ]}
-        />
-        {r.mode === 'deterministic' && (
-          <div data-testid="deterministic-semantics"><Notice tone="info"><strong>{DETERMINISTIC_TITLE}.</strong> {DETERMINISTIC_NOTE}</Notice></div>
-        )}
-      </Card>
+      {!completed && stateCard}
 
       {completed && (
         <Outcome
@@ -208,6 +201,23 @@ function RunView({ runId }: { runId: string }) {
       )}
 
       {check && <PairSection check={check} treated={treated} canCompare={canCompare} onRetry={() => runs.refetch()} />}
+
+      <Card title="Что моделировалось">
+        <KeyValue
+          items={[
+            ['Сценарий атаки', scenarioName],
+            ['Набор параметров', ps ? `${ps.name} · v${ps.version_no}` : r.parameter_set_version_id.slice(0, 8)],
+            ['Режим расчёта', modeLabel(r.mode)],
+            ['Меры защиты', treated ? `Применялись: ${csName}` : 'Не применялись — это исходный уровень для сравнения'],
+            ['Число для повтора расчёта (seed)', <span className="mono">{r.master_seed}</span>],
+          ]}
+        />
+        {r.mode === 'deterministic' && (
+          <div data-testid="deterministic-semantics"><Notice tone="info"><strong>{DETERMINISTIC_TITLE}.</strong> {DETERMINISTIC_NOTE}</Notice></div>
+        )}
+      </Card>
+
+      {completed && stateCard}
 
       <Card title="Действия">
         <div className="actions-row">{actions}</div>
@@ -250,6 +260,7 @@ function Outcome({ canResult, result, normalized, trace, steps, scenarioName, cs
   const metrics = availableMetrics(namedResult);
   const states = componentStates(namedResult);
   const affected = states.affected;
+  const freq = failureFrequencies(namedResult);
   const services = servicesWithData(namedResult);
   const modelError = model.error && (!isApiError(model.error) || model.error.status !== 403) ? model.error : null;
   const componentError = components.error ?? modelError;
@@ -276,13 +287,13 @@ function Outcome({ canResult, result, normalized, trace, steps, scenarioName, cs
       )}
 
       {isMonteCarlo(namedResult, run.mode) && !isDeterministic(namedResult, run.mode) && (
-        <Card title="Форма распределения Monte Carlo">
-          <div className="stats-grid" aria-label="Форма распределения Monte Carlo" data-testid="mc-shape">
+        <Card title="Разброс исходов по повторам расчёта">
+          <div className="stats-grid" aria-label="Разброс исходов по повторам расчёта" data-testid="mc-shape">
             {monteCarloShape(namedResult, fmt, (v) => formatPercent(v, 1, true)).map((row) => (
               <Stat key={row.key} label={row.label} value={row.text} hint={row.hint} tone={row.hasData ? undefined : 'warn'} />
             ))}
           </div>
-          <p className="small muted">«Без влияния» — итерации, в которых показатель последствий (impact score, та же величина, что у квантилей) равен 0.</p>
+          <p className="small muted">Расчёт повторяется много раз со случайными событиями. «Без влияния» — повторы, в которых атака не привела ни к каким последствиям.</p>
         </Card>
       )}
 
@@ -298,7 +309,22 @@ function Outcome({ canResult, result, normalized, trace, steps, scenarioName, cs
             </div>
           )}
           {componentAccess === 'no' && <p className="small muted">Названия активов недоступны вашей роли.</p>}
-          {affected.length ? (
+          {freq ? (
+            freq.length ? (
+              <>
+                <p className="small muted">Как часто актив отказывал по всем повторам расчёта.</p>
+                <ul className="affected-list" data-testid="failure-frequencies">
+                  {freq.map((f) => (
+                    <li key={f.id}>
+                      <Icon name="alert" size={16} /> <span>{f.name}</span> <span className="muted small">отказ в {shareText(f.share)} повторов</span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <EmptyState>Ни в одном из повторов расчёта активы модели не отказали.</EmptyState>
+            )
+          ) : affected.length ? (
             <ul className="affected-list">
               {affected.map((a) => (
                 <li key={a.id}>
@@ -324,7 +350,7 @@ function Outcome({ canResult, result, normalized, trace, steps, scenarioName, cs
             <ul className="affected-list">
               {services.map((s) => (
                 <li key={s.id}>
-                  <span>{s.name}</span>
+                  <Icon name="building" size={16} /> <span>{s.name}</span>
                   <span className="muted small">
                     {s.availability !== null && `доступность ${formatPercent(s.availability, 2, true)}`}
                     {s.availability !== null && s.impact !== null && ' · '}
@@ -334,7 +360,7 @@ function Outcome({ canResult, result, normalized, trace, steps, scenarioName, cs
               ))}
             </ul>
           ) : (
-            <EmptyState>Сервер не передал показателей по бизнес-сервисам.</EmptyState>
+            <EmptyState>В результате нет показателей по бизнес-сервисам: в модели они не описаны или не связаны с активами.</EmptyState>
           )}
         </Card>
       </div>
@@ -355,17 +381,44 @@ function Outcome({ canResult, result, normalized, trace, steps, scenarioName, cs
             <p className="small muted">Число событий и отказов на каждом шаге расчёта — по сохранённой трассе запуска.</p>
           </>
         ) : (
-          <EmptyState>Трасса каскада для этого запуска пуста: сервер не передал шагов распространения.</EmptyState>
+          isMonteCarlo(namedResult, run.mode) ? (
+            <EmptyState>Для вероятностного расчёта цепочка по шагам не строится: в каждом повторе она своя. Пошаговую цепочку показывает детерминированный расчёт того же сценария.</EmptyState>
+          ) : (
+            <EmptyState>Цепочка распространения для этого запуска не сохранена.</EmptyState>
+          )
         )}
       </Card>
 
       {normalized.warnings.length > 0 && (
         <Notice tone="warn">
-          <strong>Предупреждения расчёта</strong>
-          <ul>{normalized.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>
+          <strong>Обратите внимание</strong>
+          <ul>{normalized.warnings.map((w, i) => <li key={i}>{warningText(w)}</li>)}</ul>
         </Notice>
       )}
     </>
+  );
+}
+
+/** Итог парного сравнения прямо на странице результата: насколько меры снижают последствия. */
+function InlineComparison({ baselineId, treatedId }: { baselineId: string; treatedId: string }) {
+  const cmp = useComparison(baselineId, treatedId);
+  if (cmp.isLoading) return <Spinner inline label="Сравниваем запуски…" />;
+  if (cmp.error) return <ErrorPanel error={cmp.error} onRetry={() => cmp.refetch()} compact />;
+  const c = normalizeComparison(cmp.data, null, null);
+  const { baseline, treated, relativePct } = c.impact;
+  if (baseline === null || treated === null) return <p className="muted">Сервер не вернул показателей сравнения.</p>;
+  const better = treated < baseline;
+  return (
+    <div className="stats-grid" data-testid="inline-comparison">
+      <Stat label="Без мер защиты" value={fmt(baseline)} hint="Средний показатель последствий" />
+      <Stat label="С мерами защиты" value={fmt(treated)} hint="Тот же расчёт с набором мер" tone="accent" />
+      <Stat
+        label={better ? 'Меры снижают последствия на' : 'Изменение последствий'}
+        value={relativePct === null ? '—' : `${formatNumber(Math.abs(relativePct), 0)} %`}
+        hint={better ? 'Чем больше, тем полезнее набор мер для этого сценария' : 'Набор мер не снизил последствия в этом сценарии'}
+        tone={better ? undefined : 'warn'}
+      />
+    </div>
   );
 }
 
@@ -393,11 +446,19 @@ function PairSection({ check, treated, canCompare, onRetry }: { check: PairCheck
     case 'pair-found':
       body = (
         <>
-          <p>Найдена сопоставимая пара: запуск без мер и запуск с мерами с одинаковыми моделью, сценарием, параметрами, seed и числом повторов.</p>
+          <p className="small muted">Найдена сопоставимая пара: запуск {treated ? 'без мер' : 'с мерами'} с той же моделью, сценарием, параметрами и теми же случайными событиями.</p>
           {canCompare && check.pair ? (
-            <Link className="btn btn--accent" to={consoleUrl.compare({ baseline: check.pair.baseline.id, treated: check.pair.treated.id })}>
-              Сравнить без мер и с мерами <ToConsole />
-            </Link>
+            <>
+              <InlineComparison baselineId={check.pair.baseline.id} treatedId={check.pair.treated.id} />
+              <div className="actions-row">
+                <Link className="btn btn--sm" to={workspaceUrl.run(treated ? check.pair.baseline.id : check.pair.treated.id)}>
+                  {treated ? 'Открыть запуск без мер' : 'Открыть запуск с мерами'}
+                </Link>
+                <Link className="btn btn--sm btn--ghost" to={consoleUrl.compare({ baseline: check.pair.baseline.id, treated: check.pair.treated.id })}>
+                  Сравнить без мер и с мерами подробно <ToConsole />
+                </Link>
+              </div>
+            </>
           ) : (
             <p className="small muted">Сравнение выполняют: {rolesAllowed('POST /api/v1/simulation-comparisons').map(roleLabel).join(', ')}.</p>
           )}

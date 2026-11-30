@@ -72,6 +72,8 @@ export interface NormalizedResult {
   timeUnit: string;
   components: ComponentState[];
   services: ServiceImpact[];
+  /** Среднее число затронутых активов за повтор (Монте-Карло), если сервер его передал. */
+  meanImpactedComponents?: number | null;
   distribution: HistogramBin[];
   cascade: CascadeStep[];
   traceEventCount: number | null;
@@ -281,17 +283,17 @@ export function normalizeResult(raw: unknown): NormalizedResult {
     name: str(c.name ?? c.label) ?? str(c.id ?? c.component_id) ?? '?',
     state: str(c.state ?? c.status ?? c.final_state) ?? '—',
     contribution: num(c.risk_contribution ?? c.contribution ?? c.impact_contribution ?? c.share),
-    failureProbability: num(c.failure_probability ?? c.p_failure ?? c.failure_rate),
+    failureProbability: num(c.failure_probability ?? c.failure_frequency ?? c.p_failure ?? c.failure_rate),
     downtime: num(c.downtime ?? c.downtime_hours ?? c.outage_duration),
   }));
 
-  const services: ServiceImpact[] = asArray(pick(r, 'business_services', 'services', 'service_impacts', 'business_impact')).map((s) => ({
+  const services: ServiceImpact[] = asArray(pick(r, 'service_results', 'business_services', 'services', 'service_impacts', 'business_impact')).map((s) => ({
     id: str(s.id ?? s.service_id) ?? '?',
     name: str(s.name ?? s.label) ?? str(s.id ?? s.service_id) ?? '?',
     availability: fraction(s.availability ?? s.availability_percent ?? s.uptime),
-    impact: num(s.impact ?? s.impact_score ?? s.loss),
-    rto: num(s.rto ?? s.rto_hours),
-    rpo: num(s.rpo ?? s.rpo_hours),
+    impact: num(s.service_impact ?? s.impact ?? s.impact_score ?? s.loss),
+    rto: num(s.rto_target_minutes ?? s.rto ?? s.rto_hours),
+    rpo: num(s.rpo_target_minutes ?? s.rpo ?? s.rpo_hours),
   }));
 
   const trace = pick(r, 'trace_events', 'trace');
@@ -313,6 +315,7 @@ export function normalizeResult(raw: unknown): NormalizedResult {
     timeUnit: str(pick(r, 'time_unit', 'recovery.unit')) ?? 'ч',
     components,
     services,
+    meanImpactedComponents: num(pick(r, 'aggregates.mean_impacted_component_count')),
     distribution: bins,
     cascade: normalizeCascade(r),
     traceEventCount: num(pick(r, 'trace_event_count', 'trace_events_count', 'trace.count')) ?? (Array.isArray(trace) ? trace.length : null),

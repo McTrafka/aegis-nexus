@@ -33,10 +33,10 @@ export function RunsPage() {
       header: 'Прогресс',
       render: (r) => (isRunActive(r.status) ? <ProgressBar value={r.progress_percent} label={`Прогресс ${r.phase}`} /> : `${r.progress_percent} %`),
     },
-    { key: 'mode', header: 'Режим', render: (r) => r.mode },
-    { key: 'type', header: 'Тип', render: (r) => (r.control_set_id ? <span className="tag tag--treated">Treated</span> : <span className="tag">Baseline</span>) },
+    { key: 'mode', header: 'Режим', render: (r) => (r.mode === 'deterministic' ? 'пошаговый' : r.mode === 'monte_carlo' ? 'вероятностный' : r.mode) },
+    { key: 'type', header: 'Тип', render: (r) => (r.control_set_id ? <span className="tag tag--treated">с мерами</span> : <span className="tag">без мер</span>) },
     { key: 'scenario', header: 'Сценарий', render: (r) => labels.scenario(r.scenario_version_id) },
-    { key: 'params', header: 'Parameter set', render: (r) => labels.parameterSet(r.parameter_set_version_id) },
+    { key: 'params', header: 'Параметры', render: (r) => labels.parameterSet(r.parameter_set_version_id) },
     { key: 'seed', header: 'Seed', render: (r) => <span className="mono">{r.master_seed}</span> },
     { key: 'iter', header: 'Итерации', align: 'right', render: (r) => (r.iteration_count === null ? '—' : `${formatNumber(r.iterations_completed ?? 0, 0)} / ${formatNumber(r.iteration_count, 0)}`) },
     { key: 'created', header: 'Создан', render: (r) => <DateTime value={r.created_at} /> },
@@ -47,10 +47,10 @@ export function RunsPage() {
     <>
       <PageHeader
         title="Запуски симуляции"
-        subtitle="deterministic и Monte Carlo, Baseline и Treated"
+        subtitle="Пошаговые и вероятностные расчёты, без мер и с мерами защиты"
         actions={
           <>
-            <Link to="/console/simulation/compare" className="btn">Сравнить Baseline/Treated</Link>
+            <Link to="/console/simulation/compare" className="btn">Сравнить без мер и с мерами</Link>
             {can('POST /api/v1/simulation-runs') && <Link to="/console/simulation" className="btn btn--primary">Новый запуск</Link>}
           </>
         }

@@ -21,7 +21,7 @@ export const MONTE_CARLO_NOTE =
 /** Подпись режима для экранов («Режим расчёта»). */
 export function modeLabel(mode: string | null | undefined): string {
   if (mode === 'deterministic') return `Детерминированный — ${DETERMINISTIC_TITLE.toLowerCase()}`;
-  if (mode === 'monte_carlo') return 'Monte Carlo (многократный расчёт с вероятностями)';
+  if (mode === 'monte_carlo') return 'Вероятностный (Монте-Карло): много повторов расчёта со случайными событиями';
   return mode ?? NO_DATA;
 }
 

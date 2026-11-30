@@ -41,7 +41,7 @@ export function useLabels(): Labels {
       return x ? `${x.name} · v${x.version_no}` : short(id);
     };
     const controlSet = (id: string | null | undefined) => {
-      if (!id) return 'Baseline';
+      if (!id) return 'без мер';
       const x = controlSets.get(id);
       return x ? `${x.name} · v${x.version_no}` : short(id);
     };
@@ -51,7 +51,7 @@ export function useLabels(): Labels {
       return x ? `${x.name} · v${x.version_no}` : short(id);
     };
     const run = (r: RunRead) =>
-      `${short(r.id)} · ${r.mode} · ${r.control_set_id ? `Treated (${controlSet(r.control_set_id)})` : 'Baseline'} · seed ${r.master_seed} · ${scenario(r.scenario_version_id)}`;
+      `${scenario(r.scenario_version_id)} · ${r.mode === 'deterministic' ? 'пошаговый' : 'вероятностный'} · ${r.control_set_id ? `с мерами (${controlSet(r.control_set_id)})` : 'без мер'} · seed ${r.master_seed} · ${short(r.id)}`;
     return { scenario, parameterSet, controlSet, model, run, scenarios, parameterSets, controlSets, models };
   }, [sc.data, ps.data, cs.data, md.data]);
 }

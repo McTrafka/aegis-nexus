@@ -86,21 +86,21 @@ export function ComparePage() {
   return (
     <>
       <PageHeader
-        title="Сравнение Baseline / Treated"
-        subtitle="POST /simulation-comparisons — оценка эффекта защитных контролей"
+        title="Сравнение без мер и с мерами защиты"
+        subtitle="Насколько набор мер защиты снижает последствия одного и того же сценария"
         actions={both && server.data && can('POST /api/v1/simulation-comparisons/export') && <ServerExport mutation={exporter} fileBase={`aegis-compare-${baselineId.slice(0, 8)}-${treatedId.slice(0, 8)}`} />}
       />
 
       <Card>
         {runs.error && <ErrorPanel error={runs.error} onRetry={() => runs.refetch()} />}
         <div className="form form--grid">
-          <Field label="Baseline (completed, без Control Set)" htmlFor="baseline" hint={!runs.isLoading && !baselines.length ? 'Нет завершённых baseline-запусков' : undefined}>
+          <Field label="Запуск без мер защиты" htmlFor="baseline" hint={!runs.isLoading && !baselines.length ? 'Нет завершённых запусков без мер' : undefined}>
             <select id="baseline" value={baselineId} onChange={(e) => set('baseline', e.target.value)}>
               <option value="">{runs.isLoading ? 'Загрузка…' : '— выберите —'}</option>
               {baselines.map((r) => <option key={r.id} value={r.id}>{labels.run(r)}</option>)}
             </select>
           </Field>
-          <Field label="Treated (completed, с опубликованным Control Set)" htmlFor="treated" hint={!runs.isLoading && !treateds.length ? 'Нет завершённых treated-запусков' : undefined}>
+          <Field label="Запуск с мерами защиты" htmlFor="treated" hint={!runs.isLoading && !treateds.length ? 'Нет завершённых запусков с мерами' : undefined}>
             <select id="treated" value={treatedId} onChange={(e) => set('treated', e.target.value)}>
               <option value="">{runs.isLoading ? 'Загрузка…' : '— выберите —'}</option>
               {treateds.map((r) => <option key={r.id} value={r.id}>{labels.run(r)}</option>)}
@@ -109,7 +109,7 @@ export function ComparePage() {
         </div>
       </Card>
 
-      {!both && <Notice tone="info">Выберите два завершённых запуска одной версии сценария и parameter set: baseline без контролей и treated с Control Set.</Notice>}
+      {!both && <Notice tone="info">Выберите два завершённых запуска одного сценария с одинаковыми параметрами и числом для повтора (seed): один без мер, другой с набором мер.</Notice>}
       {loading && <Spinner label="Сравнение…" />}
       {(bRun.error || tRun.error) && <ErrorPanel error={bRun.error ?? tRun.error} />}
       {server.error && <ErrorPanel error={server.error} onRetry={() => server.refetch()} />}

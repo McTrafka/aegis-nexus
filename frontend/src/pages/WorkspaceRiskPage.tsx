@@ -9,6 +9,7 @@
 // Страница read-only: при открытии не выполняется ни один POST, PATCH, PUT или DELETE.
 // UUID и служебные поля — только в свёрнутых «Технических деталях».
 
+import { assetTypeLabel } from '../lib/infrastructureView';
 import { useMemo, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
 import { useAllComponents, useModelInfo, useRisk, useRiskActions, useRiskAssessments } from '../api/queries';
@@ -374,7 +375,7 @@ function Assets({ state, onRetry }: { state: AssetsState; onRetry: () => void })
                 <li key={c.id}>
                   <span className="asset-list__name">{c.name}</span>
                   <span className="asset-list__meta">
-                    {c.component_type && <span>{c.component_type}</span>}
+                    {c.component_type && <span>{assetTypeLabel(c.component_type)}</span>}
                     <span title={c.criticality}>критичность: {label(CRITICALITY_LABEL, c.criticality)}</span>
                   </span>
                 </li>

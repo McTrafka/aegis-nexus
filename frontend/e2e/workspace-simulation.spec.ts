@@ -25,9 +25,9 @@ async function start(pg: Page, opts: MockOptions = {}) {
 
 async function fillToConfirm(pg: Page, kind: 'baseline' | 'treated') {
   await expect(wizardTitle(pg)).toHaveText('Шаг 1 из 5. Модель инфраструктуры');
-  // неопубликованная модель недоступна и объясняет почему
-  await expect(choice(pg, /^Филиальная сеть · v1/)).toBeDisabled();
-  await expect(choice(pg, /^Филиальная сеть · v1/)).toContainText('не опубликована');
+  // неопубликованная модель не предлагается; сказано, что такие версии скрыты
+  await expect(choice(pg, /^Филиальная сеть · v1/)).toHaveCount(0);
+  await expect(pg.getByTestId('hidden-models')).toContainText('не показаны');
   await choice(pg, /^Core Banking · v3/).click();
   await next(pg).click();
   await expect(wizardTitle(pg)).toHaveText('Шаг 2 из 5. Сценарий атаки');
@@ -38,11 +38,11 @@ async function fillToConfirm(pg: Page, kind: 'baseline' | 'treated') {
   await expect(choice(pg, /^MC 200 · v1/)).toHaveAttribute('aria-pressed', 'true');
   await expect(pg.getByText(/Одинаковый seed при тех же входах даёт тот же результат/)).toBeVisible();
   await expect(pg.getByText(/От 1 до 200; пусто — как в наборе параметров/)).toBeVisible();
-  await pg.getByLabel('Число повторов (iterations)').fill('500');
+  await pg.getByLabel('Число повторов').fill('500');
   await next(pg).click();
   await expect(pg.getByText('Целое число от 1 до 200 (лимит опубликованного набора параметров)')).toBeVisible();
   await expect(wizardTitle(pg)).toHaveText('Шаг 3 из 5. Параметры расчёта');
-  await pg.getByLabel('Число повторов (iterations)').fill('');
+  await pg.getByLabel('Число повторов').fill('');
   await next(pg).click();
   await expect(wizardTitle(pg)).toHaveText('Шаг 4 из 5. Меры защиты');
   await expect(pg.getByText(/без мер.*\(baseline — исходный уровень\)/)).toBeVisible();
@@ -64,7 +64,7 @@ test('полный путь: выбор → подтверждение → со�
   const summary = pg.locator('.wizard .kv');
   await expect(summary).toContainText('Core Banking · v3');
   await expect(summary).toContainText('Фишинг и компрометация · v2');
-  await expect(summary).toContainText('С мерами (treated): EDR + резервирование · v1');
+  await expect(summary).toContainText('С мерами: EDR + резервирование · v1');
   await expect(summary).toContainText('9090');
   await pg.getByText('Что будет отправлено на сервер').click();
   await pg.screenshot({ path: `${DIR}/ws-new-run-confirm-1440.png`, fullPage: true });

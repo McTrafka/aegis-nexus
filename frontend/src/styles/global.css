@@ -790,3 +790,6 @@ a.brand:hover { text-decoration: none; }
 .topo-full__viewport { flex: 1; min-height: 0; overflow: auto; border-radius: var(--r); background: var(--bg-deep); border: 1px solid var(--border); }
 .topo-full__viewport svg { display: block; margin: 0 auto; }
 .topo-full .topo-node text { font-size: 13px; }
+
+/* обзор: карточки верхнего ряда не растягиваются по высоте соседней */
+.overview-top { align-items: start; }
