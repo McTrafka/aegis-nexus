@@ -38,11 +38,11 @@ test('dataset page: experimental runs are labelled; only the holder may start on
   await expect(card.getByTestId('experimental-granted')).toHaveAttribute('data-passed', 'true');
   await expect(card.getByTestId('experimental-eligible')).toHaveAttribute('data-passed', 'true');
   await expect(card.getByTestId('experimental-train')).toBeVisible();
-  const table = card.getByRole('table', { name: 'Экспериментальные прогоны обучения' });
-  await expect(table.getByRole('row')).toHaveCount(ids!.runs.length + 1, { timeout: 30_000 });
-  await expect(table).toContainText('Готово');
-  await expect(table).toContainText('AUC');
-  await expect(table.getByTestId('experiment-label')).toHaveCount(ids!.runs.length);
+  const runs = card.getByRole('list', { name: 'Экспериментальные прогоны обучения' });
+  await expect(runs.getByRole('listitem')).toHaveCount(ids!.runs.length, { timeout: 30_000 });
+  await expect(runs).toContainText('Готово');
+  await expect(runs).toContainText('AUC');
+  await expect(runs.getByTestId('experiment-label')).toHaveCount(ids!.runs.length);
   await holder.screenshot({ path: 'test-results/experimental-training-holder.png', fullPage: true });
 
   const ordinary = await login(browser, 'pilot-admin2');

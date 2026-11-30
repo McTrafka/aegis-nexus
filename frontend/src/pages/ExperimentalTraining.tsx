@@ -8,7 +8,6 @@ import { useState } from 'react';
 import { useExperimentalReadiness, usePrepare, usePreparations, useStartTrainingRun, useTrainingRuns } from '../api/queries';
 import type { ExperimentalTrainingRunRead, ExternalDatasetVersionRead } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
-import { DataTable, type Column } from '../components/DataTable';
 import { ErrorPanel } from '../components/ErrorPanel';
 import { Icon } from '../components/Icon';
 import { useToast } from '../components/Toast';
@@ -24,6 +23,36 @@ const SEED = 20261129;
 
 export function ExperimentLabel() {
   return <span className="badge badge--warn" data-testid="experiment-label" title="Результат не проверен и нигде не используется">{EXPERIMENT_LABEL}</span>;
+}
+
+function preparationLabel(status: string | null | undefined): string {
+  if (!status) return 'не запускалась';
+  return RUN_STATUS_LABEL[status as ExperimentalTrainingRunRead['status']]?.toLowerCase() ?? status;
+}
+
+function RunItem({ run }: { run: ExperimentalTrainingRunRead }) {
+  const metrics = runMetrics(run);
+  return (
+    <li className="run-item">
+      <div className="run-item__status">
+        <StatusBadge status={run.status} label={RUN_STATUS_LABEL[run.status]} />
+        <ExperimentLabel />
+        <span className="muted small"><DateTime value={run.created_at} /></span>
+      </div>
+      {run.failure_code ? (
+        <p className="small" title={run.failure_code}><Icon name="alert" size={14} /> {failureLabel(run.failure_code)}</p>
+      ) : (
+        <dl className="run-item__metrics">
+          <dt>Validation</dt><dd>{metrics.validation}</dd>
+          <dt>Test</dt><dd>{metrics.test}</dd>
+        </dl>
+      )}
+      <div className="run-item__meta">
+        <span>seed {run.seed}</span>
+        <span>Артефакт <Checksum value={run.artifact_checksum} /></span>
+      </div>
+    </li>
+  );
 }
 
 export function ExperimentalTrainingCard({ v }: { v: ExternalDatasetVersionRead }) {
@@ -43,31 +72,18 @@ export function ExperimentalTrainingCard({ v }: { v: ExternalDatasetVersionRead 
   const gates = { mapping: experimentGate(r, 'mapping'), prepare: experimentGate(r, 'prepare'), train: experimentGate(r, 'train') };
   const preparing = preparations.data?.items.some((j) => j.mapping_id === r?.approved_mapping_id && (j.status === 'queued' || j.status === 'running'));
 
-  const cols: Column<ExperimentalTrainingRunRead>[] = [
-    { key: 'at', header: 'Создан', render: (x) => <DateTime value={x.created_at} /> },
-    { key: 's', header: 'Статус', render: (x) => <StatusBadge status={x.status} label={RUN_STATUS_LABEL[x.status]} /> },
-    { key: 'l', header: 'Метка', render: () => <ExperimentLabel /> },
-    { key: 'v', header: 'Validation', render: (x) => runMetrics(x).validation },
-    { key: 't', header: 'Test', render: (x) => runMetrics(x).test },
-    { key: 'seed', header: 'Seed', render: (x) => String(x.seed) },
-    {
-      key: 'c', header: 'Артефакт', render: (x) => (x.failure_code
-        ? <span title={x.failure_code}><Icon name="alert" size={14} /> {failureLabel(x.failure_code)}</span>
-        : <Checksum value={x.artifact_checksum} />),
-    },
-  ];
 
   return (
     <Card title="Экспериментальное обучение" actions={<ExperimentLabel />}>
       <div data-testid="experimental-training">
         <Notice tone="warn">
-          Экспериментальное обучение на внешнем наборе выполняет только учётная запись с отдельным правом <code>experimental_ml</code>;
-          роль администратора его не даёт. Результат не является моделью реестра и не используется для inference, моделирования и рисков.
+          Запускает только учётная запись с правом <code>experimental_ml</code>; роль администратора его не даёт.
+          Сохраняются метрики и контрольные суммы. Модель не попадает в реестр и не используется для inference, моделирования и рисков.
         </Notice>
         {readiness.isLoading && <Spinner />}
         {readiness.error && <ErrorPanel error={readiness.error} onRetry={() => readiness.refetch()} />}
         {r && (
-          <ul className="na__list" data-testid="experimental-readiness">
+          <ul className="checklist" data-testid="experimental-readiness">
             <li data-testid="experimental-granted" data-passed={r.granted ? 'true' : 'false'}>
               <Icon name={r.granted ? 'check' : 'alert'} size={14} /> {r.granted ? 'У вашей учётной записи есть право experimental_ml' : 'У вашей учётной записи нет права experimental_ml'}
             </li>
@@ -77,7 +93,12 @@ export function ExperimentalTrainingCard({ v }: { v: ExternalDatasetVersionRead 
             <li data-testid="experimental-enabled" data-passed={r.experimental_training_enabled ? 'true' : 'false'}>
               <Icon name={r.experimental_training_enabled ? 'check' : 'alert'} size={14} /> {r.experimental_training_enabled ? 'Обучение включено на сервере и в базе данных' : 'Обучение выключено (флаг сервера или переключатель базы данных)'}
             </li>
-            <li>Mapping держателя: {r.approved_mapping_id ? 'утверждён' : 'нет'} · подготовка: {r.preparation_status ?? 'нет'}</li>
+            <li data-passed={r.approved_mapping_id ? 'true' : 'false'}>
+              <Icon name={r.approved_mapping_id ? 'check' : 'alert'} size={14} /> Mapping держателя: {r.approved_mapping_id ? 'утверждён' : 'нет'}
+            </li>
+            <li data-passed={r.preparation_status === 'succeeded' ? 'true' : 'false'}>
+              <Icon name={r.preparation_status === 'succeeded' ? 'check' : 'alert'} size={14} /> Подготовка данных: {preparationLabel(r.preparation_status)}
+            </li>
           </ul>
         )}
         {r && !r.granted && (
@@ -90,8 +111,15 @@ export function ExperimentalTrainingCard({ v }: { v: ExternalDatasetVersionRead 
             <button type="button" className="btn btn--sm btn--accent" data-testid="experimental-train" disabled={!gates.train.allowed} onClick={() => setDialog('train')}>Запустить эксперимент</button>
           </div>
         )}
-        <DataTable caption="Экспериментальные прогоны обучения" columns={cols} rows={runs.data?.items} rowKey={(x) => x.id}
-          loading={runs.isLoading} error={runs.error} onRetry={() => runs.refetch()} empty="Экспериментальных прогонов ещё не было" />
+        <h3 className="card__subtitle">Прогоны</h3>
+        {runs.isLoading && <Spinner />}
+        {runs.error && <ErrorPanel error={runs.error} onRetry={() => runs.refetch()} />}
+        {runs.data && runs.data.items.length === 0 && <p className="empty">Прогонов ещё не было</p>}
+        {runs.data && runs.data.items.length > 0 && (
+          <ul className="run-list" aria-label="Экспериментальные прогоны обучения">
+            {runs.data.items.map((x) => <RunItem key={x.id} run={x} />)}
+          </ul>
+        )}
       </div>
 
       <Modal open={dialog === 'mapping'} title="Mapping держателя права experimental_ml" onClose={close}>
