@@ -101,7 +101,7 @@ fi
 if [ "$rc" = 0 ]; then
   # KZ archive converter on a SYNTHETIC copy of the archive structure (no real archive row anywhere): generate and
   # convert inside the API container, then every output through validate -> preview -> commit (scripts/kz_conversion_e2e.py).
-  docker exec "$API" sh -c 'rm -rf /work/kz && mkdir -p /work/kz && python backend/tests/kz_synthetic.py /work/kz/archive.zip >/dev/null     && python -m aegis_nexus.kz_infrastructure /work/kz/archive.zip /work/kz/out' || { echo "FAIL: KZ conversion" >&2; rc=1; }
+  docker exec "$API" sh -c 'rm -rf /work/kz && mkdir -p /work/kz && python backend/tests/kz_synthetic.py /work/kz/archive.zip >/dev/null     && python -m aegis_nexus.kz_infrastructure /work/kz/archive.zip /work/kz/out && chmod -R a+rX /work/kz' \n    || { echo "FAIL: KZ conversion" >&2; rc=1; }
   if [ "$rc" = 0 ]; then
     docker run --rm --network "$NET" -v "$ROOT:/repo:ro" -v "$WORK_ABS:/work" -w /repo       -e AEGIS_PILOT_API="http://$API:8000" -e AEGIS_E2E_WORK=/work "$PY_IMAGE" python -I scripts/kz_conversion_e2e.py || rc=$?
   fi
