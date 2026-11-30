@@ -8,7 +8,7 @@
 
 import { useMemo, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
-import { useAllComponents, useCascadeTrace, useComparison, useControlSets, useModelInfo, useParameterSets, useRun, useRunResult, useRuns, useScenarios } from '../api/queries';
+import { useAllComponents, useBusinessServices, useCascadeTrace, useComparison, useControlSets, useModelInfo, useParameterSets, useRun, useRunResult, useRuns, useScenarios } from '../api/queries';
 import { isApiError } from '../api/problem';
 import { useAuth } from '../auth/AuthProvider';
 import { canReadAnyModel, canReadModelContent, rolesAllowed } from '../auth/rbac';
@@ -22,6 +22,7 @@ import { TO_CONSOLE } from '../lib/overview';
 import { normalizeCascade, normalizeResult } from '../lib/result';
 import { normalizeComparison } from '../lib/compare';
 import {
+  ASSET_NAME_UNAVAILABLE,
   availableMetrics,
   componentStates,
   failureFrequencies,
@@ -91,6 +92,7 @@ function RunView({ runId }: { runId: string }) {
       ? canReadModelContent(user, model.data.status) ? 'yes' : 'no'
       : 'unknown';
   const components = useAllComponents(run.data?.model_id, completed && canResult && componentAccess === 'yes');
+  const services = useBusinessServices(run.data?.model_id, completed && canResult && componentAccess === 'yes');
 
   const normalized = useMemo(() => (result.data ? normalizeResult(result.data) : null), [result.data]);
   const steps = useMemo(() => (trace.data ? normalizeCascade(trace.data) : []), [trace.data]);
@@ -196,6 +198,7 @@ function RunView({ runId }: { runId: string }) {
           run={r}
           model={model}
           components={components}
+          services={services.data?.items}
           componentAccess={componentAccess}
         />
       )}
@@ -226,7 +229,7 @@ function RunView({ runId }: { runId: string }) {
   );
 }
 
-function Outcome({ canResult, result, normalized, trace, steps, scenarioName, csName, run, model, components, componentAccess }: {
+function Outcome({ canResult, result, normalized, trace, steps, scenarioName, csName, run, model, components, services: serviceCatalog, componentAccess }: {
   canResult: boolean;
   result: ReturnType<typeof useRunResult>;
   normalized: ReturnType<typeof normalizeResult> | null;
@@ -234,9 +237,10 @@ function Outcome({ canResult, result, normalized, trace, steps, scenarioName, cs
   steps: ReturnType<typeof normalizeCascade>;
   scenarioName: string;
   csName: string | null;
-  run: { id: string; control_set_id: string | null; mode?: string | null };
+  run: { id: string; model_id?: string; control_set_id: string | null; mode?: string | null };
   model: ReturnType<typeof useModelInfo>;
   components: ReturnType<typeof useAllComponents>;
+  services?: ReadonlyArray<{ id: string; name: string }>;
   componentAccess: 'yes' | 'no' | 'unknown';
 }) {
   if (!canResult) {
@@ -261,7 +265,7 @@ function Outcome({ canResult, result, normalized, trace, steps, scenarioName, cs
   const states = componentStates(namedResult);
   const affected = states.affected;
   const freq = failureFrequencies(namedResult);
-  const services = servicesWithData(namedResult);
+  const services = servicesWithData(namedResult, new Map((serviceCatalog ?? []).map((s) => [s.id, s.name] as const)));
   const modelError = model.error && (!isApiError(model.error) || model.error.status !== 403) ? model.error : null;
   const componentError = components.error ?? modelError;
   const componentLoading = !componentError && (componentAccess === 'unknown' || (componentAccess === 'yes' && components.isLoading));
@@ -316,7 +320,7 @@ function Outcome({ canResult, result, normalized, trace, steps, scenarioName, cs
                 <ul className="affected-list" data-testid="failure-frequencies">
                   {freq.map((f) => (
                     <li key={f.id}>
-                      <Icon name="alert" size={16} /> <span>{f.name}</span> <span className="muted small">отказ в {shareText(f.share)} повторов</span>
+                      <Icon name="alert" size={16} /> <AssetLink modelId={run.model_id} id={f.id} name={f.name} /> <span className="muted small">отказ в {shareText(f.share)} повторов</span>
                     </li>
                   ))}
                 </ul>
@@ -328,7 +332,7 @@ function Outcome({ canResult, result, normalized, trace, steps, scenarioName, cs
             <ul className="affected-list">
               {affected.map((a) => (
                 <li key={a.id}>
-                  <Icon name="alert" size={16} /> <span>{a.name}</span> <span className="muted small">состояние: {label(COMPONENT_STATE_LABEL, a.state)}</span>
+                  <Icon name="alert" size={16} /> <AssetLink modelId={run.model_id} id={a.id} name={a.name} /> <span className="muted small">состояние: {label(COMPONENT_STATE_LABEL, a.state)}</span>
                 </li>
               ))}
             </ul>
@@ -397,6 +401,12 @@ function Outcome({ canResult, result, normalized, trace, steps, scenarioName, cs
       )}
     </>
   );
+}
+
+/** Актив результата — ссылка на его паспорт на карте модели (если модель известна). */
+function AssetLink({ modelId, id, name }: { modelId?: string; id: string; name: string }) {
+  if (!modelId || name === ASSET_NAME_UNAVAILABLE) return <span>{name}</span>;
+  return <Link to={workspaceUrl.asset(modelId, id)} title="Открыть на карте инфраструктуры">{name}</Link>;
 }
 
 /** Итог парного сравнения прямо на странице результата: насколько меры снижают последствия. */

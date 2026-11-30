@@ -1,8 +1,8 @@
 // Contract-тесты: каждый запрос клиента проверяется на точный метод, URL, payload и
-// заголовки, а также автоматически валидируется против contract/openapi-0.21.0-working.json.
+// заголовки, а также автоматически валидируется против contract/openapi-0.22.0-working.json.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import specJson from '../../contract/openapi-0.21.0-working.json';
+import specJson from '../../contract/openapi-0.22.0-working.json';
 import generatedTypes from './schema.d.ts?raw';
 import { contractVersionModule, openapiToTs } from '../../scripts/openapi-to-ts.mjs';
 import versionModule from './contractVersion.ts?raw';
@@ -65,7 +65,7 @@ describe('сгенерированные типы актуальны', () => {
     expect(versionModule).toBe(contractVersionModule(spec));
   });
   it('версия контракта', () => {
-    expect(spec.info.version).toBe('0.21.0-working');
+    expect(spec.info.version).toBe('0.22.0-working');
   });
 });
 
@@ -709,6 +709,26 @@ describe('protective controls and control sets', () => {
       body: { model_id: M, name: 'x', effects: [{ protective_control_id: PC, target_type: 'component', target_id: C, parameter_name: 'recovery_time_multiplier', multiplier: 11 }] },
     });
     expect(errors.length > 0).toBe(true);
+  });
+});
+
+describe('0.22.0: чтение для понятного и связанного интерфейса', () => {
+  const SCN = '14141414-1414-4414-8414-141414141414';
+  it('бизнес-сервисы модели', async () => {
+    const r = await call(() => api.businessServices.list(M, { limit: 200 }));
+    expect([r.method, r.url]).toEqual(['GET', `/api/v1/models/${M}/business-services?limit=200`]);
+  });
+  it('состав опубликованной версии сценария', async () => {
+    const r = await call(() => api.scenarios.version(SCN, SV));
+    expect([r.method, r.url]).toEqual(['GET', `/api/v1/scenarios/${SCN}/versions/${SV}`]);
+  });
+  it('эффекты набора мер', async () => {
+    const r = await call(() => api.controlSets.effects(CS));
+    expect([r.method, r.url]).toEqual(['GET', `/api/v1/control-sets/${CS}/effects`]);
+  });
+  it('список опубликованных мер защиты', async () => {
+    const r = await call(() => api.protectiveControls.list({ limit: 200 }));
+    expect([r.method, r.url]).toEqual(['GET', '/api/v1/protective-controls?limit=200']);
   });
 });
 

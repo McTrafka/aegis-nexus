@@ -20,8 +20,8 @@ function tone(d: Delta) {
 
 const deltaCols = (digits = 3, pct = false): Column<ItemDelta>[] => [
   { key: 'name', header: 'Объект', render: (x) => x.name },
-  { key: 'b', header: 'Baseline', align: 'right', render: (x) => (pct ? formatPercent(x.baseline, 3, true) : formatNumber(x.baseline, digits)) },
-  { key: 't', header: 'Treated', align: 'right', render: (x) => (pct ? formatPercent(x.treated, 3, true) : formatNumber(x.treated, digits)) },
+  { key: 'b', header: 'Без мер', align: 'right', render: (x) => (pct ? formatPercent(x.baseline, 3, true) : formatNumber(x.baseline, digits)) },
+  { key: 't', header: 'С мерами', align: 'right', render: (x) => (pct ? formatPercent(x.treated, 3, true) : formatNumber(x.treated, digits)) },
   {
     key: 'abs',
     header: pct ? 'Изменение, п.п.' : 'Абс. снижение',
@@ -37,8 +37,8 @@ const deltaCols = (digits = 3, pct = false): Column<ItemDelta>[] => [
 
 const pairCols: Column<PairingCheck>[] = [
   { key: 'label', header: 'Параметр', render: (p) => p.label },
-  { key: 'b', header: 'Baseline', render: (p) => <span className="mono" title={p.baseline ?? ''}>{p.baseline && p.baseline.length > 20 ? shortId(p.baseline) : p.baseline ?? '—'}</span> },
-  { key: 't', header: 'Treated', render: (p) => <span className="mono" title={p.treated ?? ''}>{p.treated && p.treated.length > 20 ? shortId(p.treated) : p.treated ?? '—'}</span> },
+  { key: 'b', header: 'Без мер', render: (p) => <span className="mono" title={p.baseline ?? ''}>{p.baseline && p.baseline.length > 20 ? shortId(p.baseline) : p.baseline ?? '—'}</span> },
+  { key: 't', header: 'С мерами', render: (p) => <span className="mono" title={p.treated ?? ''}>{p.treated && p.treated.length > 20 ? shortId(p.treated) : p.treated ?? '—'}</span> },
   { key: 'm', header: 'Совпадение', render: (p) => (p.match ? <span className="pos">✓ совпадает</span> : <span className="neg">✕ различается</span>) },
 ];
 
@@ -125,8 +125,8 @@ export function ComparePage() {
           {impact && (
             <>
               <div className="stats-grid">
-                <Stat label="Baseline impact" value={formatNumber(impact.baseline)} />
-                <Stat label="Treated impact" value={formatNumber(impact.treated)} tone="accent" />
+                <Stat label="Последствия без мер" value={formatNumber(impact.baseline)} />
+                <Stat label="Последствия с мерами" value={formatNumber(impact.treated)} tone="accent" />
                 <Stat label="Абсолютное снижение" value={formatNumber(impact.absolute)} tone={tone(impact)} />
                 <Stat label="Относительное снижение" value={formatPercent(impact.relativePct)} tone={tone(impact)} />
                 {view.items && <Stat label="Снижение p95" value={formatPercent(view.items.p95.relativePct)} hint={`${formatNumber(view.items.p95.baseline)} → ${formatNumber(view.items.p95.treated)}`} tone={tone(view.items.p95)} />}

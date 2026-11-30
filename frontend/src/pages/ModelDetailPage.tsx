@@ -4,6 +4,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import {
+  useBusinessServices,
   useComponentMutations,
   useComponents,
   useDependencies,
@@ -14,7 +15,7 @@ import {
   useValidateModel,
   type ModelAction,
 } from '../api/queries';
-import type { ComponentRead, Criticality, DependencyRead, DependencyType, ModelRead, ModelStatus, ModelValidationReport } from '../api/types';
+import type { BusinessServiceRead, ComponentRead, Criticality, DependencyRead, DependencyType, ModelRead, ModelStatus, ModelValidationReport } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import type { Operation } from '../auth/rbac';
 import { DataTable, type Column } from '../components/DataTable';
@@ -22,6 +23,8 @@ import { ErrorPanel } from '../components/ErrorPanel';
 import { Card, Checksum, ConfirmDialog, DateTime, Field, Id, KeyValue, Modal, Notice, PageHeader, Spinner, StatusBadge } from '../components/ui';
 import { useToast } from '../components/Toast';
 import { formatNumber } from '../lib/format';
+import { assetTypeLabel } from '../lib/infrastructureView';
+import { DEPENDENCY_TYPE_LABEL, label } from '../lib/labels';
 
 // ---------- lifecycle ----------
 interface ActionDef {
@@ -34,10 +37,10 @@ interface ActionDef {
 }
 
 const ACTIONS: ActionDef[] = [
-  { action: 'submit', label: 'Submit', perm: 'POST /api/v1/models/{model_id}/submit', allowed: ['draft'], confirm: 'Отправить модель на проверку? Статус сменится на validating, редактирование станет недоступно.' },
-  { action: 'publish', label: 'Publish', perm: 'POST /api/v1/models/{model_id}/publish', allowed: ['validating'], confirm: 'Опубликовать модель? Опубликованная версия неизменяема и станет доступна для сценариев и запусков.' },
-  { action: 'archive', label: 'Archive', perm: 'POST /api/v1/models/{model_id}/archive', allowed: ['published'], confirm: 'Архивировать модель? Новые сценарии и запуски на ней будут недоступны.', danger: true },
-  { action: 'version', label: 'Создать следующую версию', perm: 'POST /api/v1/models/{model_id}/versions', allowed: ['published', 'archived'], confirm: 'Создать новую draft-версию на основе этой модели?' },
+  { action: 'submit', label: 'Отправить на проверку', perm: 'POST /api/v1/models/{model_id}/submit', allowed: ['draft'], confirm: 'Отправить модель на проверку? Модель перейдёт в статус «на проверке», редактирование станет недоступно.' },
+  { action: 'publish', label: 'Опубликовать', perm: 'POST /api/v1/models/{model_id}/publish', allowed: ['validating'], confirm: 'Опубликовать модель? Опубликованная версия неизменяема и станет доступна для сценариев и запусков.' },
+  { action: 'archive', label: 'В архив', perm: 'POST /api/v1/models/{model_id}/archive', allowed: ['published'], confirm: 'Архивировать модель? Новые сценарии и запуски на ней будут недоступны.', danger: true },
+  { action: 'version', label: 'Создать следующую версию', perm: 'POST /api/v1/models/{model_id}/versions', allowed: ['published', 'archived'], confirm: 'Создать новую версию-черновик на основе этой модели?' },
 ];
 
 // ---------- forms (ограничения из OpenAPI) ----------
@@ -288,7 +291,8 @@ export function ModelDetailPage() {
   const toast = useToast();
   const navigate = useNavigate();
   const [dialog, setDialog] = useState<Dialog>(null);
-  const [tab, setTab] = useState<'components' | 'dependencies'>('components');
+  const [tab, setTab] = useState<'components' | 'dependencies' | 'services'>('components');
+  const services = useBusinessServices(id);
 
   if (q.isLoading) return <Spinner />;
   if (q.error || !q.data) return <ErrorPanel error={q.error} onRetry={() => q.refetch()} />;
@@ -314,11 +318,11 @@ export function ModelDetailPage() {
     );
 
   const compCols: Column<ComponentRead>[] = [
-    { key: 'key', header: 'external_key', render: (c) => <span className="mono">{c.external_key}</span> },
+    { key: 'key', header: 'Ключ импорта', render: (c) => <span className="mono">{c.external_key}</span> },
     { key: 'name', header: 'Название', render: (c) => c.name },
-    { key: 'type', header: 'Тип', render: (c) => c.component_type },
+    { key: 'type', header: 'Тип', render: (c) => assetTypeLabel(c.component_type) },
     { key: 'crit', header: 'Критичность', render: (c) => <StatusBadge status={c.criticality} /> },
-    { key: 'cap', header: 'Capacity', align: 'right', render: (c) => (c.capacity === null ? '—' : formatNumber(Number(c.capacity))) },
+    { key: 'cap', header: 'Ёмкость', align: 'right', render: (c) => (c.capacity === null ? '—' : formatNumber(Number(c.capacity))) },
     {
       key: 'act',
       header: '',
@@ -331,14 +335,26 @@ export function ModelDetailPage() {
         ),
     },
   ];
+  const svcCols: Column<BusinessServiceRead>[] = [
+    { key: 'name', header: 'Сервис', render: (x) => x.name },
+    { key: 'crit', header: 'Критичность', render: (x) => <StatusBadge status={x.criticality} /> },
+    { key: 'rto', header: 'Целевое RTO, мин', align: 'right', render: (x) => x.rto_target_minutes ?? '—' },
+    { key: 'rpo', header: 'Целевое RPO, мин', align: 'right', render: (x) => x.rpo_target_minutes ?? '—' },
+    {
+      key: 'assets',
+      header: 'Активы сервиса',
+      render: (x) => x.components.map((c) => `${compName.get(c.component_id) ?? 'актив'}${c.mandatory ? '' : ' (вспомогательный)'}`).join(', ') || '—',
+    },
+    { key: 'key', header: 'Ключ импорта', render: (x) => <span className="mono">{x.external_key}</span> },
+  ];
   const depCols: Column<DependencyRead>[] = [
     { key: 'p', header: 'Поставщик', render: (d) => compName.get(d.provider_id) ?? <Id value={d.provider_id} /> },
     { key: 'arrow', header: '', render: () => '→' },
     { key: 'd', header: 'Зависимый', render: (d) => compName.get(d.dependent_id) ?? <Id value={d.dependent_id} /> },
-    { key: 't', header: 'Тип', render: (d) => d.dependency_type },
+    { key: 't', header: 'Тип', render: (d) => label(DEPENDENCY_TYPE_LABEL, d.dependency_type) },
     { key: 'w', header: 'Вес', align: 'right', render: (d) => formatNumber(Number(d.weight), 3) },
-    { key: 'pp', header: 'P(распр.)', align: 'right', render: (d) => (d.propagation_probability === null ? '—' : formatNumber(Number(d.propagation_probability), 3)) },
-    { key: 'delay', header: 'Задержка', align: 'right', render: (d) => d.delay_steps },
+    { key: 'pp', header: 'Вероятность распространения', align: 'right', render: (d) => (d.propagation_probability === null ? '—' : formatNumber(Number(d.propagation_probability), 3)) },
+    { key: 'delay', header: 'Задержка, шагов', align: 'right', render: (d) => d.delay_steps },
     {
       key: 'act',
       header: '',
@@ -364,7 +380,7 @@ export function ModelDetailPage() {
           <>
             {can('POST /api/v1/models/{model_id}/validate') && (
               <button type="button" className="btn" disabled={validate.isPending} onClick={() => validate.mutate()}>
-                {validate.isPending ? <Spinner inline label="Валидация…" /> : 'Валидировать'}
+                {validate.isPending ? <Spinner inline label="Проверка…" /> : 'Проверить модель'}
               </button>
             )}
             {available.map((a) => (
@@ -407,14 +423,14 @@ export function ModelDetailPage() {
         ) : (
           <Card title="Состав">
             <KeyValue items={[['Компоненты', comps.data?.total ?? '…'], ['Зависимости', deps.data?.total ?? '…']]} />
-            {!editable && model.status === 'draft' && <Notice tone="info">Редактирование draft доступно ролям Admin и Modeler.</Notice>}
-            {model.status !== 'draft' && <Notice tone="info">Состав можно менять только в статусе draft. Для изменений создайте следующую версию.</Notice>}
+            {!editable && model.status === 'draft' && <Notice tone="info">Редактировать черновик могут администратор и специалист по моделированию.</Notice>}
+            {model.status !== 'draft' && <Notice tone="info">Состав можно менять только у черновика. Для изменений создайте следующую версию.</Notice>}
           </Card>
         )}
       </div>
 
       {editable && (
-        <Card title="Метаданные draft">
+        <Card title="Название и описание черновика">
           <MetaEditor key={`${etag}-${model.updated_at}`} model={model} etag={etag} />
         </Card>
       )}
@@ -436,11 +452,16 @@ export function ModelDetailPage() {
             <button role="tab" aria-selected={tab === 'dependencies'} className={`tab ${tab === 'dependencies' ? 'tab--active' : ''}`} onClick={() => setTab('dependencies')}>
               Зависимости ({deps.data?.total ?? '…'})
             </button>
+            <button role="tab" aria-selected={tab === 'services'} className={`tab ${tab === 'services' ? 'tab--active' : ''}`} onClick={() => setTab('services')}>
+              Бизнес-сервисы ({services.data?.total ?? '…'})
+            </button>
           </div>
         }
       >
         {(cm.remove.error || dm.remove.error) && <ErrorPanel error={cm.remove.error ?? dm.remove.error} onRetry={() => { cm.remove.reset(); dm.remove.reset(); q.refetch(); }} />}
-        {tab === 'components' ? (
+        {tab === 'services' ? (
+          <DataTable columns={svcCols} rows={services.data?.items} rowKey={(x) => x.id} loading={services.isFetching} error={services.error} onRetry={() => services.refetch()} empty="Бизнес-сервисы в модели не описаны" />
+        ) : tab === 'components' ? (
           <DataTable columns={compCols} rows={comps.data?.items} rowKey={(c) => c.id} loading={comps.isFetching} error={comps.error} onRetry={() => comps.refetch()} empty="Компоненты не заданы" />
         ) : (
           <DataTable columns={depCols} rows={deps.data?.items} rowKey={(d) => d.id} loading={deps.isFetching} error={deps.error} onRetry={() => deps.refetch()} empty="Зависимости не заданы" />

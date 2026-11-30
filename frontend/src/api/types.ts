@@ -34,6 +34,8 @@ export type DependencyPage = S['DependencyPage'];
 export type DependencyCreate = S['DependencyCreate'];
 export type DependencyUpdate = S['DependencyUpdate'];
 export type DependencyType = DependencyRead['dependency_type'];
+export type BusinessServiceRead = S['BusinessServiceRead'];
+export type BusinessServicePage = S['BusinessServicePage'];
 
 // --- scenarios / parameters / controls ---
 export type ScenarioVersionRead = S['ScenarioVersionRead'];
@@ -42,6 +44,7 @@ export type ScenarioSeedCreate = S['ScenarioSeedCreate'];
 export type ScenarioRecoveryCreate = S['ScenarioRecoveryCreate'];
 export type CommonCauseCreate = S['CommonCauseCreate'];
 export type ScenarioVersionPage = S['ScenarioVersionPage'];
+export type ScenarioVersionDetail = S['ScenarioVersionDetail'];
 export type ParameterSetRead = S['ParameterSetRead'];
 export type ParameterSetCreate = S['ParameterSetCreate'];
 export type ParameterSetPage = S['ParameterSetPage'];
@@ -51,6 +54,9 @@ export type ControlEffectCreate = S['ControlEffectCreate'];
 export type ProtectiveControlCreate = S['ProtectiveControlCreate'];
 export type ProtectiveControlRead = S['ProtectiveControlRead'];
 export type ControlSetPage = S['ControlSetPage'];
+export type ProtectiveControlPage = S['ProtectiveControlPage'];
+export type ControlEffectPage = S['ControlEffectPage'];
+export type ControlEffectRead = S['ControlEffectRead'];
 
 // --- runs ---
 export type RunCreate = S['RunCreate'];
@@ -155,7 +161,7 @@ export type ActionRead = S['ActionRead'];
 export type ActionPage = S['ActionPage'];
 
 /**
- * Ответы, которые в OpenAPI 0.21.0-working описаны как `object` без схемы:
+ * Ответы, которые в OpenAPI 0.22.0-working описаны как `object` без схемы:
  * cascade-trace, simulation-comparisons, ml-capabilities,
  * simulation-capabilities, publication/approve. Читаются через нормализаторы (src/lib).
  * Результат запуска с 0.18.0 описан схемой SimulationResultDocument (открытый объект: поля,

@@ -5,7 +5,7 @@
 
 import { useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { useAllComponents, useDependencies, useModels } from '../api/queries';
+import { useAllComponents, useBusinessServices, useDependencies, useModels, useRisks } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { canReadAnyModel, canReadModelContent, rolesAllowed } from '../auth/rbac';
 import { AssetPassport, InfraKpis, MAP_HINT, Topology } from '../components/InfrastructureView';
@@ -27,6 +27,8 @@ export function WorkspaceInfrastructurePage() {
   const contentOk = !!model && canReadModelContent(user, model.status);
   const comps = useAllComponents(model?.id, contentOk);
   const deps = useDependencies(contentOk && model ? model.id : '');
+  const services = useBusinessServices(model?.id, contentOk);
+  const risks = useRisks(can('GET /api/v1/risks'));
 
   const components = comps.data?.items ?? [];
   const dependencies = deps.data?.items ?? [];
@@ -120,6 +122,7 @@ export function WorkspaceInfrastructurePage() {
                 totals={{ components: comps.data?.total, dependencies: deps.data?.total }}
                 loadingAssets={comps.isLoading}
                 loadingLinks={deps.isLoading}
+                services={services.error ? undefined : { count: services.data?.total ?? 0, loading: services.isLoading }}
               />
 
               {forbidden ? (
@@ -140,7 +143,7 @@ export function WorkspaceInfrastructurePage() {
                     <Topology components={components} deps={dependencies} selected={asset?.id ?? null} onSelect={(id) => set('asset', id)} />
                   </Card>
                   <Card title="Паспорт актива">
-                    <AssetPassport asset={asset} deps={dependencies} byId={byId} onSelect={(id) => set('asset', id)} />
+                    <AssetPassport asset={asset} deps={dependencies} byId={byId} onSelect={(id) => set('asset', id)} services={services.data?.items} risks={risks.data?.items.filter((r) => r.model_id === model?.id)} />
                   </Card>
                 </div>
               )}

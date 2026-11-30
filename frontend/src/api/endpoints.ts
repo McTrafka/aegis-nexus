@@ -1,4 +1,4 @@
-// Пути API строго по contract/openapi-0.21.0-working.json (AEGIS NEXUS API 0.21.0-working).
+// Пути API строго по contract/openapi-0.22.0-working.json (AEGIS NEXUS API 0.22.0-working).
 // Каждый путь проверяется contract-тестом (src/api/contract.test.ts): метод и шаблон
 // должны существовать в OpenAPI. Новые пути добавлять только после появления в контракте.
 
@@ -29,20 +29,24 @@ export const endpoints = {
     component: (id: string, cid: string) => `/models/${enc(id)}/components/${enc(cid)}`,
     componentProvenance: (id: string, cid: string) => `/models/${enc(id)}/components/${enc(cid)}/provenance`,
     dependencies: (id: string) => `/models/${enc(id)}/dependencies`,
+    businessServices: (id: string) => `/models/${enc(id)}/business-services`,
     dependency: (id: string, did: string) => `/models/${enc(id)}/dependencies/${enc(did)}`,
   },
   scenarios: {
     list: '/scenarios',
     publish: (scenarioId: string, versionId: string) => `/scenarios/${enc(scenarioId)}/versions/${enc(versionId)}/publish`,
+    version: (scenarioId: string, versionId: string) => `/scenarios/${enc(scenarioId)}/versions/${enc(versionId)}`,
   },
   parameterSets: { list: '/parameter-sets', publish: (id: string) => `/parameter-sets/${enc(id)}/publish` },
   controlSets: {
     list: '/control-sets',
     one: (id: string) => `/control-sets/${enc(id)}`,
+    effects: (id: string) => `/control-sets/${enc(id)}/effects`,
     publish: (id: string) => `/control-sets/${enc(id)}/publish`,
   },
   protectiveControls: {
     create: '/protective-controls',
+    list: '/protective-controls',
     one: (id: string) => `/protective-controls/${enc(id)}`,
     publish: (id: string) => `/protective-controls/${enc(id)}/publish`,
   },

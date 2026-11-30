@@ -44,6 +44,10 @@ export const qk = {
   model: (id: string) => ['model', id] as const,
   components: (id: string) => ['model', id, 'components'] as const,
   dependencies: (id: string) => ['model', id, 'dependencies'] as const,
+  businessServices: (id: string) => ['model', id, 'business-services'] as const,
+  scenarioVersion: (sid: string, vid: string) => ['scenario', sid, vid] as const,
+  controlSetEffects: (id: string) => ['control-set', id, 'effects'] as const,
+  protectiveControls: ['protective-controls'] as const,
   scenarios: ['scenarios'] as const,
   parameterSets: ['parameter-sets'] as const,
   controlSets: ['control-sets'] as const,
@@ -183,6 +187,34 @@ export const useParameterSets = (enabled = true) =>
   useQuery({ queryKey: qk.parameterSets, queryFn: ({ signal }) => api.parameterSets.list({ limit: PAGE_MAX }, signal), enabled });
 export const useControlSets = (enabled = true) =>
   useQuery({ queryKey: qk.controlSets, queryFn: ({ signal }) => api.controlSets.list({ limit: PAGE_MAX }, signal), enabled });
+
+/** Бизнес-сервисы модели с активами (0.22.0). Нет права на состав модели — enabled: false. */
+export const useBusinessServices = (modelId: string | null | undefined, enabled = true) =>
+  useQuery({
+    queryKey: qk.businessServices(modelId ?? ''),
+    queryFn: ({ signal }) => api.businessServices.list(modelId ?? '', { limit: PAGE_MAX }, signal),
+    enabled: enabled && !!modelId,
+    staleTime: 60_000,
+  });
+/** Состав опубликованной версии сценария: начальные отказы, восстановление, общие причины (0.22.0). */
+export const useScenarioVersion = (scenarioId: string | null | undefined, versionId: string | null | undefined, enabled = true) =>
+  useQuery({
+    queryKey: qk.scenarioVersion(scenarioId ?? '', versionId ?? ''),
+    queryFn: ({ signal }) => api.scenarios.version(scenarioId ?? '', versionId ?? '', signal),
+    enabled: enabled && !!scenarioId && !!versionId,
+    staleTime: 5 * 60_000,
+  });
+/** Эффекты набора мер: какая мера на какой актив действует (0.22.0). */
+export const useControlSetEffects = (controlSetId: string | null | undefined, enabled = true) =>
+  useQuery({
+    queryKey: qk.controlSetEffects(controlSetId ?? ''),
+    queryFn: ({ signal }) => api.controlSets.effects(controlSetId ?? '', signal),
+    enabled: enabled && !!controlSetId,
+    staleTime: 5 * 60_000,
+  });
+/** Опубликованные меры защиты (0.22.0). */
+export const useProtectiveControls = (enabled = true) =>
+  useQuery({ queryKey: qk.protectiveControls, queryFn: ({ signal }) => api.protectiveControls.list({ limit: PAGE_MAX }, signal), enabled });
 
 // ---------- runs ----------
 export function useRuns(offset = 0, enabled = true) {

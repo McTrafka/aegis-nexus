@@ -57,14 +57,14 @@ export function monteCarloShape(r: NormalizedResult, fmt: (v: number) => string,
     share !== null
       ? {
           key: 'zero_impact',
-          label: 'Итерации без влияния',
+          label: 'Повторы без последствий',
           text: r.zeroImpactIterations !== null && r.iterations !== null
             ? `${pct(share)} (${r.zeroImpactIterations} из ${r.iterations})`
             : pct(share),
           hasData: true,
-          hint: 'Доля итераций, в которых показатель последствий (impact score — та же величина, что у квантилей) равен 0.',
+          hint: 'Доля повторов расчёта, в которых атака не привела ни к каким последствиям (показатель последствий равен 0).',
         }
-      : { key: 'zero_impact', label: 'Итерации без влияния', text: NO_DATA, hasData: false, hint: missing };
+      : { key: 'zero_impact', label: 'Повторы без последствий', text: NO_DATA, hasData: false, hint: missing };
   return [
     quantileRow('p05', 'Лёгкий исход (p05)', '1 из 20 смоделированных исходов не тяжелее этого значения.', r.quantiles?.p05),
     quantileRow('p10', 'p10', '1 из 10 смоделированных исходов не тяжелее этого значения.', r.quantiles?.p10),

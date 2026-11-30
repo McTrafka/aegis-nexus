@@ -88,6 +88,10 @@ import type {
   RunRead,
   ScenarioCreate,
   ScenarioVersionPage,
+  ScenarioVersionDetail,
+  BusinessServicePage,
+  ProtectiveControlPage,
+  ControlEffectPage,
   ScenarioVersionRead,
   TrainCreate,
   ExternalTrainingEligibilityRead,
@@ -257,6 +261,12 @@ export const api = {
       data(apiRequest<ComponentProvenancePage>(E.models.componentProvenance(modelId, componentId), { signal })),
   },
 
+  /** Бизнес-сервисы модели и связанные с ними активы (0.22.0, только чтение). */
+  businessServices: {
+    list: (modelId: string, q?: PageQuery, signal?: AbortSignal) =>
+      data(apiRequest<BusinessServicePage>(E.models.businessServices(modelId), { query: page(q), signal })),
+  },
+
   dependencies: {
     list: (modelId: string, q?: PageQuery, signal?: AbortSignal) =>
       data(apiRequest<DependencyPage>(E.models.dependencies(modelId), { query: page(q), signal })),
@@ -297,6 +307,9 @@ export const api = {
       }),
     publish: (scenarioId: string, versionId: string, etag: string | null) =>
       apiRequest<ScenarioVersionRead>(E.scenarios.publish(scenarioId, versionId), { method: 'POST', ifMatch: etag }),
+    /** Опубликованная версия сценария: с каких активов начинается атака (0.22.0). */
+    version: (scenarioId: string, versionId: string, signal?: AbortSignal) =>
+      data(apiRequest<ScenarioVersionDetail>(E.scenarios.version(scenarioId, versionId), { signal })),
   },
   parameterSets: {
     list: (q?: PageQuery, signal?: AbortSignal) => data(apiRequest<ParameterSetPage>(E.parameterSets.list, { query: page(q), signal })),
@@ -310,6 +323,8 @@ export const api = {
   controlSets: {
     list: (q?: PageQuery, signal?: AbortSignal) => data(apiRequest<ControlSetPage>(E.controlSets.list, { query: page(q), signal })),
     get: (id: string, signal?: AbortSignal) => data(apiRequest<ControlSetRead>(E.controlSets.one(id), { signal })),
+    /** Эффекты набора: какая мера на какой актив действует (0.22.0). */
+    effects: (id: string, signal?: AbortSignal) => data(apiRequest<ControlEffectPage>(E.controlSets.effects(id), { signal })),
     create: (body: ControlSetCreate) =>
       apiRequest<ControlSetRead>(E.controlSets.list, {
         method: 'POST',
@@ -321,6 +336,8 @@ export const api = {
     publish: (id: string, etag: string | null) => apiRequest<ControlSetRead>(E.controlSets.publish(id), { method: 'POST', ifMatch: etag }),
   },
   protectiveControls: {
+    /** Опубликованные меры защиты организации (0.22.0). */
+    list: (q?: PageQuery, signal?: AbortSignal) => data(apiRequest<ProtectiveControlPage>(E.protectiveControls.list, { query: page(q), signal })),
     get: (id: string, signal?: AbortSignal) => data(apiRequest<ProtectiveControlRead>(E.protectiveControls.one(id), { signal })),
     create: (body: ProtectiveControlCreate) =>
       apiRequest<ProtectiveControlRead>(E.protectiveControls.create, { method: 'POST', json: pickFields(body, ['name', 'control_type', 'description']) }),
@@ -576,20 +593,24 @@ export const USED_OPERATIONS: ReadonlyArray<{ method: string; path: string; purp
   { method: 'PATCH', path: '/api/v1/models/{model_id}/components/{component_id}', purpose: 'Изменение компонента', headers: ['If-Match'] },
   { method: 'DELETE', path: '/api/v1/models/{model_id}/components/{component_id}', purpose: 'Удаление компонента', headers: ['If-Match'] },
   { method: 'GET', path: '/api/v1/models/{model_id}/dependencies', purpose: 'Зависимости модели' },
+  { method: 'GET', path: '/api/v1/models/{model_id}/business-services', purpose: 'Бизнес-сервисы модели и их активы (0.22.0)' },
   { method: 'POST', path: '/api/v1/models/{model_id}/dependencies', purpose: 'Добавление зависимости', headers: ['If-Match'] },
   { method: 'PATCH', path: '/api/v1/models/{model_id}/dependencies/{dependency_id}', purpose: 'Изменение зависимости', headers: ['If-Match'] },
   { method: 'DELETE', path: '/api/v1/models/{model_id}/dependencies/{dependency_id}', purpose: 'Удаление зависимости', headers: ['If-Match'] },
   { method: 'GET', path: '/api/v1/scenarios', purpose: 'Версии сценариев' },
   { method: 'POST', path: '/api/v1/scenarios', purpose: 'Создание сценария (draft)' },
   { method: 'POST', path: '/api/v1/scenarios/{scenario_id}/versions/{version_id}/publish', purpose: 'Публикация сценария', headers: ['If-Match'] },
+  { method: 'GET', path: '/api/v1/scenarios/{scenario_id}/versions/{version_id}', purpose: 'Состав сценария: начальные отказы и восстановление (0.22.0)' },
   { method: 'GET', path: '/api/v1/parameter-sets', purpose: 'Parameter sets' },
   { method: 'POST', path: '/api/v1/parameter-sets', purpose: 'Создание parameter set (draft)' },
   { method: 'POST', path: '/api/v1/parameter-sets/{parameter_id}/publish', purpose: 'Публикация parameter set', headers: ['If-Match'] },
   { method: 'GET', path: '/api/v1/control-sets', purpose: 'Control Sets' },
   { method: 'POST', path: '/api/v1/control-sets', purpose: 'Создание Control Set с эффектами (draft)' },
   { method: 'GET', path: '/api/v1/control-sets/{control_set_id}', purpose: 'Control Set по ID' },
+  { method: 'GET', path: '/api/v1/control-sets/{control_set_id}/effects', purpose: 'Эффекты набора мер (0.22.0)' },
   { method: 'POST', path: '/api/v1/control-sets/{control_set_id}/publish', purpose: 'Публикация Control Set', headers: ['If-Match'] },
   { method: 'POST', path: '/api/v1/protective-controls', purpose: 'Создание защитного контроля (draft)' },
+  { method: 'GET', path: '/api/v1/protective-controls', purpose: 'Опубликованные меры защиты (0.22.0)' },
   { method: 'GET', path: '/api/v1/protective-controls/{control_id}', purpose: 'Защитный контроль по ID' },
   { method: 'POST', path: '/api/v1/protective-controls/{control_id}/publish', purpose: 'Публикация защитного контроля', headers: ['If-Match'] },
   { method: 'GET', path: '/api/v1/simulation-runs', purpose: 'Список запусков' },

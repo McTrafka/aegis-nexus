@@ -88,7 +88,7 @@ test('полный путь: выбор → подтверждение → со�
   await expect(pg.locator('.summary-list')).toContainText('показатель последствий 70');
   await expect(pg.locator('.summary-list')).toContainText('Применялся набор мер защиты «EDR + резервирование · v1»');
   await expect(pg.locator('.summary-list')).toContainText('только сравнение');
-  await expect(pg.getByText('Показатель последствий (impact score)')).toBeVisible();
+  await expect(pg.getByText('Показатель последствий', { exact: true })).toBeVisible();
   await expect(pg.getByRole('heading', { name: 'Затронутые активы' })).toBeVisible();
   await expect(pg.locator('.affected-list').first().getByText('Межсетевой экран', { exact: true })).toBeVisible();
   await expect(pg.getByRole('heading', { name: 'Цепочка распространения атаки' })).toBeVisible();
@@ -384,7 +384,7 @@ test('ошибка cascade-trace: результат виден, ошибка т
   await expect(traceCard).not.toContainText('пуста');
   // остальные показатели результата
   await expect(pg.getByRole('heading', { name: 'Краткий вывод' })).toBeVisible();
-  await expect(pg.getByText('Показатель последствий (impact score)')).toBeVisible();
+  await expect(pg.getByText('Показатель последствий', { exact: true })).toBeVisible();
   await expect(pg.locator('.affected-list').first()).toContainText('Межсетевой экран');
   await pg.screenshot({ path: `${DIR}/ws-run-trace-error-1440.png`, fullPage: true });
   fail = false;
@@ -397,7 +397,7 @@ test('ошибка cascade-trace: результат виден, ошибка т
 test('техническая консоль и старые адреса не изменились', async ({ page: pg }) => {
   await mockApi(pg, { loggedIn: true });
   await pg.goto('/console/simulation');
-  await expect(pg.getByRole('heading', { level: 1, name: 'Стимуляция кибератак' })).toBeVisible();
+  await expect(pg.getByRole('heading', { level: 1, name: 'Моделирование кибератак' })).toBeVisible();
   await pg.goto('/runs/new');
   await expect(pg).toHaveURL(/\/console\/simulation$/);
   await pg.goto(`/runs/${B}`);

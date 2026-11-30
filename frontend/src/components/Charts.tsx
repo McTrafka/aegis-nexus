@@ -68,7 +68,7 @@ export function DistributionChart({ bins, quantiles }: { bins: HistogramBin[]; q
     ['p95', quantiles?.p95, PALETTE.red],
   ];
   return (
-    <ChartFrame label="Распределение impact score по итерациям Monte Carlo">
+    <ChartFrame label="Распределение показателя последствий по повторам расчёта">
       <BarChart data={data} margin={{ top: 16, right: 12, left: 0, bottom: 4 }}>
         <CartesianGrid stroke={PALETTE.grid} vertical={false} />
         <XAxis dataKey="label" {...axisProps} interval="preserveStartEnd" minTickGap={24} />
@@ -158,8 +158,8 @@ export function ReductionChart({ items, title }: { items: Array<Pick<ItemDelta, 
         <YAxis type="category" dataKey="name" {...axisProps} width={150} />
         <Tooltip {...tooltipProps(182)} formatter={(v: number) => formatNumber(v, 3)} />
         <Legend wrapperStyle={{ color: PALETTE.axis, fontSize: 12 }} />
-        <Bar dataKey="baseline" name="Baseline" fill={PALETTE.baseline} radius={[0, 3, 3, 0]} isAnimationActive={false} />
-        <Bar dataKey="treated" name="Treated" fill={PALETTE.treated} radius={[0, 3, 3, 0]} isAnimationActive={false} />
+        <Bar dataKey="baseline" name="Без мер" fill={PALETTE.baseline} radius={[0, 3, 3, 0]} isAnimationActive={false} />
+        <Bar dataKey="treated" name="С мерами" fill={PALETTE.treated} radius={[0, 3, 3, 0]} isAnimationActive={false} />
       </BarChart>
     </ChartFrame>
   );

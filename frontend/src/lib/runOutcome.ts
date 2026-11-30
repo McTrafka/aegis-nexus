@@ -266,7 +266,7 @@ export function availableMetrics(r: NormalizedResult): Metric[] {
   const add = (key: string, label: string, v: number | null | undefined, hint: string) => {
     if (typeof v === 'number' && Number.isFinite(v)) out.push({ key, label, value: v, hint });
   };
-  add('impact', 'Показатель последствий (impact score)', r.impactScore, 'Расчётная оценка последствий атаки на модели по методу impact. Чем больше — тем тяжелее последствия.');
+  add('impact', 'Показатель последствий', r.impactScore, 'Расчётная тяжесть последствий атаки для модели: учитывает отказавшие активы, их критичность и бизнес-сервисы. 0 — последствий нет, чем больше — тем тяжелее.');
   add('p50', 'Типичный исход (p50)', r.quantiles?.p50, 'Половина смоделированных исходов не тяжелее этого значения.');
   add('p90', 'Неблагоприятный исход (p90)', r.quantiles?.p90, '9 из 10 смоделированных исходов не тяжелее этого значения.');
   add('p95', 'Тяжёлый исход (p95)', r.quantiles?.p95, '19 из 20 смоделированных исходов не тяжелее этого значения.');
@@ -295,7 +295,7 @@ export function outcomeSummary(
 ): OutcomeSummary {
   const lines: string[] = [];
   const services = servicesWithData(r);
-  if (r.impactScore !== null) lines.push(`Сценарий «${names.scenario}» на модели даёт показатель последствий ${fmt(r.impactScore)} (impact score).`);
+  if (r.impactScore !== null) lines.push(`Сценарий «${names.scenario}» на модели даёт показатель последствий ${fmt(r.impactScore)}.`);
   const p50 = r.quantiles?.p50 ?? null;
   const p90 = r.quantiles?.p90 ?? null;
   if (p50 !== null && p90 !== null) lines.push(`Разброс исходов: типичный ${fmt(p50)}, неблагоприятный (p90) ${fmt(p90)}.`);

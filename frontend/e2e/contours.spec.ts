@@ -100,7 +100,7 @@ test('4. старые адреса открывают нужные страни�
   await mockApi(pg, { loggedIn: true });
   for (const [from, to, heading] of [
     ['/infrastructure', '/console/infrastructure', 'Инфраструктура компании'],
-    ['/simulation', '/console/simulation', 'Стимуляция кибератак'],
+    ['/simulation', '/console/simulation', 'Моделирование кибератак'],
     ['/simulation/runs', '/console/simulation/runs', 'Запуски симуляции'],
     ['/runs', '/console/simulation/runs', 'Запуски симуляции'],
     ['/risks', '/console/risks', 'Риски и реагирование'],
@@ -111,7 +111,7 @@ test('4. старые адреса открывают нужные страни�
     ['/scenarios', '/console/simulation/scenarios', null],
     ['/parameters', '/console/simulation/parameters', null],
     ['/controls', '/console/simulation/controls', null],
-    ['/runs/new', '/console/simulation', 'Стимуляция кибератак'],
+    ['/runs/new', '/console/simulation', 'Моделирование кибератак'],
   ] as const) {
     await pg.goto(from);
     await expect(pg, from).toHaveURL(new RegExp(`${to}$`));

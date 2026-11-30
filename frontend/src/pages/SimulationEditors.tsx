@@ -157,7 +157,7 @@ export function ParameterSetEditor({ onCreated }: { onCreated: (v: ParameterSetR
         <Field label="Максимум шагов (1…100)" htmlFor="ps-steps"><input id="ps-steps" inputMode="numeric" value={f.max_steps} onChange={(e) => set({ max_steps: e.target.value })} /></Field>
         <Field label="Длительность шага, минут" htmlFor="ps-step"><input id="ps-step" inputMode="decimal" value={f.step} onChange={(e) => set({ step: e.target.value })} /></Field>
         {f.mode === 'monte_carlo' && (
-          <Field label="Итерации Monte Carlo (1…5000)" htmlFor="ps-iter"><input id="ps-iter" inputMode="numeric" value={f.iterations} onChange={(e) => set({ iterations: e.target.value })} /></Field>
+          <Field label="Повторов расчёта (1…5000)" htmlFor="ps-iter"><input id="ps-iter" inputMode="numeric" value={f.iterations} onChange={(e) => set({ iterations: e.target.value })} /></Field>
         )}
         <div className="form__full">
           <Field label="Параметры вероятностей и ограничения нагрузки (JSON-объект)" htmlFor="ps-params" hint="Передаётся в поле parameters как есть; допустимые ключи проверяет backend">
@@ -197,10 +197,10 @@ export interface Draft {
 }
 
 const KIND: Record<Draft['kind'], { title: string; idLabel: string; op: Operation; right: string }> = {
-  scenario: { title: 'Сценарий', idLabel: 'scenario_version_id', op: 'POST /api/v1/scenarios/{scenario_id}/versions/{version_id}/publish', right: 'scenario:publish' },
-  parameter_set: { title: 'Parameter set', idLabel: 'parameter_set_version_id', op: 'POST /api/v1/parameter-sets/{parameter_id}/publish', right: 'scenario:publish' },
+  scenario: { title: 'Сценарий', idLabel: 'ID версии', op: 'POST /api/v1/scenarios/{scenario_id}/versions/{version_id}/publish', right: 'scenario:publish' },
+  parameter_set: { title: 'Набор параметров', idLabel: 'ID', op: 'POST /api/v1/parameter-sets/{parameter_id}/publish', right: 'scenario:publish' },
   control: { title: 'Защитный контроль', idLabel: 'protective_control_id', op: 'POST /api/v1/protective-controls/{control_id}/publish', right: 'control:publish' },
-  control_set: { title: 'Control Set', idLabel: 'control_set_id', op: 'POST /api/v1/control-sets/{control_set_id}/publish', right: 'control:publish' },
+  control_set: { title: 'Набор мер', idLabel: 'ID', op: 'POST /api/v1/control-sets/{control_set_id}/publish', right: 'control:publish' },
 };
 
 /** Карточка созданного draft с публикацией по ETag из ответа создания (If-Match). */

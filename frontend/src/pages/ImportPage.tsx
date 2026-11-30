@@ -93,7 +93,7 @@ export function ImportPage() {
     <>
       <PageHeader
         title="Импорт инфраструктуры"
-        subtitle="JSON или CSV-пакет → проверка → предпросмотр → draft-модель"
+        subtitle="JSON или CSV-пакет → проверка → предпросмотр → черновик модели"
         actions={importId ? <button type="button" className="btn" onClick={() => { validate.reset(); commit.reset(); setImport(null); }}>Новый импорт</button> : undefined}
       />
       <Steps current={step} />
@@ -128,7 +128,7 @@ export function ImportPage() {
               ) : (
                 <>
                   <Notice tone={report.status === 'valid' ? 'ok' : 'error'}>
-                    {report.status === 'valid' ? 'Пакет валиден — можно создать draft-модель.' : `Пакет невалиден: ошибок ${report.errors}. Исправьте файлы и загрузите заново.`}
+                    {report.status === 'valid' ? 'Пакет без ошибок — можно создать черновик модели.' : `Пакет невалиден: ошибок ${report.errors}. Исправьте файлы и загрузите заново.`}
                   </Notice>
                   <DataTable columns={issueCols} rows={report.issues} rowKey={(i, n) => `${i.code}-${n}`} empty="Замечаний нет" caption="Замечания проверки" />
                 </>
@@ -141,7 +141,7 @@ export function ImportPage() {
                   </button>
                 )}
                 {!committedId && report?.status === 'valid' && can('POST /api/v1/imports/{import_id}/commit') && (
-                  <button type="button" className="btn btn--primary" disabled={commit.isPending} onClick={() => setConfirm(true)}>Создать draft-модель</button>
+                  <button type="button" className="btn btn--primary" disabled={commit.isPending} onClick={() => setConfirm(true)}>Создать черновик модели</button>
                 )}
               </div>
               {committedId && (
@@ -171,7 +171,7 @@ export function ImportPage() {
 
       <ConfirmDialog
         open={confirm}
-        title="Создать draft-модель из импорта?"
+        title="Создать черновик модели из импорта?"
         busy={commit.isPending}
         confirmLabel="Создать"
         onCancel={() => setConfirm(false)}

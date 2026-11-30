@@ -221,7 +221,7 @@ export function MlSection() {
       header: '',
       render: (m) =>
         can('POST /api/v1/ml/models/{model_id}/publish') && m.status === 'draft' ? (
-          <button type="button" className="btn btn--sm" onClick={() => setToPublish(m)}>Publish</button>
+          <button type="button" className="btn btn--sm" onClick={() => setToPublish(m)}>Опубликовать</button>
         ) : null,
     },
   ];
@@ -277,7 +277,7 @@ export function MlSection() {
         open={!!toPublish}
         title="Опубликовать ML-модель?"
         busy={publish.isPending}
-        confirmLabel="Publish"
+        confirmLabel="Опубликовать"
         onCancel={() => setToPublish(null)}
         onConfirm={() => toPublish && publish.mutate(toPublish.id, { onSuccess: () => toast('Модель опубликована'), onSettled: () => setToPublish(null) })}
       >

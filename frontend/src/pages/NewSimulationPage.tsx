@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { newIdempotencyKey } from '../api/http';
 import { isApiError } from '../api/problem';
-import { useControlSets, useCreateRun, useModels, useParameterSets, useScenarios } from '../api/queries';
+import { useAllComponents, useControlSetEffects, useControlSets, useCreateRun, useModels, useParameterSets, useProtectiveControls, useScenarioVersion, useScenarios } from '../api/queries';
 import type { ControlSetRead, ModelRead, ParameterSetRead, ScenarioVersionRead } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import { rolesAllowed } from '../auth/rbac';
@@ -80,6 +80,44 @@ function Choice({ pressed, disabled, onClick, title, meta, note, testId }: {
   );
 }
 
+/** С каких активов начинается атака сценария (0.22.0); без права на состав — названия не показываются. */
+function ScenarioStart({ scenario, names }: { scenario: ScenarioVersionRead; names: ReadonlyMap<string, string> }) {
+  const detail = useScenarioVersion(scenario.scenario_id, scenario.version_id);
+  if (detail.isLoading || detail.error || !detail.data) return null;
+  const starts = detail.data.seeds.map((s) => {
+    const p = s.initial_failure_probability === null ? null : Number(s.initial_failure_probability);
+    const state = s.initial_state === 'failed' ? 'отказ' : 'работа с ограничениями';
+    return `${names.get(s.component_id) ?? 'актив модели'} (${state}${p !== null && p < 1 ? `, вероятность ${Math.round(p * 100)} %` : ''})`;
+  });
+  const shocks = detail.data.common_cause_events.length;
+  if (!starts.length && !shocks) return null;
+  return (
+    <span data-testid="scenario-start">
+      Начинается с: {starts.join('; ') || '—'}
+      {shocks ? ` · общих причин отказа: ${shocks}` : ''}
+    </span>
+  );
+}
+
+/** Какие меры входят в набор и на какие активы действуют (0.22.0). */
+function ControlSetMeasures({ controlSet, names }: { controlSet: ControlSetRead; names: ReadonlyMap<string, string> }) {
+  const effects = useControlSetEffects(controlSet.id);
+  const controls = useProtectiveControls();
+  if (!effects.data) return <>Эффектов мер в наборе: {controlSet.effect_count}</>;
+  const controlName = new Map((controls.data?.items ?? []).map((c) => [c.id, c.name] as const));
+  const byControl = new Map<string, string[]>();
+  for (const e of effects.data.items) {
+    const key = controlName.get(e.protective_control_id) ?? 'Мера защиты';
+    const target = e.target_type === 'component' ? names.get(e.target_id) ?? 'актив модели' : e.target_type === 'dependency' ? 'связь модели' : 'группа резервирования';
+    byControl.set(key, [...(byControl.get(key) ?? []), target]);
+  }
+  return (
+    <span data-testid="control-set-measures">
+      {[...byControl].map(([name, targets]) => `${name} → ${targets.join(', ')}`).join('; ')}
+    </span>
+  );
+}
+
 function SourceError({ name, error, onRetry }: { name: string; error: unknown; onRetry: () => void }) {
   return (
     <div className="source-error" role="alert">
@@ -142,6 +180,9 @@ function LaunchWizard() {
   // в выборе — только опубликованные модели (на остальных запуск невозможен); выбранная по ссылке остаётся видна
   const launchable = catalog.models.filter((m) => isPublishedModel(m) || m.id === draft.modelId);
   const hiddenModels = catalog.models.length - launchable.length;
+  // названия активов выбранной модели — для начала атаки и целей мер
+  const modelComponents = useAllComponents(draft.modelId || null, !!draft.modelId);
+  const componentNames = useMemo(() => new Map((modelComponents.data?.items ?? []).map((c) => [c.id, c.name] as const)), [modelComponents.data]);
 
   // Предзаполнение (повтор или сопоставимый запуск): сразу к первому шагу с проблемой или к проверке
   useEffect(() => {
@@ -314,7 +355,7 @@ function LaunchWizard() {
             {scenarioOptions.length ? (
               <div className="choices">
                 {scenarioOptions.map((s) => (
-                  <Choice key={s.version_id} pressed={s.version_id === draft.scenarioVersionId} onClick={() => chooseScenario(s)} title={`${s.name} · v${s.version_no}`} meta={s.description ?? undefined} />
+                  <Choice key={s.version_id} pressed={s.version_id === draft.scenarioVersionId} onClick={() => chooseScenario(s)} title={`${s.name} · v${s.version_no}`} meta={s.description ?? undefined} note={<ScenarioStart scenario={s} names={componentNames} />} />
                 ))}
               </div>
             ) : (
@@ -406,7 +447,7 @@ function LaunchWizard() {
                 <h3 className="wizard__sub">Набор мер защиты</h3>
                 <div className="choices">
                   {csOptions.map((c) => (
-                    <Choice key={c.id} pressed={c.id === draft.controlSetId} onClick={() => chooseControlSet(c)} title={`${c.name} · v${c.version_no}`} meta={`Эффектов мер в наборе: ${c.effect_count}`} />
+                    <Choice key={c.id} pressed={c.id === draft.controlSetId} onClick={() => chooseControlSet(c)} title={`${c.name} · v${c.version_no}`} meta={<ControlSetMeasures controlSet={c} names={componentNames} />} />
                   ))}
                 </div>
               </>

@@ -1,83 +1,83 @@
 // АВТОГЕНЕРИРУЕМЫЙ ФАЙЛ — не редактировать вручную.
-// Источник: AEGIS NEXUS API 0.21.0-working (OpenAPI 3.1.0)
+// Источник: AEGIS NEXUS API 0.22.0-working (OpenAPI 3.1.0)
 // Обновление: npm run gen:api
 
 export interface components {
   schemas: {
     ActionCreate: {
       action_type: "mitigate" | "transfer" | "accept" | "avoid";
-      description?: string | null;
-      due_date?: string | null;
-      owner_user_id?: string | null;
       title: string;
+      description?: string | null;
+      owner_user_id?: string | null;
+      due_date?: string | null;
     };
     ActionPage: {
       items: (components["schemas"]["ActionRead"])[];
       total: number;
     };
     ActionRead: {
-      action_type: string;
-      completed_at: string | null;
-      created_at: string;
-      created_by: string;
-      description: string | null;
-      due_date: string | null;
-      evidence: string | null;
       id: string;
-      owner_user_id: string | null;
       risk_id: string;
-      status: string;
+      action_type: string;
       title: string;
-      updated_at: string;
+      description: string | null;
+      owner_user_id: string | null;
+      due_date: string | null;
+      status: string;
+      evidence: string | null;
       version_no: number;
+      created_by: string;
+      created_at: string;
+      updated_at: string;
+      completed_at: string | null;
     };
     ActionUpdate: {
-      description?: string | null;
-      due_date?: string | null;
-      evidence?: string | null;
-      owner_user_id?: string | null;
-      status?: "planned" | "in_progress" | "completed" | "cancelled" | null;
       title?: string | null;
+      description?: string | null;
+      owner_user_id?: string | null;
+      due_date?: string | null;
+      status?: "planned" | "in_progress" | "completed" | "cancelled" | null;
+      evidence?: string | null;
     };
     ApiContractResponse: {
-      openapi_url: string;
-      status: string;
       version: string;
+      status: string;
+      openapi_url: string;
     };
     ApprovedMappingSummary: {
       id: string;
+      version_no: number;
       mapping_checksum: string;
       policy_snapshot_checksum: string;
       snapshot_valid: boolean;
-      version_no: number;
     };
     AssessmentCreate: {
-      impact: number;
       likelihood: number;
-      rationale?: string | null;
-      residual_impact?: number | null;
+      impact: number;
       residual_likelihood?: number | null;
+      residual_impact?: number | null;
+      rationale?: string | null;
     };
     AssessmentPage: {
       items: (components["schemas"]["AssessmentRead"])[];
       total: number;
     };
     AssessmentRead: {
-      assessed_at: string;
-      assessed_by: string;
-      checksum: string;
       id: string;
-      impact: number;
-      inherent_band: string;
-      inherent_score: number;
-      likelihood: number;
-      method_version: string;
-      rationale: string | null;
-      residual_band: string | null;
-      residual_impact: number | null;
-      residual_likelihood: number | null;
-      residual_score: number | null;
       risk_id: string;
+      method_version: string;
+      likelihood: number;
+      impact: number;
+      inherent_score: number;
+      inherent_band: string;
+      residual_likelihood: number | null;
+      residual_impact: number | null;
+      residual_score: number | null;
+      residual_band: string | null;
+      rationale: string | null;
+      checksum: string;
+      assessed_by: string;
+      assessed_at: string;
     };
     Body_upload_external_dataset_api_v1_ml_external_datasets_uploads_post: {
       file: string;
@@ -89,18 +89,43 @@ export interface components {
       kind: "boolean";
       missing: "false" | "true" | "category";
     };
-    CategoricalTransform: {
-      kind: "categorical";
-      max_categories: number;
-      min_frequency: number;
-      missing: "category" | "mode";
+    BusinessServicePage: {
+      items: (components["schemas"]["BusinessServiceRead"])[];
+      total: number;
+      limit: number;
+      offset: number;
     };
-    CommonCauseCreate: {
-      conditional_probability?: number | string | null;
+    /** 0.22.0: a business service of the model and the components it relies on (read only). */
+    BusinessServiceRead: {
+      id: string;
+      model_id: string;
       external_key: string;
       name: string;
-      shock_strength: number | string;
+      criticality: "low" | "medium" | "high" | "critical";
+      rto_target_minutes: number | null;
+      rpo_target_minutes: number | null;
+      components: (components["schemas"]["ServiceComponentRead"])[];
+    };
+    CategoricalTransform: {
+      kind: "categorical";
+      missing: "category" | "mode";
+      max_categories: number;
+      min_frequency: number;
+    };
+    CommonCauseCreate: {
+      external_key: string;
+      name: string;
       start_step?: number;
+      conditional_probability?: number | string | null;
+      shock_strength: number | string;
+      target_component_ids: (string)[];
+    };
+    CommonCauseRead: {
+      external_key: string;
+      name: string;
+      start_step: number;
+      conditional_probability: string | null;
+      shock_strength: string;
       target_component_ids: (string)[];
     };
     ComparisonCreate: {
@@ -108,219 +133,231 @@ export interface components {
       treated_run_id: string;
     };
     ComponentCreate: {
-      capacity?: number | string | null;
-      component_type: string;
-      criticality: "low" | "medium" | "high" | "critical";
       external_key: string;
       name: string;
+      component_type: string;
+      criticality: "low" | "medium" | "high" | "critical";
+      capacity?: number | string | null;
     };
     ComponentPage: {
       items: (components["schemas"]["ComponentRead"])[];
+      total: number;
       limit: number;
       offset: number;
-      total: number;
     };
     ComponentProvenancePage: {
       items: (components["schemas"]["ComponentProvenanceRead"])[];
     };
     ComponentProvenanceRead: {
-      confidence: string;
-      field_name: string | null;
-      note: string | null;
-      observed_at: string;
-      source_dataset_version_id: string | null;
-      source_ref: string | null;
-      source_sha256: string | null;
       source_type: "manual" | "csv" | "json" | "synthetic" | "document" | "derived";
+      source_ref: string | null;
+      observed_at: string;
+      confidence: string;
       verification_status: "unverified" | "reviewed" | "approved" | "rejected";
       verified_by_role: "Admin" | "Modeler" | "Analyst" | "Viewer" | null;
+      field_name: string | null;
+      note: string | null;
+      source_dataset_version_id: string | null;
+      source_sha256: string | null;
     };
     ComponentRead: {
-      capacity: string | null;
-      component_type: string;
-      created_at: string;
-      criticality: "low" | "medium" | "high" | "critical";
-      external_key: string;
       id: string;
       model_id: string;
+      external_key: string;
       name: string;
+      component_type: string;
+      criticality: "low" | "medium" | "high" | "critical";
+      capacity: string | null;
+      created_at: string;
       updated_at: string;
     };
     ComponentUpdate: {
-      capacity?: number | string | null;
-      component_type?: string | null;
-      criticality?: "low" | "medium" | "high" | "critical" | null;
       external_key?: string | null;
       name?: string | null;
+      component_type?: string | null;
+      criticality?: "low" | "medium" | "high" | "critical" | null;
+      capacity?: number | string | null;
     };
     ControlEffectCreate: {
-      multiplier: number | string;
-      parameter_name: "failure_probability_multiplier" | "propagation_probability_multiplier" | "recovery_time_multiplier";
       protective_control_id: string;
-      target_id: string;
       target_type: "component" | "dependency" | "redundancy_group";
+      target_id: string;
+      parameter_name: "failure_probability_multiplier" | "propagation_probability_multiplier" | "recovery_time_multiplier";
+      multiplier: number | string;
+    };
+    ControlEffectPage: {
+      items: (components["schemas"]["ControlEffectRead"])[];
+      total: number;
+    };
+    /** 0.22.0: one effect of a control set (which control, which target, which multiplier). */
+    ControlEffectRead: {
+      protective_control_id: string;
+      target_type: "component" | "dependency" | "redundancy_group";
+      target_id: string;
+      parameter_name: string;
+      multiplier: string;
     };
     ControlSetCreate: {
-      effects: (components["schemas"]["ControlEffectCreate"])[];
       model_id: string;
       name: string;
+      effects: (components["schemas"]["ControlEffectCreate"])[];
     };
     ControlSetPage: {
       items: (components["schemas"]["ControlSetRead"])[];
+      total: number;
       limit: number;
       offset: number;
-      total: number;
     };
     ControlSetRead: {
-      checksum: string | null;
-      created_at: string;
-      effect_count: number;
       id: string;
+      organization_id: string;
       model_id: string;
       name: string;
-      organization_id: string;
-      published_at: string | null;
-      status: string;
       version_no: number;
+      status: string;
+      checksum: string | null;
+      effect_count: number;
+      created_at: string;
+      published_at: string | null;
     };
     DatasetCreate: {
-      max_runs?: number;
       name: string;
+      max_runs?: number;
     };
     DatasetPage: {
       items: (components["schemas"]["DatasetRead"])[];
       total: number;
     };
     DatasetRead: {
-      checksum: string;
-      created_at: string;
-      feature_schema_version: string;
       id: string;
       name: string;
-      row_count: number;
-      validation_status: string;
       version_no: number;
+      feature_schema_version: string;
+      row_count: number;
+      checksum: string;
+      validation_status: string;
+      created_at: string;
     };
     DependencyCreate: {
-      delay_steps?: number;
-      dependency_type: "hard" | "soft" | "capacity" | "data" | "control";
-      dependent_id: string;
-      propagation_probability?: number | string | null;
       provider_id: string;
+      dependent_id: string;
+      dependency_type: "hard" | "soft" | "capacity" | "data" | "control";
       weight: number | string;
+      propagation_probability?: number | string | null;
+      delay_steps?: number;
     };
     DependencyPage: {
       items: (components["schemas"]["DependencyRead"])[];
+      total: number;
       limit: number;
       offset: number;
-      total: number;
     };
     DependencyRead: {
-      created_at: string;
-      delay_steps: number;
-      dependency_type: "hard" | "soft" | "capacity" | "data" | "control";
-      dependent_id: string;
       id: string;
       model_id: string;
-      propagation_probability: string | null;
       provider_id: string;
-      updated_at: string;
+      dependent_id: string;
+      dependency_type: "hard" | "soft" | "capacity" | "data" | "control";
       weight: string;
+      propagation_probability: string | null;
+      delay_steps: number;
+      created_at: string;
+      updated_at: string;
     };
     DependencyUpdate: {
-      delay_steps?: number | null;
-      dependency_type?: "hard" | "soft" | "capacity" | "data" | "control" | null;
-      dependent_id?: string | null;
-      propagation_probability?: number | string | null;
       provider_id?: string | null;
+      dependent_id?: string | null;
+      dependency_type?: "hard" | "soft" | "capacity" | "data" | "control" | null;
       weight?: number | string | null;
+      propagation_probability?: number | string | null;
+      delay_steps?: number | null;
     };
     ExecutionSemantics: {
-      description: string;
-      kind: "conditional_on_initial_failures" | "sampled_iterations";
       mode: "deterministic" | "monte_carlo";
+      kind: "conditional_on_initial_failures" | "sampled_iterations";
+      description: string;
       [key: string]: unknown;
     };
     ExperimentalReadinessRead: {
-      approved_mapping_id: string | null;
+      dataset_version_id: string;
+      purpose: "experimental_ml";
+      label: "Эксперимент · внешние данные · не проверено";
+      granted: boolean;
+      experimental_training_enabled: boolean;
+      eligible: boolean;
       blockers: (components["schemas"]["TrainingBlockerRead"])[];
+      approved_mapping_id: string | null;
+      preparation_id: string | null;
+      preparation_status: "queued" | "running" | "succeeded" | "failed" | "cancelled" | null;
       can_create_mapping: boolean;
       can_prepare: boolean;
       can_train: boolean;
-      dataset_version_id: string;
-      eligible: boolean;
-      experimental_training_enabled: boolean;
-      granted: boolean;
-      label: "Эксперимент · внешние данные · не проверено";
-      preparation_id: string | null;
-      preparation_status: "queued" | "running" | "succeeded" | "failed" | "cancelled" | null;
-      purpose: "experimental_ml";
     };
     ExperimentalSplitRows: {
-      test: number;
       train: number;
       validation: number;
+      test: number;
     };
     ExperimentalTrainingRunCreate: {
-      alpha?: number | string;
       mapping_id: string;
       preparation_id: string;
       seed?: number;
+      alpha?: number | string;
     };
     ExperimentalTrainingRunPage: {
       items: (components["schemas"]["ExperimentalTrainingRunRead"])[];
+      total: number;
       limit: number;
       offset: number;
-      total: number;
     };
     ExperimentalTrainingRunRead: {
-      algorithm: string;
-      artifact_checksum: string | null;
-      asset_sha256: string;
-      attempt: number;
-      completed_at: string | null;
-      config_checksum: string;
-      created_at: string;
-      created_by: string;
+      id: string;
       dataset_version_id: string;
-      design_width: number | null;
-      failure_code: "checksum_drift.mapping" | "checksum_drift.profile" | "checksum_drift.policy_snapshot" | "checksum_drift.asset" | "checksum_drift.config" | "policy.blocked" | "mapping.not_approved" | "mapping.unsupported" | "accounting.row_count_mismatch" | "accounting.sum_mismatch" | "schema.header_mismatch" | "schema.type_mismatch" | "split.group_overlap" | "split.min_rows" | "limits.rows_exceeded" | "limits.timeout" | "limits.memory" | "lease_expired" | "internal_error" | "train.prep_mismatch" | "train.degenerate" | null;
+      mapping_id: string;
+      preparation_id: string;
+      status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
+      validation_status: "experimental_external";
+      label: "Эксперимент · внешние данные · не проверено";
+      algorithm: string;
+      seed: number;
       hyperparameters: {
         [key: string]: unknown;
       };
-      id: string;
-      label: "Эксперимент · внешние данные · не проверено";
-      mapping_checksum: string;
-      mapping_id: string;
-      max_attempts: number;
       metrics: {
         [key: string]: unknown;
       } | null;
-      policy_snapshot_checksum: string;
-      preparation_id: string;
-      preparation_result_checksum: string;
-      result_checksum: string | null;
       rows: components["schemas"]["ExperimentalSplitRows"] | null;
-      seed: number;
-      started_at: string | null;
-      status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
+      design_width: number | null;
+      artifact_checksum: string | null;
+      result_checksum: string | null;
+      config_checksum: string;
+      mapping_checksum: string;
+      policy_snapshot_checksum: string;
+      asset_sha256: string;
+      preparation_result_checksum: string;
+      attempt: number;
+      max_attempts: number;
+      failure_code: "checksum_drift.mapping" | "checksum_drift.profile" | "checksum_drift.policy_snapshot" | "checksum_drift.asset" | "checksum_drift.config" | "policy.blocked" | "mapping.not_approved" | "mapping.unsupported" | "accounting.row_count_mismatch" | "accounting.sum_mismatch" | "schema.header_mismatch" | "schema.type_mismatch" | "split.group_overlap" | "split.min_rows" | "limits.rows_exceeded" | "limits.timeout" | "limits.memory" | "lease_expired" | "internal_error" | "train.prep_mismatch" | "train.degenerate" | null;
+      created_by: string;
+      created_at: string;
       updated_at: string;
-      validation_status: "experimental_external";
+      started_at: string | null;
+      completed_at: string | null;
     };
     /** A fact the server extracted from the result. ``label`` is an untrusted name: it is never sent */
     ExplanationFact: {
-      availability?: string | null;
-      contribution?: string | null;
-      criticality?: string | null;
       fact_id: string;
-      failure_frequency?: string | null;
-      final_state?: string | null;
-      first_impact_step?: number | null;
       kind: "execution_mode" | "impact_score" | "quantile" | "zero_impact_share" | "iterations" | "asset_impact" | "service_impact";
-      label?: string | null;
-      quantile?: "p05" | "p10" | "p50" | "p90" | "p95" | null;
-      service_impact?: string | null;
       value?: string | number | null;
+      quantile?: "p05" | "p10" | "p50" | "p90" | "p95" | null;
+      final_state?: string | null;
+      criticality?: string | null;
+      first_impact_step?: number | null;
+      contribution?: string | null;
+      failure_frequency?: string | null;
+      service_impact?: string | null;
+      availability?: string | null;
+      label?: string | null;
     };
     ExplanationJobAccepted: {
       job_id: string;
@@ -332,123 +369,123 @@ export interface components {
       detail: string;
     };
     ExplanationJobRead: {
+      job_id: string;
+      run_id: string;
+      status: "queued" | "running" | "succeeded" | "failed";
       ai_generated?: true;
       created_at: string;
-      error?: components["schemas"]["ExplanationJobError"] | null;
-      finished_at?: string | null;
-      job_id: string;
-      result?: components["schemas"]["ExplanationResult"] | null;
-      run_id: string;
       started_at?: string | null;
-      status: "queued" | "running" | "succeeded" | "failed";
+      finished_at?: string | null;
+      result?: components["schemas"]["ExplanationResult"] | null;
+      error?: components["schemas"]["ExplanationJobError"] | null;
     };
     ExplanationResult: {
       ai_generated?: true;
-      facts: (components["schemas"]["ExplanationFact"])[];
-      facts_sha256: string;
+      verified?: false;
       llm_model: string;
       prompt_version: string;
+      facts_sha256: string;
+      facts: (components["schemas"]["ExplanationFact"])[];
       statements: (components["schemas"]["ExplanationStatement"])[];
-      verified?: false;
     };
     ExplanationStatement: {
-      fact_ids: (string)[];
       template: "mode_meaning" | "overall_impact" | "typical_and_tail" | "low_tail" | "no_impact_share" | "asset_affected" | "service_affected";
+      fact_ids: (string)[];
       text: string;
     };
     ExternalDatasetAssetPage: {
       items: (components["schemas"]["ExternalDatasetAssetRead"])[];
+      total: number;
       limit: number;
       offset: number;
-      total: number;
     };
     ExternalDatasetAssetRead: {
-      asset_format: "csv" | "json" | "ndjson" | "parquet" | "xlsx";
-      byte_size: number;
-      created_at: string;
-      declared_media_type: string | null;
-      detected_media_type: string;
       id: string;
       original_filename: string;
+      asset_format: "csv" | "json" | "ndjson" | "parquet" | "xlsx";
+      declared_media_type: string | null;
+      detected_media_type: string;
+      byte_size: number;
       sha256: string;
       status: "quarantined" | "validating" | "profiled" | "review_required" | "approved" | "rejected" | "failed";
+      created_at: string;
     };
     ExternalDatasetColumnRead: {
-      column_role: "feature" | "target" | "identifier" | "group" | "ignored";
-      distinct_count_capped: boolean;
-      distinct_count_lower_bound: number;
-      expected_max: number | null;
-      expected_min: number | null;
+      ordinal_no: number;
+      source_name: string;
+      normalized_name: string;
       inferred_type: "string" | "integer" | "number" | "boolean" | "date" | "datetime";
+      column_role: "feature" | "target" | "identifier" | "group" | "ignored";
+      nullable: boolean;
+      sensitivity: "none" | "personal" | "secret" | "restricted";
       missing_count: number;
       missing_ratio: number;
-      normalized_name: string;
-      nullable: boolean;
-      ordinal_no: number;
-      out_of_range_count: number;
-      sensitivity: "none" | "personal" | "secret" | "restricted";
-      source_name: string;
+      distinct_count_lower_bound: number;
+      distinct_count_capped: boolean;
       type_counts: {
         [key: string]: number;
       };
+      expected_min: number | null;
+      expected_max: number | null;
+      out_of_range_count: number;
     };
     ExternalDatasetDetectorRuleRead: {
-      acceptable: boolean;
       code: string;
       finding_type: string;
       severity: "info" | "warning" | "critical";
       title: string;
+      acceptable: boolean;
     };
     ExternalDatasetFindingRead: {
+      id: string;
+      finding_type: "personal_data" | "secret" | "duplicate" | "missing_value" | "schema" | "quality" | "target_leakage";
+      severity: "info" | "warning" | "critical";
+      column_name: string | null;
+      occurrence_count: number;
+      status: "open" | "accepted" | "resolved" | "false_positive";
+      code: string | null;
+      title: string | null;
       acceptable: boolean;
       blocking: boolean;
-      code: string | null;
-      column_name: string | null;
-      finding_type: "personal_data" | "secret" | "duplicate" | "missing_value" | "schema" | "quality" | "target_leakage";
-      id: string;
-      occurrence_count: number;
       resolution: components["schemas"]["ExternalDatasetFindingResolutionRead"] | null;
-      severity: "info" | "warning" | "critical";
-      status: "open" | "accepted" | "resolved" | "false_positive";
-      title: string | null;
     };
     ExternalDatasetFindingResolutionCreate: {
       decision: "accepted" | "false_positive";
       rationale: string;
     };
     ExternalDatasetFindingResolutionRead: {
-      decided_at: string;
-      decided_by: string;
       decision: "accepted" | "false_positive";
       rationale: string;
+      decided_by: string;
+      decided_at: string;
     };
     ExternalDatasetPolicyBlockerRead: {
-      finding_id: string | null;
       reason: "policy.version_not_reviewable" | "policy.profile_missing" | "policy.provenance_missing" | "policy.retention_expired" | "policy.finding_unresolved" | "policy.finding_not_acceptable" | "policy.personal_data_undeclared";
+      finding_id: string | null;
     };
     ExternalDatasetPolicyRead: {
       approvable: boolean;
       blockers: (components["schemas"]["ExternalDatasetPolicyBlockerRead"])[];
     };
     ExternalDatasetProvenanceCreate: {
-      contains_personal_data: boolean;
-      lawful_basis: "consent" | "contract" | "legal_obligation" | "vital_interests" | "public_task" | "legitimate_interests" | "no_personal_data";
-      license_or_terms: string;
-      permitted_purposes: ("cyber_risk_modelling" | "model_training" | "model_validation" | "reporting" | "research")[];
-      retention_until?: string | null;
       source_owner: string;
       source_uri?: string | null;
+      lawful_basis: "consent" | "contract" | "legal_obligation" | "vital_interests" | "public_task" | "legitimate_interests" | "no_personal_data";
+      permitted_purposes: ("cyber_risk_modelling" | "model_training" | "model_validation" | "reporting" | "research")[];
+      license_or_terms: string;
+      contains_personal_data: boolean;
+      retention_until?: string | null;
     };
     ExternalDatasetProvenanceRead: {
-      contains_personal_data: boolean;
-      lawful_basis: "consent" | "contract" | "legal_obligation" | "vital_interests" | "public_task" | "legitimate_interests" | "no_personal_data";
-      license_or_terms: string;
-      permitted_purposes: (string)[];
-      recorded_at: string;
-      recorded_by: string;
-      retention_until: string | null;
       source_owner: string;
       source_uri: string | null;
+      lawful_basis: "consent" | "contract" | "legal_obligation" | "vital_interests" | "public_task" | "legitimate_interests" | "no_personal_data";
+      permitted_purposes: (string)[];
+      license_or_terms: string;
+      contains_personal_data: boolean;
+      retention_until: string | null;
+      recorded_by: string;
+      recorded_at: string;
     };
     /** New version of an existing dataset file with an explicit target column (V14.6a.1). */
     ExternalDatasetReprofileCreate: {
@@ -460,188 +497,188 @@ export interface components {
       rationale: string;
     };
     ExternalDatasetReviewDecisionRead: {
-      decided_at: string;
-      decided_by: string;
-      decision: "approved" | "rejected";
       id: string;
+      decision: "approved" | "rejected";
+      decided_by: string;
+      decided_at: string;
       profile_checksum: string;
     };
     ExternalDatasetReviewHistoryRead: {
-      decisions: (components["schemas"]["ExternalDatasetReviewDecisionRead"])[];
       submission: components["schemas"]["ExternalDatasetReviewSubmissionRead"] | null;
+      decisions: (components["schemas"]["ExternalDatasetReviewDecisionRead"])[];
     };
     ExternalDatasetReviewSubmissionRead: {
-      dataset_version_id: string;
-      decided_at: string | null;
       id: string;
+      dataset_version_id: string;
+      submitted_by: string;
       profile_checksum: string;
       status: "pending" | "approved" | "rejected" | "superseded";
       submitted_at: string;
-      submitted_by: string;
+      decided_at: string | null;
     };
     ExternalDatasetValidationJobCreate: {
       dataset_name: string;
       target_column?: string | null;
     };
     ExternalDatasetValidationJobDetail: {
-      asset_id: string;
-      based_on_version_id: string | null;
-      completed_at: string | null;
-      created_at: string;
-      dataset_name: string;
-      dataset_version_id: string | null;
-      failure_code: string | null;
       id: string;
+      asset_id: string;
+      dataset_name: string;
+      target_column: string | null;
+      status: "queued" | "running" | "completed" | "error";
+      profiler_version: string;
       max_rows: number;
       outcome: "profiled" | "review_required" | "failed" | null;
-      profiler_version: string;
-      report: components["schemas"]["ExternalDatasetVersionRead"] | null;
-      started_at: string | null;
-      status: "queued" | "running" | "completed" | "error";
-      target_column: string | null;
+      failure_code: string | null;
+      dataset_version_id: string | null;
+      based_on_version_id: string | null;
       training_eligible: false;
+      created_at: string;
+      started_at: string | null;
+      completed_at: string | null;
+      report: components["schemas"]["ExternalDatasetVersionRead"] | null;
     };
     ExternalDatasetValidationJobRead: {
-      asset_id: string;
-      based_on_version_id: string | null;
-      completed_at: string | null;
-      created_at: string;
-      dataset_name: string;
-      dataset_version_id: string | null;
-      failure_code: string | null;
       id: string;
+      asset_id: string;
+      dataset_name: string;
+      target_column: string | null;
+      status: "queued" | "running" | "completed" | "error";
+      profiler_version: string;
       max_rows: number;
       outcome: "profiled" | "review_required" | "failed" | null;
-      profiler_version: string;
-      started_at: string | null;
-      status: "queued" | "running" | "completed" | "error";
-      target_column: string | null;
+      failure_code: string | null;
+      dataset_version_id: string | null;
+      based_on_version_id: string | null;
       training_eligible: false;
+      created_at: string;
+      started_at: string | null;
+      completed_at: string | null;
     };
     ExternalDatasetVersionRead: {
-      asset_id: string;
-      column_count: number | null;
-      columns: (components["schemas"]["ExternalDatasetColumnRead"])[];
-      created_at: string;
-      dataset_mode: "external";
-      detector_ruleset: string | null;
-      duplicate_row_count: number | null;
-      failure_code: string | null;
-      findings: (components["schemas"]["ExternalDatasetFindingRead"])[];
       id: string;
-      missing_cell_count: number | null;
+      asset_id: string;
       name: string;
-      policy: components["schemas"]["ExternalDatasetPolicyRead"];
-      profile_checksum: string | null;
-      profiled_at: string | null;
+      version_no: number;
+      dataset_mode: "external";
+      status: "profiled" | "review_required" | "failed" | "approved" | "rejected";
+      training_eligible: boolean;
+      target_column: string | null;
+      row_count: number | null;
+      column_count: number | null;
+      missing_cell_count: number | null;
+      duplicate_row_count: number | null;
       profiler_version: string | null;
       report_format: string | null;
-      row_count: number | null;
-      status: "profiled" | "review_required" | "failed" | "approved" | "rejected";
-      target_column: string | null;
-      training_eligible: boolean;
-      version_no: number;
+      detector_ruleset: string | null;
+      profile_checksum: string | null;
+      failure_code: string | null;
+      created_at: string;
+      profiled_at: string | null;
+      policy: components["schemas"]["ExternalDatasetPolicyRead"];
+      columns: (components["schemas"]["ExternalDatasetColumnRead"])[];
+      findings: (components["schemas"]["ExternalDatasetFindingRead"])[];
     };
     ExternalTrainingEligibilityRead: {
-      approved_mapping: components["schemas"]["ApprovedMappingSummary"] | null;
-      blockers: (components["schemas"]["TrainingBlockerRead"])[];
       dataset_version_id: string;
-      eligible: boolean;
       evaluated_at: string;
-      experimental_training_enabled: boolean;
       rule_version: string;
+      eligible: boolean;
+      blockers: (components["schemas"]["TrainingBlockerRead"])[];
+      approved_mapping: components["schemas"]["ApprovedMappingSummary"] | null;
       training_enabled: false;
+      experimental_training_enabled: boolean;
     };
     FeatureMappingColumn: {
       column: string;
-      feature_type?: "numeric" | "categorical" | "boolean" | "datetime" | null;
       role: "feature" | "target" | "identifier" | "group" | "time" | "ignore";
+      feature_type?: "numeric" | "categorical" | "boolean" | "datetime" | null;
       transform?: components["schemas"]["NumericTransform"] | components["schemas"]["CategoricalTransform"] | components["schemas"]["BooleanTransform"] | null;
     };
     FeatureMappingCreate: {
-      based_on_mapping_id?: string | null;
-      columns: (components["schemas"]["FeatureMappingColumn"])[];
       feature_schema_version: string;
-      split: components["schemas"]["FeatureMappingSplit"];
       target: components["schemas"]["FeatureMappingTarget"];
+      split: components["schemas"]["FeatureMappingSplit"];
+      columns: (components["schemas"]["FeatureMappingColumn"])[];
+      based_on_mapping_id?: string | null;
     };
     FeatureMappingDecisionCreate: {
       decision: "approve" | "reject";
+      rationale: string;
       mapping_checksum: string;
       policy_snapshot_checksum: string;
-      rationale: string;
     };
     FeatureMappingDecisionRead: {
-      decided_at: string;
-      decision: "approve" | "reject";
       id: string;
       voter_id: string;
+      decision: "approve" | "reject";
+      decided_at: string;
     };
     FeatureMappingPage: {
       items: (components["schemas"]["FeatureMappingSummary"])[];
+      total: number;
       limit: number;
       offset: number;
-      total: number;
     };
     FeatureMappingRead: {
-      approval_mode: "two_person" | "sole_holder";
-      approvals_count: number;
-      approvals_required: number;
-      based_on_mapping_id: string | null;
-      created_at: string;
-      created_by: string;
-      dataset_version_id: string;
-      decided_at: string | null;
-      decisions: (components["schemas"]["FeatureMappingDecisionRead"])[];
-      feature_schema_version: string;
-      holder_approved_by: string | null;
       id: string;
-      mapping_checksum: string;
+      dataset_version_id: string;
+      version_no: number;
+      based_on_mapping_id: string | null;
+      status: "draft" | "submitted" | "approved" | "rejected" | "superseded" | "revoked";
+      row_version: number;
+      feature_schema_version: string;
+      split_strategy: "group_time" | "group" | "time" | "random_stratified";
+      target_column: string;
+      target_kind: "binary" | "continuous";
+      positive_label: "1" | "true" | null;
       mapping_document: {
         [key: string]: unknown;
       };
+      mapping_checksum: string;
+      profile_checksum: string;
+      provenance_checksum: string | null;
       policy_snapshot: {
         [key: string]: unknown;
       } | null;
       policy_snapshot_checksum: string | null;
-      positive_label: "1" | "true" | null;
-      profile_checksum: string;
-      provenance_checksum: string | null;
+      created_by: string;
+      created_at: string;
+      updated_at: string;
+      submitted_by: string | null;
+      submitted_at: string | null;
+      decided_at: string | null;
+      superseded_by: string | null;
+      superseded_at: string | null;
       revoked_at: string | null;
       revoked_by: string | null;
-      row_version: number;
-      split_strategy: "group_time" | "group" | "time" | "random_stratified";
-      status: "draft" | "submitted" | "approved" | "rejected" | "superseded" | "revoked";
-      submitted_at: string | null;
-      submitted_by: string | null;
-      superseded_at: string | null;
-      superseded_by: string | null;
-      target_column: string;
-      target_kind: "binary" | "continuous";
-      updated_at: string;
-      version_no: number;
+      approval_mode: "two_person" | "sole_holder";
+      holder_approved_by: string | null;
+      approvals_required: number;
+      approvals_count: number;
+      decisions: (components["schemas"]["FeatureMappingDecisionRead"])[];
     };
     FeatureMappingSplit: {
-      dedup?: "exact" | "none";
-      embargo_seconds?: number;
-      fractions_percent: components["schemas"]["SplitFractions"];
-      justification?: string | null;
-      min_positive?: components["schemas"]["SplitMinimums"] | null;
-      min_rows: components["schemas"]["SplitMinimums"];
       strategy: "group_time" | "group" | "time" | "random_stratified";
+      fractions_percent: components["schemas"]["SplitFractions"];
+      embargo_seconds?: number;
+      min_rows: components["schemas"]["SplitMinimums"];
+      min_positive?: components["schemas"]["SplitMinimums"] | null;
+      dedup?: "exact" | "none";
+      justification?: string | null;
     };
     FeatureMappingSummary: {
-      approval_mode: "two_person" | "sole_holder";
-      created_at: string;
-      created_by: string;
-      decided_at: string | null;
       id: string;
-      mapping_checksum: string;
-      row_version: number;
-      split_strategy: string;
-      status: "draft" | "submitted" | "approved" | "rejected" | "superseded" | "revoked";
-      submitted_at: string | null;
       version_no: number;
+      status: "draft" | "submitted" | "approved" | "rejected" | "superseded" | "revoked";
+      row_version: number;
+      mapping_checksum: string;
+      split_strategy: string;
+      created_by: string;
+      created_at: string;
+      submitted_at: string | null;
+      decided_at: string | null;
+      approval_mode: "two_person" | "sole_holder";
     };
     FeatureMappingTarget: {
       column: string;
@@ -649,10 +686,10 @@ export interface components {
       positive_label?: "1" | "true" | null;
     };
     FeatureMappingUpdate: {
-      columns: (components["schemas"]["FeatureMappingColumn"])[];
       feature_schema_version: string;
-      split: components["schemas"]["FeatureMappingSplit"];
       target: components["schemas"]["FeatureMappingTarget"];
+      split: components["schemas"]["FeatureMappingSplit"];
+      columns: (components["schemas"]["FeatureMappingColumn"])[];
     };
     HTTPValidationError: {
       detail?: (components["schemas"]["ValidationError"])[];
@@ -668,43 +705,43 @@ export interface components {
       model_name?: string | null;
     };
     ImportFromDatasetCreated: {
-      content_sha256: string;
-      format: "json";
       import_id: string;
-      preview_url: string;
+      format: "json";
+      status: "uploaded";
       size_bytes: number;
+      content_sha256: string;
       source_dataset_version_id: string;
       source_sha256: string;
-      status: "uploaded";
       validate_url: string;
+      preview_url: string;
     };
     ImportPreview: {
-      committed_model_id: string | null;
-      content_sha256: string;
-      format: string;
       import_id: string;
+      status: string;
+      format: string;
       original_filename: string;
       size_bytes: number;
-      status: string;
+      content_sha256: string;
       validation_report: {
         [key: string]: unknown;
       } | null;
+      committed_model_id: string | null;
     };
     ImportUploaded: {
-      content_sha256: string;
-      format: string;
       import_id: string;
-      preview_url: string;
-      size_bytes: number;
+      format: string;
       status: string;
+      size_bytes: number;
+      content_sha256: string;
       validate_url: string;
+      preview_url: string;
     };
     ImportValidationAccepted: {
       import_id: string;
-      issue_count: number;
-      preview_url: string;
       status: string;
       validation_status: string;
+      preview_url: string;
+      issue_count: number;
     };
     InfrastructureReadinessCheck: {
       code: "schema" | "file_sha256" | "provenance" | "usage_rights" | "privacy_findings" | "organization";
@@ -713,20 +750,20 @@ export interface components {
     };
     /** Server checks of one dataset version for the purpose infrastructure_model. */
     InfrastructureReadinessRead: {
-      can_import: boolean;
-      checks: (components["schemas"]["InfrastructureReadinessCheck"])[];
-      dataset_version_id: string;
-      granted: boolean;
       purpose: "infrastructure_model";
-      ready: boolean;
-      records: components["schemas"]["InfrastructureRecordCounts"] | null;
       records_schema: "infrastructure-records-1.0";
+      dataset_version_id: string;
       source_sha256: string;
+      records: components["schemas"]["InfrastructureRecordCounts"] | null;
+      checks: (components["schemas"]["InfrastructureReadinessCheck"])[];
+      ready: boolean;
+      granted: boolean;
+      can_import: boolean;
     };
     InfrastructureRecordCounts: {
-      business_service?: number;
       component?: number;
       dependency?: number;
+      business_service?: number;
       service_component?: number;
     };
     LiveResponse: {
@@ -734,16 +771,16 @@ export interface components {
     };
     /** What the reviewer kept after editing the draft, and the import that carries it. */
     LlmDraftAccept: {
+      import_id: string;
       components_kept: number;
       dependencies_kept: number;
       dependencies_removed: number;
       dependencies_reversed: number;
-      import_id: string;
     };
     LlmDraftAccepted: {
-      accepted?: true;
-      import_id: string;
       job_id: string;
+      import_id: string;
+      accepted?: true;
     };
     LlmDraftJobAccepted: {
       job_id: string;
@@ -755,60 +792,60 @@ export interface components {
       detail: string;
     };
     LlmDraftJobRead: {
+      job_id: string;
+      status: "queued" | "running" | "succeeded" | "failed";
       ai_generated?: true;
       created_at: string;
-      error?: components["schemas"]["LlmDraftJobError"] | null;
-      finished_at?: string | null;
-      job_id: string;
-      result?: components["schemas"]["LlmDraftResult"] | null;
       started_at?: string | null;
-      status: "queued" | "running" | "succeeded" | "failed";
+      finished_at?: string | null;
+      result?: components["schemas"]["LlmDraftResult"] | null;
+      error?: components["schemas"]["LlmDraftJobError"] | null;
     };
     LlmDraftRequest: {
-      name?: string | null;
       text: string;
+      name?: string | null;
     };
     LlmDraftResult: {
       ai_generated?: true;
+      llm_model: string;
+      input_sha256: string;
       counts: {
         [key: string]: number;
       };
+      warnings: (string)[];
       defaults_applied: (string)[];
-      draft: {
-        [key: string]: unknown;
-      };
-      input_sha256: string;
-      llm_model: string;
       validation: {
         [key: string]: unknown;
       };
-      warnings: (string)[];
+      draft: {
+        [key: string]: unknown;
+      };
     };
     LoginRequest: {
-      password: string;
       username: string;
+      password: string;
     };
     ModelCreate: {
-      description?: string | null;
       name: string;
+      description?: string | null;
     };
     ModelUpdate: {
-      description?: string | null;
       name?: string | null;
+      description?: string | null;
     };
     ModelValidationReport: {
+      status: "valid" | "invalid";
+      model_id: string;
       counts: {
         [key: string]: number;
       };
       issues: ({
         [key: string]: unknown;
       })[];
-      model_id: string;
-      status: "valid" | "invalid";
     };
     ModelVersionCreate: {
-      description?: string | null;
       name?: string | null;
+      description?: string | null;
     };
     MonteCarloQuantiles: {
       p05?: string | null;
@@ -819,12 +856,12 @@ export interface components {
       [key: string]: unknown;
     };
     MonteCarloSummary: {
-      confidence_interval_95?: {
-        [key: string]: string;
-      } | null;
       iterations: number;
       master_seed: number;
       quantiles: components["schemas"]["MonteCarloQuantiles"];
+      confidence_interval_95?: {
+        [key: string]: string;
+      } | null;
       representative_trace?: string | null;
       zero_impact_iterations?: number | null;
       zero_impact_share?: string | null;
@@ -833,374 +870,414 @@ export interface components {
     NumericTransform: {
       kind: "numeric";
       missing: "median" | "mean" | "zero";
-      outliers: "none" | "clip" | "winsorize";
       scale: "zscore" | "minmax" | "none";
+      outliers: "none" | "clip" | "winsorize";
     };
     ParameterSetCreate: {
-      max_steps?: number;
-      mode?: "deterministic" | "monte_carlo";
       model_id: string;
-      monte_carlo_iterations?: number | null;
       name: string;
+      mode?: "deterministic" | "monte_carlo";
+      max_steps?: number;
+      step_duration_minutes?: number | string;
+      monte_carlo_iterations?: number | null;
       parameters?: {
         [key: string]: unknown;
       };
-      step_duration_minutes?: number | string;
     };
     ParameterSetPage: {
       items: (components["schemas"]["ParameterSetRead"])[];
+      total: number;
       limit: number;
       offset: number;
-      total: number;
     };
     ParameterSetRead: {
-      checksum: string | null;
-      created_at: string;
       id: string;
-      max_steps: number;
-      mode: string;
-      model_id: string;
-      monte_carlo_iterations: number | null;
-      name: string;
       organization_id: string;
+      model_id: string;
+      name: string;
+      version_no: number;
+      mode: string;
+      max_steps: number;
+      step_duration_minutes: string;
+      monte_carlo_iterations: number | null;
       parameters: {
         [key: string]: unknown;
       };
-      published_at: string | null;
+      checksum: string | null;
       status: string;
-      step_duration_minutes: string;
-      version_no: number;
+      created_at: string;
+      published_at: string | null;
     };
     PredictionCreate: {
       run_id: string;
     };
     PredictionRead: {
-      created_at: string;
-      feature_checksum: string;
       id: string;
       model_id: string;
-      predicted_impact_score: number;
-      prediction_checksum: string;
-      risk_band: string;
       run_id: string;
+      predicted_impact_score: number;
+      risk_band: string;
       validation_status: string;
+      feature_checksum: string;
+      prediction_checksum: string;
+      created_at: string;
     };
     PrepJobCreate: {
       mapping_id: string;
     };
     PrepJobPage: {
       items: (components["schemas"]["PrepJobRead"])[];
+      total: number;
       limit: number;
       offset: number;
-      total: number;
     };
     PrepJobRead: {
-      asset_sha256: string;
-      attempt: number;
-      config_checksum: string;
-      created_at: string;
-      dataset_version_id: string;
-      failure_code: "checksum_drift.mapping" | "checksum_drift.profile" | "checksum_drift.policy_snapshot" | "checksum_drift.asset" | "checksum_drift.config" | "policy.blocked" | "mapping.not_approved" | "mapping.unsupported" | "accounting.row_count_mismatch" | "accounting.sum_mismatch" | "schema.header_mismatch" | "schema.type_mismatch" | "split.group_overlap" | "split.min_rows" | "limits.rows_exceeded" | "limits.timeout" | "limits.memory" | "lease_expired" | "internal_error" | null;
-      finished_at: string | null;
       id: string;
       kind: "prepare";
-      mapping_checksum: string;
+      dataset_version_id: string;
       mapping_id: string;
+      status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
+      attempt: number;
       max_attempts: number;
-      policy_snapshot_checksum: string;
+      mapping_checksum: string;
       profile_checksum: string;
-      requested_by: string;
+      policy_snapshot_checksum: string;
+      asset_sha256: string;
+      config_checksum: string;
       result: components["schemas"]["PrepResult"] | null;
       result_checksum: string | null;
-      started_at: string | null;
-      status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
+      failure_code: "checksum_drift.mapping" | "checksum_drift.profile" | "checksum_drift.policy_snapshot" | "checksum_drift.asset" | "checksum_drift.config" | "policy.blocked" | "mapping.not_approved" | "mapping.unsupported" | "accounting.row_count_mismatch" | "accounting.sum_mismatch" | "schema.header_mismatch" | "schema.type_mismatch" | "split.group_overlap" | "split.min_rows" | "limits.rows_exceeded" | "limits.timeout" | "limits.memory" | "lease_expired" | "internal_error" | null;
+      requested_by: string;
+      created_at: string;
       updated_at: string;
+      started_at: string | null;
+      finished_at: string | null;
     };
     /** Aggregates and checksums only: no dataset values, identifiers or group values. */
     PrepResult: {
-      config_checksum: string;
-      design_width: number;
+      rows_read: number;
+      rows: components["schemas"]["PrepSplitRows"];
       excluded: {
         [key: string]: number;
       };
-      group_overlap: 0;
       groups: components["schemas"]["PrepSplitGroups"];
+      group_overlap: 0;
+      design_width: number;
       levels_per_categorical: {
         [key: string]: number;
       };
-      preprocessing_checksum: string;
-      result_checksum: string;
-      rows: components["schemas"]["PrepSplitRows"];
-      rows_read: number;
       split_checksum: string;
+      preprocessing_checksum: string;
+      config_checksum: string;
+      result_checksum: string;
     };
     PrepSplitGroups: {
-      test: number;
       total: number;
       train: number;
       validation: number;
+      test: number;
     };
     PrepSplitRows: {
-      test: number;
       train: number;
       validation: number;
+      test: number;
     };
     ProtectiveControlCreate: {
+      name: string;
       control_type: string;
       description?: string | null;
-      name: string;
+    };
+    ProtectiveControlPage: {
+      items: (components["schemas"]["ProtectiveControlRead"])[];
+      total: number;
+      limit: number;
+      offset: number;
     };
     ProtectiveControlRead: {
-      checksum: string | null;
-      control_type: string;
-      created_at: string;
-      description: string | null;
       id: string;
-      name: string;
       organization_id: string;
-      published_at: string | null;
-      status: string;
+      name: string;
+      control_type: string;
       version_no: number;
+      status: string;
+      description: string | null;
+      checksum: string | null;
+      created_at: string;
+      published_at: string | null;
     };
     PublicationDecision: {
       decision_note?: string | null;
     };
     ReadyResponse: {
-      database: string;
       status: string;
+      database: string;
     };
     RiskCreate: {
-      asset_ids?: (string)[];
-      category: "cyber" | "availability" | "confidentiality" | "integrity" | "third_party" | "compliance" | "operational";
       code: string;
-      description?: string | null;
-      model_id?: string | null;
-      owner_user_id?: string | null;
-      source_run_id?: string | null;
       title: string;
+      description?: string | null;
+      category: "cyber" | "availability" | "confidentiality" | "integrity" | "third_party" | "compliance" | "operational";
+      owner_user_id?: string | null;
+      model_id?: string | null;
+      source_run_id?: string | null;
+      asset_ids?: (string)[];
     };
     RiskDashboard: {
-      by_band: {
-        [key: string]: number;
-      };
+      total: number;
       by_status: {
         [key: string]: number;
       };
-      open_actions: number;
+      by_band: {
+        [key: string]: number;
+      };
       overdue_actions: number;
-      total: number;
+      open_actions: number;
     };
     RiskPage: {
       items: (components["schemas"]["RiskRead"])[];
+      total: number;
       limit: number;
       offset: number;
-      total: number;
     };
     RiskRead: {
-      action_count: number;
-      assessment_count: number;
-      asset_ids: (string)[];
-      category: string;
-      code: string;
-      created_at: string;
-      created_by: string;
-      description: string | null;
       id: string;
-      latest_inherent_band: string | null;
-      latest_inherent_score: number | null;
-      latest_residual_band: string | null;
-      latest_residual_score: number | null;
-      model_id: string | null;
-      open_action_count: number;
       organization_id: string;
-      owner_user_id: string | null;
-      source_run_id: string | null;
-      status: string;
+      code: string;
       title: string;
-      updated_at: string;
+      description: string | null;
+      category: string;
+      status: string;
+      owner_user_id: string | null;
+      model_id: string | null;
+      source_run_id: string | null;
       version_no: number;
+      asset_ids: (string)[];
+      latest_inherent_score: number | null;
+      latest_inherent_band: string | null;
+      latest_residual_score: number | null;
+      latest_residual_band: string | null;
+      assessment_count: number;
+      action_count: number;
+      open_action_count: number;
+      created_by: string;
+      created_at: string;
+      updated_at: string;
     };
     RiskUpdate: {
-      category?: "cyber" | "availability" | "confidentiality" | "integrity" | "third_party" | "compliance" | "operational" | null;
-      description?: string | null;
-      owner_user_id?: string | null;
-      status?: "identified" | "assessed" | "treatment_planned" | "accepted" | "closed" | null;
       title?: string | null;
+      description?: string | null;
+      category?: "cyber" | "availability" | "confidentiality" | "integrity" | "third_party" | "compliance" | "operational" | null;
+      status?: "identified" | "assessed" | "treatment_planned" | "accepted" | "closed" | null;
+      owner_user_id?: string | null;
     };
     Role: "Admin" | "Modeler" | "Analyst" | "Viewer";
     RunAccepted: {
-      correlation_id: string;
-      result_url: string;
       run_id: string;
       status: string;
       status_url: string;
+      result_url: string;
+      correlation_id: string;
     };
     RunCreate: {
-      control_set_id?: string | null;
-      include_trace?: boolean;
-      iterations?: number | null;
-      master_seed: number;
-      parameter_set_version_id: string;
       scenario_version_id: string;
+      parameter_set_version_id: string;
+      control_set_id?: string | null;
+      master_seed: number;
+      iterations?: number | null;
+      include_trace?: boolean;
     };
     RunPage: {
       items: (components["schemas"]["RunRead"])[];
+      total: number;
       limit: number;
       offset: number;
-      total: number;
     };
     RunRead: {
+      id: string;
+      model_id: string;
+      scenario_version_id: string;
+      parameter_set_version_id: string;
+      mode: string;
       control_set_id: string | null;
-      created_at: string;
+      status: string;
+      phase: string;
+      progress_percent: number;
       current_step: number | null;
+      iterations_completed: number | null;
+      iteration_count: number | null;
+      simulator_version: string;
+      impact_method_version: string;
+      master_seed: number;
+      validation_status: string;
       error: {
         [key: string]: unknown;
       } | null;
-      finished_at: string | null;
-      id: string;
-      impact_method_version: string;
-      iteration_count: number | null;
-      iterations_completed: number | null;
-      master_seed: number;
-      mode: string;
-      model_id: string;
-      parameter_set_version_id: string;
-      phase: string;
-      progress_percent: number;
-      scenario_version_id: string;
-      simulator_version: string;
-      started_at: string | null;
-      status: string;
+      created_at: string;
       updated_at: string;
-      validation_status: string;
+      started_at: string | null;
+      finished_at: string | null;
     };
     ScenarioCreate: {
-      common_cause_events?: (components["schemas"]["CommonCauseCreate"])[];
+      name: string;
       description?: string | null;
       model_id: string;
-      name: string;
-      recoveries?: (components["schemas"]["ScenarioRecoveryCreate"])[];
       seeds?: (components["schemas"]["ScenarioSeedCreate"])[];
+      recoveries?: (components["schemas"]["ScenarioRecoveryCreate"])[];
+      common_cause_events?: (components["schemas"]["CommonCauseCreate"])[];
     };
     ScenarioRecoveryCreate: {
       component_id: string;
       recovery_start_delay_steps?: number;
       recovery_time_steps?: number;
     };
+    ScenarioRecoveryRead: {
+      component_id: string;
+      recovery_start_delay_steps: number;
+      recovery_time_steps: number;
+    };
     ScenarioSeedCreate: {
       component_id: string;
-      initial_failure_probability?: number | string | null;
       initial_state: "degraded" | "failed";
       start_step?: number;
+      initial_failure_probability?: number | string | null;
+    };
+    ScenarioSeedRead: {
+      component_id: string;
+      initial_state: string;
+      start_step: number;
+      initial_failure_probability: string | null;
+    };
+    /** 0.22.0: a published scenario version with where the attack starts and how assets recover. */
+    ScenarioVersionDetail: {
+      scenario_id: string;
+      version_id: string;
+      organization_id: string;
+      model_id: string;
+      name: string;
+      description: string | null;
+      version_no: number;
+      status: string;
+      validation_status: string;
+      checksum: string | null;
+      created_at: string;
+      published_at: string | null;
+      seeds: (components["schemas"]["ScenarioSeedRead"])[];
+      recoveries: (components["schemas"]["ScenarioRecoveryRead"])[];
+      common_cause_events: (components["schemas"]["CommonCauseRead"])[];
     };
     ScenarioVersionPage: {
       items: (components["schemas"]["ScenarioVersionRead"])[];
+      total: number;
       limit: number;
       offset: number;
-      total: number;
     };
     ScenarioVersionRead: {
-      checksum: string | null;
-      created_at: string;
-      description: string | null;
+      scenario_id: string;
+      version_id: string;
+      organization_id: string;
       model_id: string;
       name: string;
-      organization_id: string;
-      published_at: string | null;
-      scenario_id: string;
+      description: string | null;
+      version_no: number;
       status: string;
       validation_status: string;
-      version_id: string;
-      version_no: number;
+      checksum: string | null;
+      created_at: string;
+      published_at: string | null;
+    };
+    ServiceComponentRead: {
+      component_id: string;
+      mandatory: boolean;
+      weight: string;
     };
     /** GET /simulation-runs/{run_id}/result: the stored result document plus fields added when read. */
     SimulationResultDocument: {
-      execution_semantics?: components["schemas"]["ExecutionSemantics"] | null;
-      impact_score: string;
-      monte_carlo?: components["schemas"]["MonteCarloSummary"] | null;
       run_id: string;
+      impact_score: string;
       validation_status: string;
+      execution_semantics?: components["schemas"]["ExecutionSemantics"] | null;
+      monte_carlo?: components["schemas"]["MonteCarloSummary"] | null;
       [key: string]: unknown;
     };
     SplitFractions: {
-      test: number;
       train: number;
       validation: number;
+      test: number;
     };
     SplitMinimums: {
-      test: number;
       train: number;
       validation: number;
+      test: number;
     };
     TrainCreate: {
-      alpha?: number;
       dataset_id: string;
       name: string;
+      alpha?: number;
     };
     TrainingBlockerRead: {
       code: string;
     };
     UserSummary: {
       id: string;
-      roles: (components["schemas"]["Role"])[];
       username: string;
+      roles: (components["schemas"]["Role"])[];
     };
     ValidationError: {
-      ctx?: {
-        [key: string]: unknown;
-      };
-      input?: {
-        [key: string]: unknown;
-      };
       loc: (string | number)[];
       msg: string;
       type: string;
+      input?: {
+        [key: string]: unknown;
+      };
+      ctx?: {
+        [key: string]: unknown;
+      };
     };
     VersionResponse: {
-      checked_at: string;
-      document_status: string;
-      environment: string;
       name: string;
       version: string;
+      document_status: string;
+      environment: string;
+      checked_at: string;
     };
     aegis_nexus__routers__infrastructure__ModelPage: {
       items: (components["schemas"]["aegis_nexus__routers__infrastructure__ModelRead"])[];
+      total: number;
       limit: number;
       offset: number;
-      total: number;
     };
     aegis_nexus__routers__infrastructure__ModelRead: {
-      archived_at: string | null;
-      checksum: string | null;
-      created_at: string;
-      created_by: string;
-      description: string | null;
       id: string;
-      name: string;
       organization_id: string;
-      published_at: string | null;
-      status: "draft" | "validating" | "published" | "archived";
-      updated_at: string;
       version_no: number;
+      status: "draft" | "validating" | "published" | "archived";
+      name: string;
+      description: string | null;
+      checksum: string | null;
+      created_by: string;
+      created_at: string;
+      updated_at: string;
+      published_at: string | null;
+      archived_at: string | null;
     };
     aegis_nexus__routers__ml__ModelPage: {
       items: (components["schemas"]["aegis_nexus__routers__ml__ModelRead"])[];
       total: number;
     };
     aegis_nexus__routers__ml__ModelRead: {
-      algorithm: string;
-      checksum: string;
-      created_at: string;
-      dataset_id: string;
-      feature_schema_version: string;
       id: string;
+      dataset_id: string;
+      name: string;
+      version_no: number;
+      status: "draft" | "published" | "archived";
+      algorithm: string;
+      feature_schema_version: string;
       metrics: {
         [key: string]: unknown;
       };
-      name: string;
+      checksum: string;
+      created_at: string;
       published_at?: string | null;
-      status: "draft" | "published" | "archived";
-      version_no: number;
     };
   };
 }

@@ -38,7 +38,7 @@ export function RunDetailPage() {
     <>
       <PageHeader
         title={`Запуск ${r.id.slice(0, 8)}`}
-        subtitle={<><Link to="/console/simulation/runs">Запуски</Link> / {r.mode} / {r.control_set_id ? 'Treated' : 'Baseline'}</>}
+        subtitle={<><Link to="/console/simulation/runs">Запуски</Link> / {r.mode === 'deterministic' ? 'пошаговый расчёт' : 'вероятностный расчёт'} / {r.control_set_id ? 'с мерами защиты' : 'без мер защиты'}</>}
         actions={
           <>
             {completed && (
@@ -67,9 +67,9 @@ export function RunDetailPage() {
             ['ID', <Id value={r.id} />],
             ['Модель', <>{labels.model(r.model_id)} <Id value={r.model_id} /></>],
             ['Сценарий', <>{labels.scenario(r.scenario_version_id)} <Id value={r.scenario_version_id} /></>],
-            ['Parameter set', <>{labels.parameterSet(r.parameter_set_version_id)} <Id value={r.parameter_set_version_id} /></>],
-            ['Control Set', r.control_set_id ? <>{labels.controlSet(r.control_set_id)} <Id value={r.control_set_id} /></> : 'Baseline'],
-            ['Master seed', <span className="mono">{r.master_seed}</span>],
+            ['Набор параметров', <>{labels.parameterSet(r.parameter_set_version_id)} <Id value={r.parameter_set_version_id} /></>],
+            ['Набор мер', r.control_set_id ? <>{labels.controlSet(r.control_set_id)} <Id value={r.control_set_id} /></> : 'без мер защиты'],
+            ['Число для повтора расчёта (seed)', <span className="mono">{r.master_seed}</span>],
             ['Итерации', r.iteration_count === null ? '—' : `${r.iterations_completed ?? 0} / ${r.iteration_count}`],
             ['Текущий шаг', r.current_step ?? '—'],
             ['Validation status', r.validation_status],

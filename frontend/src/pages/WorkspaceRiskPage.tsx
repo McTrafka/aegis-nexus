@@ -193,7 +193,7 @@ function RiskView({ riskId }: { riskId: string }) {
       <Actions risk={r} q={actions} sorted={sortedActions} today={today} currentUserId={user?.id} />
 
       <div className="grid-2">
-        <Assets state={assets} onRetry={() => (model.error ? model.refetch() : components.refetch())} />
+        <Assets state={assets} modelId={model.data?.status === 'published' ? model.data.id : null} onRetry={() => (model.error ? model.refetch() : components.refetch())} />
         <Origin risk={r} model={model} modelAllowed={modelAllowed} modelForbidden={modelForbidden} canRun={can('GET /api/v1/simulation-runs/{run_id}')} />
       </div>
 
@@ -356,7 +356,7 @@ function Actions({ risk, q, sorted, today, currentUserId }: {
 
 // ---------------------------------------------------------------- активы и происхождение
 
-function Assets({ state, onRetry }: { state: AssetsState; onRetry: () => void }) {
+function Assets({ state, onRetry, modelId }: { state: AssetsState; onRetry: () => void; modelId?: string | null }) {
   return (
     <Card title="Затронутые активы">
       <p data-testid="assets-headline">{assetsHeadline(state)}</p>
@@ -373,7 +373,7 @@ function Assets({ state, onRetry }: { state: AssetsState; onRetry: () => void })
             <ul className="asset-list" aria-label="Затронутые активы">
               {state.known.map((c) => (
                 <li key={c.id}>
-                  <span className="asset-list__name">{c.name}</span>
+                  <span className="asset-list__name">{modelId ? <Link to={workspaceUrl.asset(modelId, c.id)} title="Открыть на карте инфраструктуры">{c.name}</Link> : c.name}</span>
                   <span className="asset-list__meta">
                     {c.component_type && <span>{assetTypeLabel(c.component_type)}</span>}
                     <span title={c.criticality}>критичность: {label(CRITICALITY_LABEL, c.criticality)}</span>
@@ -408,7 +408,11 @@ function Origin({ risk, model, modelAllowed, modelForbidden, canRun }: {
     else if (model.data) {
       modelText = (
         <>
-          {model.data.name} · v{model.data.version_no}{' '}
+          {model.data.status === 'published' ? (
+            <Link to={workspaceUrl.infrastructure(model.data.id)}>{model.data.name} · v{model.data.version_no}</Link>
+          ) : (
+            <>{model.data.name} · v{model.data.version_no}</>
+          )}{' '}
           <span className="muted small" title={model.data.status}>({label(MODEL_STATUS_LABEL, model.data.status)})</span>
         </>
       );

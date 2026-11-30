@@ -1,4 +1,4 @@
-// Стимуляция кибератак (ТЗ v2.0, раздел 6) поверх API 0.13.0:
+// Моделирование кибератак (ТЗ v2.0, раздел 6):
 // сценарии = опубликованные версии сценариев, запуск = POST /simulation-runs,
 // цепочка = каскад событий последнего завершённого запуска сценария (/cascade-trace).
 
@@ -101,7 +101,7 @@ export function SimulationPage() {
     const e: Record<string, string> = {};
     const seedN = Number(seed.trim());
     if (!scenario) e.scenario = 'Выберите опубликованный сценарий';
-    if (!ps) e.ps = 'Нет опубликованного parameter set для модели сценария';
+    if (!ps) e.ps = 'Нет опубликованного набора параметров для модели сценария';
     const se = seedError(seed);
     if (se) e.seed = se;
     const ie = iterationsError(iter, ps);
@@ -114,7 +114,7 @@ export function SimulationPage() {
     const accepted = await create.mutateAsync({ body, idempotencyKey: idem.current }).catch(() => null);
     if (accepted) {
       idem.current = newIdempotencyKey();
-      toast(`Стимуляция поставлена в очередь: ${accepted.status}`);
+      toast(`Моделирование поставлено в очередь: ${accepted.status}`);
       navigate(`/console/simulation/runs/${accepted.run_id}`);
     }
   };
@@ -122,7 +122,7 @@ export function SimulationPage() {
   const runCols: Column<RunRead>[] = [
     { key: 'd', header: 'Дата и время', render: (r) => <DateTime value={r.created_at} /> },
     { key: 's', header: 'Сценарий', render: (r) => labels.scenario(r.scenario_version_id) },
-    { key: 't', header: 'Тип', render: (r) => (r.control_set_id ? <span className="tag tag--treated">Treated</span> : <span className="tag">Baseline</span>) },
+    { key: 't', header: 'Тип', render: (r) => (r.control_set_id ? <span className="tag tag--treated">с мерами</span> : <span className="tag">без мер</span>) },
     { key: 'st', header: 'Статус', render: (r) => <StatusBadge status={r.status} /> },
     { key: 'p', header: 'Прогресс', align: 'right', render: (r) => `${r.progress_percent} %` },
     { key: 'o', header: '', render: (r) => <Link to={`/console/simulation/runs/${r.id}`} className="icon-btn" aria-label={`Открыть запуск ${r.id.slice(0, 8)}`}><Icon name="chevronRight" /></Link> },
@@ -132,7 +132,7 @@ export function SimulationPage() {
 
   return (
     <>
-      <PageHeader title="Стимуляция кибератак" subtitle="Проверка устойчивости без вреда для бизнеса" />
+      <PageHeader title="Моделирование кибератак" subtitle="Проверка устойчивости без вреда для бизнеса" />
       <SubNav items={SIM_NAV} label="Подразделы: моделирование атак" />
 
       <div className="kpis">
@@ -167,7 +167,7 @@ export function SimulationPage() {
           <p className="small muted">Тип сценария (фишинг, ransomware, латеральное перемещение, DDoS) и его шаги в API 0.13.0 не передаются — показано название версии.</p>
         </Card>
 
-        <Card title="Параметры стимуляции">
+        <Card title="Параметры моделирования">
           <div>
             <div className="param-row">
               <Icon name="shieldCheck" />
@@ -177,7 +177,7 @@ export function SimulationPage() {
             <p className="small muted">Запуск выполняется на модели инфраструктуры, без воздействия на рабочие системы.</p>
             <div className="param-row">
               <Icon name="layers" />
-              <label htmlFor="sim-ps">Parameter set</label>
+              <label htmlFor="sim-ps">Набор параметров</label>
               <select id="sim-ps" value={ps?.id ?? ''} onChange={(e) => setPsId(e.target.value)}>
                 {!psOptions.length && <option value="">нет опубликованных</option>}
                 {psOptions.map((p) => <option key={p.id} value={p.id}>{p.name} · v{p.version_no} · {p.mode}</option>)}
@@ -188,20 +188,20 @@ export function SimulationPage() {
               <Icon name="shield" />
               <label htmlFor="sim-cs">Защитные контроли</label>
               <select id="sim-cs" value={csId} onChange={(e) => setCsId(e.target.value)}>
-                <option value="">Baseline (без контролей)</option>
-                {csOptions.map((c) => <option key={c.id} value={c.id}>Treated · {c.name} · v{c.version_no}</option>)}
+                <option value="">Без мер защиты</option>
+                {csOptions.map((c) => <option key={c.id} value={c.id}>С мерами · {c.name} · v{c.version_no}</option>)}
               </select>
             </div>
             <div className="param-row">
               <Icon name="cpu" />
-              <label htmlFor="sim-seed">Master seed</label>
+              <label htmlFor="sim-seed">Число для повтора расчёта (seed)</label>
               <input id="sim-seed" inputMode="numeric" value={seed} onChange={(e) => setSeed(e.target.value)} aria-invalid={!!errors.seed} />
             </div>
             {errors.seed && <div className="field__error">{errors.seed}</div>}
             <div className="param-row">
               <Icon name="history" />
-              <label htmlFor="sim-iter">Итерации (1…{iterationLimit(ps) ?? '—'})</label>
-              <input id="sim-iter" inputMode="numeric" value={iter} placeholder={ps?.monte_carlo_iterations ? `из parameter set: ${ps.monte_carlo_iterations}` : 'по умолчанию'} onChange={(e) => setIter(e.target.value)} aria-invalid={!!errors.iter} />
+              <label htmlFor="sim-iter">Повторов расчёта (1…{iterationLimit(ps) ?? '—'})</label>
+              <input id="sim-iter" inputMode="numeric" value={iter} placeholder={ps?.monte_carlo_iterations ? `как в наборе: ${ps.monte_carlo_iterations}` : 'по умолчанию'} onChange={(e) => setIter(e.target.value)} aria-invalid={!!errors.iter} />
             </div>
             {errors.iter && <div className="field__error">{errors.iter}</div>}
           </div>
@@ -210,10 +210,10 @@ export function SimulationPage() {
           <ErrorPanel error={create.error} compact />
           {can('POST /api/v1/simulation-runs') ? (
             <button type="button" className="btn btn--primary btn--block" disabled={create.isPending || !scenario} onClick={launch}>
-              {create.isPending ? <Spinner inline label="Запуск…" /> : <><Icon name="play" /> Запустить стимуляцию</>}
+              {create.isPending ? <Spinner inline label="Запуск…" /> : <><Icon name="play" /> Запустить моделирование</>}
             </button>
           ) : (
-            <Notice tone="warn">У вашей роли нет разрешения на запуск стимуляции.</Notice>
+            <Notice tone="warn">У вашей роли нет разрешения на запуск моделирования.</Notice>
           )}
         </Card>
       </div>

@@ -3,11 +3,13 @@
 // управления моделью (выбор черновиков, добавление актива, таблицы), но не другое содержание.
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { Link } from 'react-router';
 import { useComponentProvenance } from '../api/queries';
-import type { ComponentRead, DependencyRead } from '../api/types';
+import type { BusinessServiceRead, ComponentRead, DependencyRead, RiskRead } from '../api/types';
 import { assetSources } from '../lib/infrastructureDataset';
 import { assetPassport, assetTypeLabel, assetsWord, infraSummary, type LinkedAsset } from '../lib/infrastructureView';
-import { CRITICALITY_LABEL, labelCap } from '../lib/labels';
+import { BAND_LABEL, CRITICALITY_LABEL, label, labelCap } from '../lib/labels';
+import { workspaceUrl } from '../routes';
 import { impactedBy, layoutTopology, NODE_H, NODE_W } from '../lib/topology';
 import { Kpi } from './blocks';
 import { Icon, type IconName } from './Icon';
@@ -49,6 +51,8 @@ export function InfraKpis({
   totals: { components?: number; dependencies?: number };
   loadingAssets: boolean;
   loadingLinks: boolean;
+  /** Бизнес-сервисы модели (0.22.0); undefined — нет данных или права. */
+  services?: { count: number; loading: boolean };
 }) {
   const summary = infraSummary(components, deps, totals);
   const assetsReady = totals.components !== undefined;
@@ -58,6 +62,7 @@ export function InfraKpis({
       <Kpi icon="layers" label="Активы" value={assetsReady ? summary.assets : undefined} loading={loadingAssets} hint={summary.partialAssets ? `на карте первые ${components.length}` : undefined} />
       <Kpi icon="alert" label="Критические активы" tone="coral" value={assetsReady ? summary.critical : undefined} loading={loadingAssets} hint={summary.partialAssets ? `среди первых ${components.length}` : undefined} />
       <Kpi icon="network" label="Связи" tone="steel" value={linksReady ? summary.links : undefined} loading={loadingLinks} hint={summary.partialLinks ? `на карте первые ${deps.length}` : undefined} />
+      {services && <Kpi icon="building" label="Бизнес-сервисы" tone="steel" value={services.loading ? undefined : services.count} loading={services.loading} />}
     </div>
   );
 }
@@ -319,11 +324,17 @@ export function AssetPassport({
   onSelect,
   deps,
   byId,
+  services,
+  risks,
 }: {
   asset: ComponentRead | null;
   onSelect: (id: string) => void;
   deps: DependencyRead[];
   byId: Map<string, ComponentRead>;
+  /** Бизнес-сервисы модели (0.22.0); undefined — не загружены или недоступны роли. */
+  services?: readonly BusinessServiceRead[];
+  /** Риски реестра; undefined — недоступны роли. */
+  risks?: readonly RiskRead[];
 }) {
   if (!asset) return <EmptyState>Выберите актив на карте</EmptyState>;
   const p = assetPassport(asset, deps, byId);
@@ -351,7 +362,58 @@ export function AssetPassport({
       <LinkedList items={p.dependsOn} empty="Не зависит от других активов модели." onSelect={onSelect} />
       <h3 className="ws-passport__h">Что от него зависит</h3>
       <LinkedList items={p.dependents} empty="Другие активы от него не зависят." onSelect={onSelect} />
+      {services && <AssetServices assetId={asset.id} services={services} />}
+      {risks && <AssetRisks assetId={asset.id} risks={risks} />}
       <AssetSource asset={asset} />
+    </div>
+  );
+}
+
+/** Бизнес-сервисы, в которые входит актив (0.22.0): обязательный актив — без него сервис не работает. */
+function AssetServices({ assetId, services }: { assetId: string; services: readonly BusinessServiceRead[] }) {
+  const own = services
+    .map((s) => ({ s, link: s.components.find((c) => c.component_id === assetId) }))
+    .filter((x): x is { s: BusinessServiceRead; link: BusinessServiceRead['components'][number] } => !!x.link);
+  return (
+    <div data-testid="asset-services">
+      <h3 className="ws-passport__h">Бизнес-сервисы</h3>
+      {own.length ? (
+        <ul className="linked-assets">
+          {own.map(({ s, link }) => (
+            <li key={s.id}>
+              {s.name}
+              <span className="muted small"> — {link.mandatory ? 'обязательный актив' : 'вспомогательный актив'}, критичность сервиса: {label(CRITICALITY_LABEL, s.criticality)}</span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="muted small">Актив не входит в описанные бизнес-сервисы модели.</p>
+      )}
+    </div>
+  );
+}
+
+/** Риски реестра, связанные с активом: переход в карточку риска. */
+function AssetRisks({ assetId, risks }: { assetId: string; risks: readonly RiskRead[] }) {
+  const own = risks.filter((r) => r.asset_ids.includes(assetId));
+  return (
+    <div data-testid="asset-risks">
+      <h3 className="ws-passport__h">Риски</h3>
+      {own.length ? (
+        <ul className="linked-assets">
+          {own.map((r) => {
+            const band = r.latest_residual_band ?? r.latest_inherent_band;
+            return (
+              <li key={r.id}>
+                <Link to={workspaceUrl.risk(r.id)}>{r.title}</Link>
+                <span className="muted small"> — {band ? `уровень ${label(BAND_LABEL, band)}` : 'не оценён'}</span>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <p className="muted small">С этим активом риски не связаны.</p>
+      )}
     </div>
   );
 }

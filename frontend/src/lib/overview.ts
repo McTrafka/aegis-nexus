@@ -216,7 +216,9 @@ export function findComparablePair(runs: RunRead[]): { baseline: RunRead; treate
 export function workflowSteps(d: OverviewData, access: StepAccess): WorkflowStep[] {
   const models = d.models;
   const published = models?.filter((m) => m.status === 'published').length;
-  const scenarios = d.scenarios?.filter((s) => s.status === 'published').length;
+  // к запуску готовы только сценарии опубликованных моделей (сценарии архивных моделей не запускаются)
+  const launchableModels = models ? new Set(models.filter((m) => m.status === 'published').map((m) => m.id)) : null;
+  const scenarios = d.scenarios?.filter((s) => s.status === 'published' && (!launchableModels || launchableModels.has(s.model_id))).length;
   const completed = d.runs?.filter((r) => r.status === 'completed');
   const treated = completed?.filter((r) => r.control_set_id).length;
   const pair = d.runs ? findComparablePair(d.runs) : undefined;

@@ -6,7 +6,7 @@
 
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { useAllComponents, useDependencies, useModel, useModels } from '../api/queries';
+import { useAllComponents, useBusinessServices, useDependencies, useModel, useModels, useRisks } from '../api/queries';
 import type { ComponentRead, ModelRead } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import { section } from '../navigation';
@@ -38,7 +38,9 @@ export function InfrastructurePage() {
   const model = useModel(modelId);
   const comps = useAllComponents(modelId || null, !!modelId);
   const deps = useDependencies(modelId);
+  const services = useBusinessServices(modelId || null, !!modelId);
   const { can } = useAuth();
+  const risks = useRisks(can('GET /api/v1/risks'));
   const toast = useToast();
   const [adding, setAdding] = useState(false);
 
@@ -104,6 +106,7 @@ export function InfrastructurePage() {
             totals={{ components: comps.data?.total, dependencies: deps.data?.total }}
             loadingAssets={comps.isLoading}
             loadingLinks={deps.isLoading}
+            services={services.error ? undefined : { count: services.data?.total ?? 0, loading: services.isLoading }}
           />
 
           {comps.error || deps.error ? (
@@ -120,7 +123,7 @@ export function InfrastructurePage() {
                   <Topology components={components} deps={dependencies} selected={asset?.id ?? null} onSelect={(id) => set('asset', id)} />
                 </Card>
                 <Card title="Паспорт актива">
-                  <AssetPassport asset={asset} deps={dependencies} byId={byId} onSelect={(id) => set('asset', id)} />
+                  <AssetPassport asset={asset} deps={dependencies} byId={byId} onSelect={(id) => set('asset', id)} services={services.data?.items} risks={risks.data?.items.filter((r) => r.model_id === modelId)} />
                 </Card>
               </div>
 
