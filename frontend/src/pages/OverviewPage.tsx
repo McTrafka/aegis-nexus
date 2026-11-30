@@ -219,119 +219,119 @@ export function OverviewPage() {
       </div>
 
       <div className="grid-main overview-top">
-        <Card title="Требует внимания">
-          {failed.length > 0 && (
-            <ErrorPanel error={failed[0].q.error} compact onRetry={retryAll} />
-          )}
-          {attentionLoading && !attention.length ? (
-            <Spinner />
-          ) : attention.length ? (
-            <ul className="attention">
-              {attention.slice(0, ATTENTION_LIMIT).map((a) => {
-                const sev = SEVERITY[a.severity];
-                return (
-                  <li key={a.key}>
-                    <Link className="attention__row" to={a.to}>
-                      <span className={`attention__icon attention__icon--${sev.tone}`} aria-hidden="true"><Icon name={sev.icon} /></span>
-                      <span className="attention__text">
-                        <span className="attention__title">{a.title}</span>
-                        <span className="attention__meta">
-                          <span className={`attention__sev attention__sev--${sev.tone}`}>{sev.text}</span> · {a.meta}
+        <div className="overview-col">
+          <Card title="Требует внимания">
+            {failed.length > 0 && (
+              <ErrorPanel error={failed[0].q.error} compact onRetry={retryAll} />
+            )}
+            {attentionLoading && !attention.length ? (
+              <Spinner />
+            ) : attention.length ? (
+              <ul className="attention">
+                {attention.slice(0, ATTENTION_LIMIT).map((a) => {
+                  const sev = SEVERITY[a.severity];
+                  return (
+                    <li key={a.key}>
+                      <Link className="attention__row" to={a.to}>
+                        <span className={`attention__icon attention__icon--${sev.tone}`} aria-hidden="true"><Icon name={sev.icon} /></span>
+                        <span className="attention__text">
+                          <span className="attention__title">{a.title}</span>
+                          <span className="attention__meta">
+                            <span className={`attention__sev attention__sev--${sev.tone}`}>{sev.text}</span> · {a.meta}
+                          </span>
                         </span>
-                      </span>
-                      {a.console && <ToConsole />}
-                      <Icon name="chevronRight" />
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          ) : failed.length ? (
-            <EmptyState>Не удалось проверить: {failed.map((s) => s.name).join(', ')}.</EmptyState>
-          ) : (
-            <EmptyState>Срочных вопросов нет.</EmptyState>
-          )}
-          {attention.length > ATTENTION_LIMIT && (
-            <p className="small muted">Ещё {count(attention.length - ATTENTION_LIMIT, 'объект', 'объекта', 'объектов')} — в соответствующих разделах.</p>
-          )}
-          {checked.length > 0 && <p className="small muted">Проверено: {checked.map((s) => s.name).join(', ')}.</p>}
-        </Card>
+                        {a.console && <ToConsole />}
+                        <Icon name="chevronRight" />
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : failed.length ? (
+              <EmptyState>Не удалось проверить: {failed.map((s) => s.name).join(', ')}.</EmptyState>
+            ) : (
+              <EmptyState>Срочных вопросов нет.</EmptyState>
+            )}
+            {attention.length > ATTENTION_LIMIT && (
+              <p className="small muted">Ещё {count(attention.length - ATTENTION_LIMIT, 'объект', 'объекта', 'объектов')} — в соответствующих разделах.</p>
+            )}
+            {checked.length > 0 && <p className="small muted">Проверено: {checked.map((s) => s.name).join(', ')}.</p>}
+          </Card>
 
+          {canDashboard && (
+            <Card
+              title="Риски по уровню"
+              actions={
+                canRisks ? (
+                  <Link to={ROUTES.workspaceRisks} className="btn btn--sm btn--ghost">Все риски</Link>
+                ) : (
+                  <Link to={ROUTES.risks} className="btn btn--sm btn--ghost">Реестр рисков <ToConsole /></Link>
+                )
+              }
+            >
+              {dashboard.error ? (
+                <ErrorPanel error={dashboard.error} compact onRetry={() => dashboard.refetch()} />
+              ) : dashboard.isLoading ? (
+                <Spinner />
+              ) : bands && bands.total > 0 ? (
+                <ul className="bands" aria-label="Распределение рисков по текущему уровню">
+                  {bands.rows.map((b) => (
+                    <li key={b.band} className={`bands__row bands__row--${b.band}`}>
+                      <span className="bands__label">{b.label}</span>
+                      <span className="bands__bar" aria-hidden="true">
+                        <span style={{ width: `${(b.count / bands.total) * 100}%` }} />
+                      </span>
+                      <strong className="bands__count">{b.count}</strong>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <EmptyState>
+                  Риски ещё не зарегистрированы. Результат моделирования можно перенести в <Link to={ROUTES.risks}>реестр рисков <ToConsole /></Link>.
+                </EmptyState>
+              )}
+              <p className="small muted">
+                Уровень — после мер защиты, если остаточный риск оценён, иначе до мер.
+                {risks.data ? ' Принятые и закрытые риски не учитываются.' : ''}
+              </p>
+            </Card>
+          )}
+
+        </div>
         <Card title="Рабочий путь">
           <Workflow steps={steps} onRetry={retry} />
         </Card>
       </div>
 
-      <div className="grid-2">
-        {canDashboard && (
-          <Card
-            title={risks.data ? 'Активные риски по уровню' : 'Риски по уровню'}
-            actions={
-              canRisks ? (
-                <Link to={ROUTES.workspaceRisks} className="btn btn--sm btn--ghost">Все риски</Link>
-              ) : (
-                <Link to={ROUTES.risks} className="btn btn--sm btn--ghost">Реестр рисков <ToConsole /></Link>
-              )
-            }
-          >
-            {dashboard.error ? (
-              <ErrorPanel error={dashboard.error} compact onRetry={() => dashboard.refetch()} />
-            ) : dashboard.isLoading ? (
-              <Spinner />
-            ) : bands && bands.total > 0 ? (
-              <ul className="bands" aria-label="Распределение рисков по текущему уровню">
-                {bands.rows.map((b) => (
-                  <li key={b.band} className={`bands__row bands__row--${b.band}`}>
-                    <span className="bands__label">{b.label}</span>
-                    <span className="bands__bar" aria-hidden="true">
-                      <span style={{ width: `${(b.count / bands.total) * 100}%` }} />
-                    </span>
-                    <strong className="bands__count">{b.count}</strong>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <EmptyState>
-                Риски ещё не зарегистрированы. Результат моделирования можно перенести в <Link to={ROUTES.risks}>реестр рисков <ToConsole /></Link>.
-              </EmptyState>
-            )}
-            <p className="small muted">
-              Уровень — после мер защиты, если остаточный риск оценён, иначе до мер.
-              {risks.data ? ' Принятые и закрытые риски не учитываются.' : ''}
-            </p>
-          </Card>
-        )}
-
-        {canRuns && (
-          <Card title="Последние запуски" actions={<Link to={ROUTES.runs} className="btn btn--sm btn--ghost">Все запуски <ToConsole /></Link>}>
-            {runs.error ? (
-              <ErrorPanel error={runs.error} compact onRetry={() => runs.refetch()} />
-            ) : runs.isLoading ? (
-              <Spinner />
-            ) : recentRuns.length ? (
-              <ul className="runs-mini">
-                {recentRuns.map((r) => (
-                  <li key={r.id}>
-                    <Link to={workspaceUrl.run(r.id)} className="runs-mini__row">
-                      <span className="runs-mini__main">
-                        <span>{scenarioName(r.scenario_version_id)}</span>
-                        <span className="muted small">
-                          <DateTime value={r.created_at} /> · {r.mode === 'deterministic' ? 'пошаговый расчёт' : 'вероятностный расчёт'} · {r.control_set_id ? 'с мерами защиты' : 'без мер защиты'}
-                        </span>
+      {canRuns && (
+        <Card title="Последние запуски" actions={<Link to={ROUTES.runs} className="btn btn--sm btn--ghost">Все запуски <ToConsole /></Link>}>
+          {runs.error ? (
+            <ErrorPanel error={runs.error} compact onRetry={() => runs.refetch()} />
+          ) : runs.isLoading ? (
+            <Spinner />
+          ) : recentRuns.length ? (
+            <ul className="runs-mini">
+              {recentRuns.map((r) => (
+                <li key={r.id}>
+                  <Link to={workspaceUrl.run(r.id)} className="runs-mini__row">
+                    <span className="runs-mini__main">
+                      <span>{scenarioName(r.scenario_version_id)}</span>
+                      <span className="muted small">
+                        <DateTime value={r.created_at} /> · {r.mode === 'deterministic' ? 'пошаговый расчёт' : 'вероятностный расчёт'} · {r.control_set_id ? 'с мерами защиты' : 'без мер защиты'}
                       </span>
-                      <StatusBadge status={r.status} label={label(RUN_STATUS_LABEL, r.status)} />
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <EmptyState>
-                Запусков пока нет. {can('POST /api/v1/simulation-runs') && <Link to={ROUTES.workspaceNewRun}>Запустить первое моделирование</Link>}
-              </EmptyState>
-            )}
-          </Card>
-        )}
-      </div>
+                    </span>
+                    <StatusBadge status={r.status} label={label(RUN_STATUS_LABEL, r.status)} />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <EmptyState>
+              Запусков пока нет. {can('POST /api/v1/simulation-runs') && <Link to={ROUTES.workspaceNewRun}>Запустить первое моделирование</Link>}
+            </EmptyState>
+          )}
+        </Card>
+      )}
 
       <details className="sources-note">
         <summary>Какие данные показаны на этой странице</summary>

@@ -793,3 +793,6 @@ a.brand:hover { text-decoration: none; }
 
 /* обзор: карточки верхнего ряда не растягиваются по высоте соседней */
 .overview-top { align-items: start; }
+.overview-col { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; }
+.tech-details { margin-top: var(--s2); font-size: 13px; color: var(--muted); }
+.tech-details summary { cursor: pointer; }
