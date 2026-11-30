@@ -45,7 +45,7 @@
 | Backend на FastAPI | `backend/src/aegis_nexus/` | API, аутентификация и RBAC, моделирование, риски и управление наборами данных |
 | Исходный OpenAPI | `backend/src/aegis_nexus/openapi-v1.13.json` (`0.22.0-working`) | зафиксированный контракт среды выполнения |
 | Frontend на React | `frontend/` | Рабочая панель и Техническая консоль |
-| Копия контракта для frontend | `frontend/contract/openapi-0.21.0-working.json` | источник для генерации типов TypeScript |
+| Копия контракта для frontend | `frontend/contract/openapi-0.22.0-working.json` | источник для генерации типов TypeScript |
 | Миграции PostgreSQL | `migrations/` | неизменяемая история прямых миграций |
 | Конфигурация среды выполнения | `compose.yaml`, `compose.backend.yaml`, `compose.worker.yaml` | база данных, API, frontend и необязательный обработчик подготовки данных |
 | Релизные инструменты | `install_*.sh`, `scripts/` | предварительные проверки, установка, smoke-тесты, резервное копирование и проверка восстановления |
