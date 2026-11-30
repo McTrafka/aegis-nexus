@@ -775,3 +775,18 @@ a.brand:hover { text-decoration: none; }
   .run-item { grid-template-columns: minmax(0, 1fr); }
   .run-item__meta { text-align: left; }
 }
+
+/* ---------- карта зависимостей: подсветка последствий и развёрнутый вид ---------- */
+.topo-node--impacted rect { stroke: var(--accent); stroke-dasharray: 4 3; }
+.topo-expand { margin-left: auto; }
+.topo-full { width: 100vw; height: 100vh; max-width: 100vw; max-height: 100vh; margin: 0; padding: 0; border: 0; background: var(--bg); color: var(--text); }
+.topo-full::backdrop { background: rgba(0, 0, 0, 0.6); }
+.topo-full__body { display: flex; flex-direction: column; height: 100%; gap: var(--s2); padding: 16px; box-sizing: border-box; }
+.topo-full__bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); }
+.topo-full__title { font-size: 18px; }
+.topo-full__zoom { display: inline-flex; align-items: center; gap: 6px; }
+.topo-full__close { margin-left: auto; }
+.topo-full__info { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2); }
+.topo-full__viewport { flex: 1; min-height: 0; overflow: auto; border-radius: var(--r); background: var(--bg-deep); border: 1px solid var(--border); }
+.topo-full__viewport svg { display: block; margin: 0 auto; }
+.topo-full .topo-node text { font-size: 13px; }

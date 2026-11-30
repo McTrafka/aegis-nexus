@@ -81,6 +81,24 @@ describe('выбор актива и подписи', () => {
     expect(assetTypeLabel('backup storage')).toBe('Резервное копирование');
     expect(assetTypeLabel('quantum-widget')).toBe('quantum-widget');
   });
+  it('типы демо-контура тоже по-русски', () => {
+    const cases: Array<[string, string]> = [
+      ['hypervisor', 'Виртуализация'],
+      ['load_balancer', 'Балансировщик нагрузки'],
+      ['waf', 'Защита веб-приложений'],
+      ['vpn_gateway', 'VPN'],
+      ['dns', 'DNS'],
+      ['ntp', 'Служба времени'],
+      ['pki', 'Удостоверяющий центр'],
+      ['siem', 'Мониторинг безопасности'],
+      ['message_bus', 'Интеграционная шина'],
+      ['power', 'Электропитание'],
+      ['external_service', 'Внешний сервис'],
+      ['web_application', 'Приложение'],
+      ['gateway', 'Шлюз'],
+    ];
+    for (const [type, label] of cases) expect(assetTypeLabel(type)).toBe(label);
+  });
   it('склонение', () => {
     expect([1, 2, 5, 11, 21, 22].map(assetsWord)).toEqual(['1 актив', '2 актива', '5 активов', '11 активов', '21 актив', '22 актива']);
   });
