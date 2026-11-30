@@ -6,7 +6,7 @@
 
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { useAllComponents, useBusinessServices, useDependencies, useModel, useModels, useRisks } from '../api/queries';
+import { useAllComponents, useBusinessServices, useDependencies, useModelScenarioDetails, useModel, useModels, useRisks } from '../api/queries';
 import type { ComponentRead, ModelRead } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import { section } from '../navigation';
@@ -41,6 +41,7 @@ export function InfrastructurePage() {
   const services = useBusinessServices(modelId || null, !!modelId);
   const { can } = useAuth();
   const risks = useRisks(can('GET /api/v1/risks'));
+  const scenarioDetails = useModelScenarioDetails(modelId || null, can('GET /api/v1/scenarios'));
   const toast = useToast();
   const [adding, setAdding] = useState(false);
 
@@ -123,7 +124,7 @@ export function InfrastructurePage() {
                   <Topology components={components} deps={dependencies} selected={asset?.id ?? null} onSelect={(id) => set('asset', id)} />
                 </Card>
                 <Card title="Паспорт актива">
-                  <AssetPassport asset={asset} deps={dependencies} byId={byId} onSelect={(id) => set('asset', id)} services={services.data?.items} risks={risks.data?.items.filter((r) => r.model_id === modelId)} />
+                  <AssetPassport asset={asset} deps={dependencies} byId={byId} onSelect={(id) => set('asset', id)} services={services.data?.items} risks={risks.data?.items.filter((r) => r.model_id === modelId)}  scenarios={scenarioDetails.items} canLaunch={can('POST /api/v1/simulation-runs')} />
                 </Card>
               </div>
 

@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Link } from 'react-router';
 import { useComponentProvenance } from '../api/queries';
-import type { BusinessServiceRead, ComponentRead, DependencyRead, RiskRead } from '../api/types';
+import type { BusinessServiceRead, ComponentRead, DependencyRead, RiskRead, ScenarioVersionDetail } from '../api/types';
 import { assetSources } from '../lib/infrastructureDataset';
 import { assetPassport, assetTypeLabel, assetsWord, infraSummary, type LinkedAsset } from '../lib/infrastructureView';
 import { BAND_LABEL, CRITICALITY_LABEL, label, labelCap } from '../lib/labels';
@@ -326,6 +326,8 @@ export function AssetPassport({
   byId,
   services,
   risks,
+  scenarios,
+  canLaunch,
 }: {
   asset: ComponentRead | null;
   onSelect: (id: string) => void;
@@ -335,6 +337,10 @@ export function AssetPassport({
   services?: readonly BusinessServiceRead[];
   /** Риски реестра; undefined — недоступны роли. */
   risks?: readonly RiskRead[];
+  /** Опубликованные сценарии модели с составом (0.22.0); undefined — недоступны роли. */
+  scenarios?: readonly ScenarioVersionDetail[];
+  /** Можно ли запускать моделирование (ссылка на мастер с выбранным сценарием). */
+  canLaunch?: boolean;
 }) {
   if (!asset) return <EmptyState>Выберите актив на карте</EmptyState>;
   const p = assetPassport(asset, deps, byId);
@@ -363,6 +369,7 @@ export function AssetPassport({
       <h3 className="ws-passport__h">Что от него зависит</h3>
       <LinkedList items={p.dependents} empty="Другие активы от него не зависят." onSelect={onSelect} />
       {services && <AssetServices assetId={asset.id} services={services} />}
+      {scenarios && <AssetScenarios asset={asset} scenarios={scenarios} canLaunch={!!canLaunch} />}
       {risks && <AssetRisks assetId={asset.id} risks={risks} />}
       <AssetSource asset={asset} />
     </div>
@@ -388,6 +395,32 @@ function AssetServices({ assetId, services }: { assetId: string; services: reado
         </ul>
       ) : (
         <p className="muted small">Актив не входит в описанные бизнес-сервисы модели.</p>
+      )}
+    </div>
+  );
+}
+
+/** Сценарии атак, которые начинаются с актива: из паспорта можно сразу перейти к запуску. */
+function AssetScenarios({ asset, scenarios, canLaunch }: { asset: ComponentRead; scenarios: readonly ScenarioVersionDetail[]; canLaunch: boolean }) {
+  const own = scenarios.filter((s) => s.seeds.some((x) => x.component_id === asset.id) || s.common_cause_events.some((e) => e.target_component_ids.includes(asset.id)));
+  return (
+    <div data-testid="asset-scenarios">
+      <h3 className="ws-passport__h">Сценарии атак с этого актива</h3>
+      {own.length ? (
+        <ul className="linked-assets">
+          {own.map((s) => (
+            <li key={s.version_id}>
+              {canLaunch ? (
+                <Link to={workspaceUrl.newRun(new URLSearchParams({ model: asset.model_id, scenario: s.version_id }))} title="Открыть мастер запуска с этим сценарием">{s.name}</Link>
+              ) : (
+                s.name
+              )}
+              <span className="muted small"> — {s.seeds.some((x) => x.component_id === asset.id) ? 'атака начинается с этого актива' : 'актив задет общей причиной отказа'}</span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="muted small">Опубликованных сценариев, начинающихся с этого актива, нет.</p>
       )}
     </div>
   );

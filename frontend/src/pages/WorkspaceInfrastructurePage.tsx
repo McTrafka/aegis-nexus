@@ -5,7 +5,7 @@
 
 import { useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { useAllComponents, useBusinessServices, useDependencies, useModels, useRisks } from '../api/queries';
+import { useAllComponents, useBusinessServices, useDependencies, useModelScenarioDetails, useModels, useRisks } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { canReadAnyModel, canReadModelContent, rolesAllowed } from '../auth/rbac';
 import { AssetPassport, InfraKpis, MAP_HINT, Topology } from '../components/InfrastructureView';
@@ -29,6 +29,7 @@ export function WorkspaceInfrastructurePage() {
   const deps = useDependencies(contentOk && model ? model.id : '');
   const services = useBusinessServices(model?.id, contentOk);
   const risks = useRisks(can('GET /api/v1/risks'));
+  const scenarioDetails = useModelScenarioDetails(model?.id, can('GET /api/v1/scenarios'));
 
   const components = comps.data?.items ?? [];
   const dependencies = deps.data?.items ?? [];
@@ -143,7 +144,7 @@ export function WorkspaceInfrastructurePage() {
                     <Topology components={components} deps={dependencies} selected={asset?.id ?? null} onSelect={(id) => set('asset', id)} />
                   </Card>
                   <Card title="Паспорт актива">
-                    <AssetPassport asset={asset} deps={dependencies} byId={byId} onSelect={(id) => set('asset', id)} services={services.data?.items} risks={risks.data?.items.filter((r) => r.model_id === model?.id)} />
+                    <AssetPassport asset={asset} deps={dependencies} byId={byId} onSelect={(id) => set('asset', id)} services={services.data?.items} risks={risks.data?.items.filter((r) => r.model_id === model?.id)}  scenarios={scenarioDetails.items} canLaunch={can('POST /api/v1/simulation-runs')} />
                   </Card>
                 </div>
               )}

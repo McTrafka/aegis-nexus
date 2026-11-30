@@ -1,11 +1,12 @@
 // TanStack Query поверх типизированного клиента (src/api/client.ts).
 
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { config } from '../config';
 import { pollInterval } from '../lib/runOutcome';
 import { shouldPoll } from '../lib/explanation';
 import { api, type ExportFormat, type ExternalDatasetListQuery, type FeatureMappingListQuery } from './client';
 import type {
+  ScenarioVersionDetail,
   ComparisonCreate,
   ControlSetCreate,
   ProtectiveControlCreate,
@@ -204,6 +205,27 @@ export const useScenarioVersion = (scenarioId: string | null | undefined, versio
     enabled: enabled && !!scenarioId && !!versionId,
     staleTime: 5 * 60_000,
   });
+/**
+ * Состав всех опубликованных сценариев модели (0.22.0) — чтобы найти сценарии, начинающиеся с актива.
+ * Ответы кэшируются по тому же ключу, что и useScenarioVersion.
+ */
+export function useModelScenarioDetails(modelId: string | null | undefined, enabled = true) {
+  const scenarios = useScenarios(enabled && !!modelId);
+  const own = (scenarios.data?.items ?? []).filter((s) => s.model_id === modelId);
+  const details = useQueries({
+    queries: own.map((s) => ({
+      queryKey: qk.scenarioVersion(s.scenario_id, s.version_id),
+      queryFn: ({ signal }: { signal: AbortSignal }) => api.scenarios.version(s.scenario_id, s.version_id, signal),
+      enabled: enabled && !!modelId,
+      staleTime: 5 * 60_000,
+    })),
+  });
+  return {
+    isLoading: scenarios.isLoading || details.some((d) => d.isLoading),
+    items: details.flatMap((d) => (d.data ? [d.data as ScenarioVersionDetail] : [])),
+  };
+}
+
 /** Эффекты набора мер: какая мера на какой актив действует (0.22.0). */
 export const useControlSetEffects = (controlSetId: string | null | undefined, enabled = true) =>
   useQuery({
