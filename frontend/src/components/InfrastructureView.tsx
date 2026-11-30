@@ -129,7 +129,7 @@ function TopologySvg({
           <title>{`${n.label} — ${n.sub}${n.critical ? ', критический' : ''}`}</title>
           <rect width={NODE_W} height={NODE_H} rx={10} />
           <text x={12} y={23}>{trunc(n.label, 22)}</text>
-          <text x={12} y={41} className="topo-node__sub">{trunc(n.sub, n.critical ? 17 : 24)}</text>
+          <text x={12} y={41} className="topo-node__sub">{trunc(n.sub, n.critical ? 13 : 24)}</text>
           {n.critical && <text x={NODE_W - 10} y={41} textAnchor="end" className="topo-crit">критич.</text>}
         </g>
       ))}
