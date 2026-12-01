@@ -69,6 +69,8 @@ def read_input(source: Path, rules: dict[str, Any]) -> tuple[dict[str, bytes], d
     """The six CSV files and the JSON file as bytes, plus the archive description for the manifest."""
     wanted = [*rules["input"]["csv_files"], rules["input"]["json_file"]]
     files: dict[str, bytes] = {}
+    if not source.exists():
+        raise KzConversionError("input.not_found")
     if source.is_dir():
         for name in wanted:
             path = source / name
@@ -84,9 +86,11 @@ def read_input(source: Path, rules: dict[str, Any]) -> tuple[dict[str, bytes], d
                     if name not in names:
                         raise KzConversionError("input.file_missing", file=name)
                     files[name] = archive_file.read(names[name])
+            archive = {"name": source.name, "sha256": sha256(source.read_bytes()).hexdigest()}
         except zipfile.BadZipFile as exc:
             raise KzConversionError("input.not_an_archive") from exc
-        archive = {"name": source.name, "sha256": sha256(source.read_bytes()).hexdigest()}
+        except OSError as exc:
+            raise KzConversionError("input.unreadable") from exc
     return files, {"archive": archive, "files": {name: sha256(files[name]).hexdigest() for name in sorted(files)}}
 
 

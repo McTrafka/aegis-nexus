@@ -248,6 +248,14 @@ def test_cli_exit_codes(tmp_path, capsys) -> None:
     assert kz.main([]) == 2
 
 
+def test_cli_refuses_missing_or_unreadable_input_without_traceback(tmp_path, capsys) -> None:
+    assert kz.main([str(tmp_path / "typo.zip"), str(tmp_path / "out")]) == 1
+    assert "refused: input.not_found" in capsys.readouterr().err
+    (tmp_path / "dir-input").mkdir()
+    assert kz.main([str(tmp_path / "dir-input"), str(tmp_path / "out2")]) == 1
+    assert "input.file_missing" in capsys.readouterr().err
+
+
 def test_rules_file_is_versioned_and_complete() -> None:
     rules, digest = kz.load_rules()
     assert rules["rules_version"] == "kz-infra-1.0" and len(digest) == 64
