@@ -1,0 +1,76 @@
+{
+  "rules_version": "kz-infra-1.0",
+  "label": "synthetic_demo",
+  "applies_to": "Структура синтетического демонстрационного архива «Инфраструктура KZ» (dataset_version aegis-infrastructure-kz-1.0): шесть CSV и infrastructure_kz.json.",
+  "decision": "Project Lead, 2026-11-30: правила для пилота. Числа — допущения модели, а не свойства, измеренные в инфраструктуре (NIST SP 800-30 r1: допущения и ограничения оценки риска фиксируются).",
+  "output_format": "infrastructure-records-1.0",
+  "input": {
+    "csv_files": {
+      "infrastructure_profiles_kz.csv": ["profile_id", "profile_name_ru", "city_ru", "country_code", "graph_family_id", "graph_snapshot_id", "asset_count", "dependency_count", "service_count", "service_asset_count", "matching_run_count", "source_type"],
+      "infrastructure_assets_kz.csv": ["asset_id", "profile_id", "asset_name_ru", "component_type", "component_type_ru", "zone_ru", "criticality", "criticality_ru", "incoming_dependency_count", "has_redundancy", "recovery_time_steps", "city_ru", "source_type"],
+      "infrastructure_dependencies_kz.csv": ["dependency_id", "profile_id", "provider_asset_id", "dependent_asset_id", "dependency_type_ru", "source_type"],
+      "infrastructure_services_kz.csv": ["service_id", "profile_id", "service_name_ru", "criticality_ru", "rto_target_minutes", "rpo_target_minutes", "source_type"],
+      "infrastructure_service_assets_kz.csv": ["link_id", "profile_id", "service_id", "asset_id", "required_flag", "source_type"],
+      "infrastructure_kz_context_kz.csv": ["metric_id", "metric_name_ru", "year", "value", "unit_ru", "geography_ru", "source_id", "source_url"]
+    },
+    "json_file": "infrastructure_kz.json",
+    "json_tables": {
+      "profiles": "infrastructure_profiles_kz.csv",
+      "assets": "infrastructure_assets_kz.csv",
+      "dependencies": "infrastructure_dependencies_kz.csv",
+      "services": "infrastructure_services_kz.csv",
+      "service_assets": "infrastructure_service_assets_kz.csv",
+      "kz_context": "infrastructure_kz_context_kz.csv"
+    },
+    "source_type": "synthetic"
+  },
+  "vocabularies": {
+    "criticality": {"critical": "Критическая", "high": "Высокая", "medium": "Средняя", "low": "Низкая"},
+    "dependency_type_ru": {"Жесткая зависимость": "hard", "Мягкая зависимость": "soft"},
+    "boolean": ["true", "false"]
+  },
+  "assumptions": {
+    "dependency_weight": {"hard": "1.0", "soft": "0.5"},
+    "dependency_delay_steps": 1,
+    "dependency_propagation_probability": null,
+    "service_component_weight": "1.0",
+    "service_component_mandatory": "required_flag без изменений"
+  },
+  "mapping": {
+    "component": {"external_key": "asset_id", "name": "asset_name_ru", "component_type": "component_type", "criticality": "criticality"},
+    "dependency": {"provider_id": "provider_asset_id", "dependent_id": "dependent_asset_id", "dependency_type": "dependency_type_ru"},
+    "business_service": {"external_key": "service_id", "name": "service_name_ru", "criticality": "criticality_ru", "rto_target_minutes": "rto_target_minutes", "rpo_target_minutes": "rpo_target_minutes"},
+    "service_component": {"service_id": "service_id", "component_id": "asset_id", "mandatory": "required_flag"}
+  },
+  "one_model_per": "profile_id",
+  "unused_fields": {
+    "infrastructure_assets_kz.csv": ["component_type_ru", "zone_ru", "criticality_ru", "incoming_dependency_count", "has_redundancy", "recovery_time_steps", "city_ru", "source_type"],
+    "infrastructure_dependencies_kz.csv": ["dependency_id", "source_type"],
+    "infrastructure_services_kz.csv": ["source_type"],
+    "infrastructure_service_assets_kz.csv": ["link_id", "source_type"],
+    "infrastructure_profiles_kz.csv": ["city_ru", "country_code", "graph_family_id", "graph_snapshot_id", "asset_count", "dependency_count", "service_count", "service_asset_count", "matching_run_count", "source_type"],
+    "infrastructure_kz_context_kz.csv": ["metric_id", "metric_name_ru", "year", "value", "unit_ru", "geography_ru", "source_id", "source_url"]
+  },
+  "not_modelled": {
+    "recovery_time_steps": "Время восстановления актива не входит в модель импорта; перенос в параметры сценария — отдельная задача.",
+    "has_redundancy": "Группы резервирования не создаются: состав групп и режим в архиве не указаны."
+  },
+  "checks": [
+    "заголовки шести CSV совпадают с правилами",
+    "source_type = synthetic во всех строках",
+    "идентификаторы уникальны",
+    "зависимости: оба актива существуют и принадлежат профилю строки; нет петель, дублей пар и циклов",
+    "связи сервис — актив: сервис и актив существуют в профиле строки; пары не повторяются; у каждого сервиса есть актив",
+    "словари: criticality и criticality_ru согласованы, тип зависимости и признаки true/false известны",
+    "incoming_dependency_count совпадает с числом входящих зависимостей",
+    "итоги профилей совпадают с числом строк",
+    "записи JSON совпадают с записями CSV"
+  ],
+  "limitations": [
+    "Модели синтетические демонстрационные; числовые веса и задержка — допущения, а не измерения.",
+    "Расчёт доступности сервиса усредняет веса связей и не применяет mandatory как правило полного отказа сервиса.",
+    "Время восстановления и резервирование активов в модель не перенесены.",
+    "Архив не содержит целевой колонки для ML и не является обучающим набором."
+  ],
+  "ml_target": null
+}

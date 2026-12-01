@@ -6,7 +6,7 @@ from typing import Any
 
 
 SIMULATOR_NAME = "AEGIS Simulation Engine"
-SIMULATOR_VERSION = "0.10.0"
+SIMULATOR_VERSION = "0.11.0"
 IMPACT_METHOD_VERSION = "IMPACT-1.0"
 
 _CRITICALITY_WEIGHT = {
@@ -307,13 +307,21 @@ def run_deterministic(
 
     for service in services:
         links = links_by_service.get(service["id"], [])
+        external_key = service["external_key"]
+        service_impact_step: int | None = None
+        recovery_step: int | None = None
+        recovery_minutes: int | None = None
         if not links:
             availability = Decimal("1")
-            warnings.append(f"business service {service['external_key']} has no component mapping")
+            warnings.append(f"business service {external_key} has no component mapping")
         else:
             total_link_weight = sum((_decimal(item["weight"]) for item in links), Decimal("0"))
-            if not total_link_weight:
-                total_link_weight = Decimal(len(links))
+            equal_weights = not total_link_weight
+            if equal_weights:
+                warnings.append(
+                    f"business service {external_key} has only zero-weight component links; "
+                    "equal weights used"
+                )
             available_sum = Decimal("0")
             grouped: dict[Any, list[dict[str, Any]]] = defaultdict(list)
             direct: list[dict[str, Any]] = []
@@ -323,18 +331,17 @@ def run_deterministic(
                 else:
                     grouped[link["redundancy_group_id"]].append(link)
             for link in direct:
-                weight = _decimal(link["weight"])
-                if not weight:
-                    weight = Decimal("1")
+                weight = Decimal("1") if equal_weights else _decimal(link["weight"])
                 component_value = sum(
                     (Decimal("1") - _STATE_SEVERITY[item] for item in history[link["component_id"]]),
                     Decimal("0"),
                 ) / samples
                 available_sum += weight * component_value
             for group_id, group_links in grouped.items():
-                weight = sum((_decimal(item["weight"]) for item in group_links), Decimal("0"))
-                if not weight:
+                if equal_weights:
                     weight = Decimal(len(group_links))
+                else:
+                    weight = sum((_decimal(item["weight"]) for item in group_links), Decimal("0"))
                 if group_id not in groups_by_id:
                     warnings.append(f"redundancy group {group_id} is missing")
                     group_value = Decimal("0")
@@ -344,24 +351,55 @@ def run_deterministic(
                         Decimal("0"),
                     ) / samples
                 available_sum += weight * group_value
+            if equal_weights:
+                total_link_weight = Decimal(len(links))
             availability = max(Decimal("0"), min(Decimal("1"), available_sum / total_link_weight))
 
-        linked_recoveries = [
-            first_recovery[item["component_id"]]
-            for item in links
-            if first_recovery[item["component_id"]] is not None
-        ]
-        recovery_step = max(linked_recoveries) if linked_recoveries else None
+            def group_up(group_id: Any, step: int) -> bool:
+                return group_id in groups_by_id and group_availability(group_id, step) == Decimal("1")
+
+            def link_up(link: dict[str, Any], step: int) -> bool:
+                return component_availability_at(link["component_id"], step) == Decimal("1")
+
+            has_mandatory = any(link.get("mandatory") for link in links)
+            mandatory_direct = [
+                link for link in direct if link.get("mandatory")
+            ]
+            mandatory_groups = [
+                group_id
+                for group_id, group_links in grouped.items()
+                if any(link.get("mandatory") for link in group_links)
+            ]
+
+            def impaired_at(step: int) -> bool:
+                if has_mandatory:
+                    return any(not link_up(link, step) for link in mandatory_direct) or any(
+                        not group_up(group_id, step) for group_id in mandatory_groups
+                    )
+                return not (
+                    any(link_up(link, step) for link in direct)
+                    or any(group_up(group_id, step) for group_id in grouped)
+                )
+
+            impaired_steps = [step for step in range(max_steps + 1) if impaired_at(step)]
+            if impaired_steps:
+                service_impact_step = impaired_steps[0]
+                if impaired_steps[-1] == max_steps:
+                    warnings.append(
+                        f"business service {external_key} is not restored by the end of the scenario"
+                    )
+                else:
+                    recovery_step = impaired_steps[-1] + 1
+                    recovery_minutes = int(
+                        Decimal(recovery_step - service_impact_step) * step_duration_minutes
+                    )
         service_results.append(
             {
                 "service_id": service["id"],
                 "availability": availability,
-                "simulated_recovery_minutes": (
-                    int(Decimal(recovery_step) * step_duration_minutes)
-                    if recovery_step is not None
-                    else None
-                ),
-                "simulated_data_loss_minutes": 0,
+                "simulated_recovery_minutes": recovery_minutes,
+                "simulated_data_loss_minutes": None,
+                "first_impact_step": service_impact_step,
                 "first_recovery_step": recovery_step,
                 "rto_target_minutes": service.get("rto_target_minutes"),
                 "rpo_target_minutes": service.get("rpo_target_minutes"),
@@ -380,6 +418,9 @@ def run_deterministic(
             f"propagation threshold={propagation_threshold}",
             "IMPACT-1.0 is a criticality-weighted time-severity score",
             "redundancy affects mapped business-service availability",
+            "data loss (RPO) is not modelled: simulated_data_loss_minutes is null",
+            "service recovery time is outage duration from first service impairment; "
+            "a service is restored only when all mandatory links are up",
         ],
         "aggregates": {
             "component_count": len(components),

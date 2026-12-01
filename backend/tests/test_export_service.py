@@ -16,7 +16,7 @@ def test_result_exports_are_stable_and_tabular() -> None:
         "impact_score": "12.5",
         "validation_status": "synthetic_only",
         "seed": 99,
-        "simulator": {"version": "0.10.0"},
+        "simulator": {"version": "0.11.0"},
         "monte_carlo": {"quantiles": {"p50": "10", "p90": "20", "p95": "25"}},
         "component_results": [
             {"component_id": "component-1", "final_state": "failed", "failure_frequency": "0.5"}
@@ -103,3 +103,20 @@ def test_result_csv_labels_a_deterministic_run() -> None:
     assert metrics[("summary", "execution_semantics")] == "conditional_on_initial_failures"
     assert not any(record == "monte_carlo" for record, _ in metrics)
     assert ("quantile", "p05") not in metrics
+
+
+def test_result_csv_marks_missing_data_loss_as_not_computed() -> None:
+    document = {
+        "run_id": "run-1",
+        "service_results": [
+            {
+                "service_id": "service-1",
+                "availability": "0.8",
+                "simulated_recovery_minutes": 3,
+                "simulated_data_loss_minutes": None,
+            }
+        ],
+    }
+    rows = list(csv.DictReader(io.StringIO(result_csv_export(document).decode())))
+    loss = [r for r in rows if r["metric"] == "simulated_data_loss_minutes"]
+    assert [r["value"] for r in loss] == ["not_computed"]

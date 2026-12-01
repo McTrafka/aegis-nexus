@@ -1,0 +1,20 @@
+# AEGIS NEXUS — LAN hardening overlay (audit 2026-12-01).
+#
+#   docker compose --env-file .env -f compose.yaml -f compose.backend.yaml -f compose.lan-hardening.yaml ...
+#
+# The base files stay unchanged. This overlay only narrows the API publication from
+# 192.168.1.192:8000 to the host loopback: the web UI reaches the API through the nginx
+# proxy of the frontend container on the internal Docker network (aegis-edge), so nothing
+# in the LAN needs :8000 directly. Host-side checks keep working on 127.0.0.1:8000, and an
+# operator can debug with `ssh -L 8000:127.0.0.1:8000 <vm>`.
+#
+# firewalld zones do not filter ports published by Docker, so the port has to be removed
+# here, not in firewalld. `!override` needs Docker Compose >= 2.24.4.
+#
+# Use instead of compose.cloud.yaml, not together with it: compose.cloud.yaml already removes
+# every published port of api and frontend.
+
+services:
+  api:
+    ports: !override
+      - "127.0.0.1:8000:8000"

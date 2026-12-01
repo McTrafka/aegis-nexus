@@ -228,6 +228,7 @@ jobs:
         run: |
           sudo cat .e2e-work/pilot/pilot-chain-evidence.json || true
           for phase in main revoked foreign; do sudo cat ".e2e-work/pilot/pilot-dataset-evidence-$phase.json" || true; done
+          sudo cat .e2e-work/pilot/kz-conversion-evidence.json || true
 
       - name: Upload pilot chain evidence
         if: always()
@@ -237,6 +238,8 @@ jobs:
           path: |
             .e2e-work/pilot/pilot-chain-evidence.json
             .e2e-work/pilot/pilot-dataset-evidence-*.json
+            .e2e-work/pilot/kz-conversion-evidence.json
+            .e2e-work/pilot/kz/out/manifest.json
           if-no-files-found: ignore
           retention-days: 14
 
@@ -691,8 +694,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/baseline"
           git archive "$BASELINE_COMMIT" | tar -x -C "$RUNNER_TEMP/baseline"
           grep -q 'app_version: str = "0.16.0-working"' "$RUNNER_TEMP/baseline/backend/src/aegis_nexus/settings.py"
-          python -m pip install --quiet -r backend/requirements-resolved.txt -r backend/requirements-dev.txt
-          cmp backend/requirements-resolved.txt "$RUNNER_TEMP/baseline/backend/requirements-resolved.txt"
+          # The baseline suites run against the release's own pinned dependencies (what its
+          # image ships), so a dependency bump on this branch does not change what is tested.
+          python -m pip install --quiet -r "$RUNNER_TEMP/baseline/backend/requirements-resolved.txt" -r "$RUNNER_TEMP/baseline/backend/requirements-dev.txt"
 
       - name: 0.16.0 PostgreSQL suites on 0001-0013 (API, governance, mapping, preparation, worker)
         working-directory: ${{ runner.temp }}/baseline/backend
@@ -876,8 +880,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/baseline"
           git archive "$BASELINE_COMMIT" | tar -x -C "$RUNNER_TEMP/baseline"
           grep -q 'app_version: str = "0.16.1-working"' "$RUNNER_TEMP/baseline/backend/src/aegis_nexus/settings.py"
-          python -m pip install --quiet -r backend/requirements-resolved.txt -r backend/requirements-dev.txt
-          cmp backend/requirements-resolved.txt "$RUNNER_TEMP/baseline/backend/requirements-resolved.txt"
+          # The baseline suites run against the release's own pinned dependencies (what its
+          # image ships), so a dependency bump on this branch does not change what is tested.
+          python -m pip install --quiet -r "$RUNNER_TEMP/baseline/backend/requirements-resolved.txt" -r "$RUNNER_TEMP/baseline/backend/requirements-dev.txt"
 
       - name: 0.16.1 PostgreSQL suites on 0001-0014 (API, governance, mapping, preparation, worker)
         working-directory: ${{ runner.temp }}/baseline/backend

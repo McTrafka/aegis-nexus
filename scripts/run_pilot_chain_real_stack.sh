@@ -8,7 +8,8 @@
 # server checks -> import -> model -> Monte Carlo, refusals (ordinary Admin, Modeler, open finding, purpose,
 # retention), the revocation of the right (new import and earlier commit refused) and, after switching the
 # active organization, another organization (404); finally the asset source and the readiness card in a real
-# browser. Nothing is mocked; data is synthetic.
+# browser. Then the KZ archive converter on a synthetic copy of the archive structure: four outputs through
+# validate -> preview -> commit (scripts/kz_conversion_e2e.py). Nothing is mocked; data is synthetic.
 # No worker, no LLM, no training.
 # Requires Docker. Run from the repository root:
 #   bash scripts/run_pilot_chain_real_stack.sh      # exit code = test exit code
@@ -95,6 +96,16 @@ if [ "$rc" = 0 ]; then
   switch_org "E2E synthetic org" || { echo "FAIL: could not switch the organization back" >&2; exit 1; }
   # granted again for the browser check (the readiness card offers the import only to this account)
   grant_right grant || { echo "FAIL: could not grant the right again" >&2; exit 1; }
+  if [ "$rc" != 0 ]; then echo "---- API log (tail)" >&2; docker logs "$API" 2>&1 | tail -80 >&2; fi
+fi
+if [ "$rc" = 0 ]; then
+  # KZ archive converter on a SYNTHETIC copy of the archive structure (no real archive row anywhere): generate and
+  # convert inside the API container, then every output through validate -> preview -> commit (scripts/kz_conversion_e2e.py).
+  docker exec "$API" sh -c 'rm -rf /work/kz && mkdir -p /work/kz && python backend/tests/kz_synthetic.py /work/kz/archive.zip >/dev/null && python -m aegis_nexus.kz_infrastructure /work/kz/archive.zip /work/kz/out && chmod -R a+rX /work/kz' \
+    || { echo "FAIL: KZ conversion" >&2; rc=1; }
+  if [ "$rc" = 0 ]; then
+    docker run --rm --network "$NET" -v "$ROOT:/repo:ro" -v "$WORK_ABS:/work" -w /repo       -e AEGIS_PILOT_API="http://$API:8000" -e AEGIS_E2E_WORK=/work "$PY_IMAGE" python -I scripts/kz_conversion_e2e.py || rc=$?
+  fi
   if [ "$rc" != 0 ]; then echo "---- API log (tail)" >&2; docker logs "$API" 2>&1 | tail -80 >&2; fi
 fi
 if [ "$rc" = 0 ]; then
