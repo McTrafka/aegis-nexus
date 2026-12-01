@@ -38,6 +38,9 @@ export function LoginPage() {
   });
 
   useEffect(() => setFocus('username'), [setFocus]);
+  useEffect(() => {
+    document.title = 'Вход · AEGIS NEXUS';
+  }, []);
 
   if (state === 'authenticated') return <Navigate to={next} replace />;
 
@@ -52,6 +55,9 @@ export function LoginPage() {
     }
   });
 
+  /** Связывает поле с текстом ошибки поля и общей ошибкой входа. */
+  const describedBy = (fieldError: boolean, fieldErrorId: string) =>
+    [fieldError ? fieldErrorId : null, error ? 'login-error' : null].filter(Boolean).join(' ') || undefined;
   const invalidCreds = isApiError(error) && (error.status === 401 || error.status === 400);
 
   return (
@@ -66,13 +72,13 @@ export function LoginPage() {
         </div>
 
         {reason === 'expired' && <Notice tone="warn">Сессия истекла. Войдите снова.</Notice>}
-        {invalidCreds ? <Notice tone="error">Неверный логин или пароль.</Notice> : error ? <ErrorPanel error={error} compact /> : null}
+        {invalidCreds ? <div id="login-error"><Notice tone="error">Неверный логин или пароль.</Notice></div> : error ? <div id="login-error"><ErrorPanel error={error} compact /></div> : null}
 
         <Field label="Логин" htmlFor="username" error={formState.errors.username?.message}>
-          <input id="username" autoComplete="username" {...register('username')} aria-invalid={!!formState.errors.username} />
+          <input id="username" autoComplete="username" {...register('username')} aria-invalid={!!formState.errors.username} aria-describedby={describedBy(!!formState.errors.username, 'username-error')} />
         </Field>
         <Field label="Пароль" htmlFor="password" error={formState.errors.password?.message}>
-          <input id="password" type="password" autoComplete="current-password" {...register('password')} aria-invalid={!!formState.errors.password} />
+          <input id="password" type="password" autoComplete="current-password" {...register('password')} aria-invalid={!!formState.errors.password} aria-describedby={describedBy(!!formState.errors.password, 'password-error')} />
         </Field>
 
         <button type="submit" className="btn btn--primary btn--block" disabled={formState.isSubmitting || state === 'loading'}>

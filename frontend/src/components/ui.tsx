@@ -321,7 +321,7 @@ export function Field({ label, error, hint, children, htmlFor }: { label: string
       <label htmlFor={htmlFor}>{label}</label>
       {children}
       {hint && !error && <div className="field__hint">{hint}</div>}
-      {error && <div className="field__error" role="alert">{error}</div>}
+      {error && <div className="field__error" id={`${htmlFor}-error`} role="alert">{error}</div>}
     </div>
   );
 }
