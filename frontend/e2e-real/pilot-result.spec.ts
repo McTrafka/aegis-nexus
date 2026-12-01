@@ -42,7 +42,7 @@ test('Monte Carlo: p05, p10 and the zero-impact share; older result: «нет д
   await page.goto(`/workspace/simulations/${runs!.monte_carlo_run}`);
   const shape = page.getByTestId('mc-shape');
   await expect(shape).toBeVisible({ timeout: 30_000 });
-  await expect(shape).toContainText('Итерации без влияния');
+  await expect(shape).toContainText('Повторы без последствий');
   await expect(shape).toContainText(`(${n} из ${total})`);
   await expect(shape).toContainText('Лёгкий исход (p05)');
   await expect(shape).not.toContainText('нет данных');
@@ -50,7 +50,7 @@ test('Monte Carlo: p05, p10 and the zero-impact share; older result: «нет д
 
   // the same result in the technical console
   await page.goto(`/console/simulation/runs/${runs!.monte_carlo_run}`);
-  await expect(page.getByText('Итерации без влияния')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText('Повторы без последствий')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText(`(${n} из ${total})`)).toBeVisible();
   await expect(page.locator('.stat__label', { hasText: /^p05$/ })).toBeVisible();
   await expect(page.locator('.stat__label', { hasText: /^p10$/ })).toBeVisible();
@@ -61,7 +61,7 @@ test('Monte Carlo: p05, p10 and the zero-impact share; older result: «нет д
   await expect(legacy).toBeVisible({ timeout: 30_000 });
   await expect(legacy.getByText('нет данных')).toHaveCount(3);
   await page.goto(`/console/simulation/runs/${runs!.legacy_run}`);
-  await expect(page.getByText('Итерации без влияния')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText('Повторы без последствий')).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('.stat__value', { hasText: /^нет данных$/ })).toHaveCount(3);
 
   // exports: the new rows for the new result, empty values for the older one
@@ -86,7 +86,7 @@ test('deterministic: labelled as conditional on the initial failures (wizard, re
 
   await page.goto(`/console/simulation/runs/${runs!.deterministic_run}`);
   await expect(page.getByTestId('deterministic-semantics')).toContainText(DETERMINISTIC_PHRASE, { timeout: 30_000 });
-  await expect(page.getByText('Итерации без влияния')).toHaveCount(0);
+  await expect(page.getByText('Повторы без последствий')).toHaveCount(0);
 
   const query = new URLSearchParams({
     model: String(runs!.model_id), scenario: String(runs!.scenario_version_id),
