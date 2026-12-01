@@ -3,6 +3,7 @@
 // approval берутся из существующих операций profiles и review-history по строке. Поля uploader
 // в ExternalDatasetAssetRead нет — колонки «Загрузил» нет.
 
+import { useMemo } from 'react';
 import { useSearchParams } from 'react-router';
 import { useExternalProfiles, useExternalUploads, useReviewHistory } from '../api/queries';
 import type { ExternalDatasetAssetRead, ExternalDatasetAssetStatus, ExternalDatasetVersionRead } from '../api/types';
@@ -46,8 +47,8 @@ function ApprovalCell({ asset }: { asset: Asset }) {
   return <span>{approvalLabel(latest?.status ?? asset.status, summary)}</span>;
 }
 
-const columns: Column<Asset>[] = [
-  { key: 'file', header: 'Файл', render: (a) => <strong>{a.original_filename}</strong> },
+const buildColumns = (onOpen: (assetId: string) => void): Column<Asset>[] => [
+  { key: 'file', header: 'Файл', render: (a) => <button type="button" className="linklike" onClick={() => onOpen(a.id)} aria-label={`Открыть датасет ${a.original_filename}`}><strong>{a.original_filename}</strong></button> },
   { key: 'fmt', header: 'Формат', render: (a) => a.asset_format.toUpperCase() },
   { key: 'size', header: 'Размер', align: 'right', render: (a) => formatBytes(a.byte_size) },
   { key: 'status', header: 'Статус', render: (a) => <StatusBadge status={a.status} /> },
@@ -65,6 +66,7 @@ export function DatasetRegistry({ onOpen }: { onOpen: (assetId: string) => void 
   const limit = (PAGE_SIZES as readonly number[]).includes(limitRaw) ? limitRaw : PAGE_SIZES[0];
   const offset = Math.max(0, Number(params.get('offset')) || 0);
   const q = useExternalUploads({ status, sort, limit, offset });
+  const columns = useMemo(() => buildColumns(onOpen), [onOpen]);
 
   const set = (patch: Record<string, string>) => {
     const next = new URLSearchParams(params);
