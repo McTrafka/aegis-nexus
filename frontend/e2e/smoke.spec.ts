@@ -27,8 +27,8 @@ test('чек-лист приёмки: от входа до выхода', async 
   await pg.getByRole('navigation', { name: 'Переключение контура' }).getByRole('link', { name: 'Техническая консоль' }).click();
   await pg.getByRole('navigation', { name: 'Разделы консоли' }).getByRole('link', { name: /^Инфраструктура и модели/ }).click();
   await expect(pg.getByRole('heading', { name: 'Инфраструктура компании' })).toBeVisible();
-  await pg.getByRole('button', { name: /^ERP, application/ }).click();
-  await expect(pg.getByRole('heading', { name: 'Зависимости: ERP' })).toBeVisible();
+  await pg.getByRole('button', { name: /^ERP, Приложение/ }).click();
+  await expect(pg.getByTestId('asset-name')).toHaveText('ERP');
   await expect(pg.getByText('Зависит от').first()).toBeVisible();
 
   // Модель и её состав
@@ -90,6 +90,8 @@ test('чек-лист приёмки: от входа до выхода', async 
   await pg.getByRole('navigation', { name: 'Разделы консоли' }).getByRole('link', { name: /^Система/ }).click();
   await expect(pg.getByText('0.22.0-working').first()).toBeVisible();
   await expect(pg.getByText('alive')).toBeVisible();
+  await expect(pg.getByText('Максимум повторов расчёта')).toBeVisible();
+  await pg.getByText('Технические значения').first().click();
   await expect(pg.getByText('max_iterations')).toBeVisible();
 
   // выход
@@ -133,7 +135,7 @@ test('импорт: загрузка → проверка → предпросм
   await pg.getByRole('button', { name: 'Загрузить' }).click();
   await expect(pg.getByText('Проверка ещё не выполнялась')).toBeVisible();
   await pg.getByRole('button', { name: 'Проверить', exact: true }).click();
-  await expect(pg.getByText(/Пакет валиден/)).toBeVisible();
+  await expect(pg.getByText(/Пакет без ошибок — можно создать черновик модели/)).toBeVisible();
   await expect(pg.getByRole('cell', { name: 'component.capacity_missing' })).toBeVisible();
   const dl = pg.waitForEvent('download');
   await pg.getByRole('button', { name: /Скачать отчёт/ }).click();

@@ -36,7 +36,7 @@ async function fillToConfirm(pg: Page, kind: 'baseline' | 'treated') {
   await expect(wizardTitle(pg)).toHaveText('Шаг 3 из 5. Параметры расчёта');
   // единственный совместимый набор выбран; seed и повторы объяснены
   await expect(choice(pg, /^MC 200 · v1/)).toHaveAttribute('aria-pressed', 'true');
-  await expect(pg.getByText(/Одинаковый seed при тех же входах даёт тот же результат/)).toBeVisible();
+  await expect(pg.getByText(/С тем же числом расчёт повторится точь-в-точь/)).toBeVisible();
   await expect(pg.getByText(/От 1 до 200; пусто — как в наборе параметров/)).toBeVisible();
   await pg.getByLabel('Число повторов').fill('500');
   await next(pg).click();
@@ -45,7 +45,7 @@ async function fillToConfirm(pg: Page, kind: 'baseline' | 'treated') {
   await pg.getByLabel('Число повторов').fill('');
   await next(pg).click();
   await expect(wizardTitle(pg)).toHaveText('Шаг 4 из 5. Меры защиты');
-  await expect(pg.getByText(/без мер.*\(baseline — исходный уровень\)/)).toBeVisible();
+  await expect(pg.getByText(/без мер.*\(исходный уровень\)/)).toBeVisible();
   if (kind === 'treated') {
     await pg.getByTestId('kind-treated').click();
     await expect(choice(pg, /^EDR \+ резервирование · v1/)).toHaveAttribute('aria-pressed', 'true');
@@ -234,7 +234,8 @@ test('результат показывает названия активов и
   await expect.poll(() => overflow(pg)).toBe(0);
   await pg.screenshot({ path: `${DIR}/ws-run-assets-390.png`, fullPage: true });
 
-  expect(requests.filter((request) => /^(POST|PUT|PATCH|DELETE) /.test(request))).toEqual([]);
+  // сравнение пары на странице результата — POST-расчёт без записи; любые другие изменяющие запросы запрещены
+  expect(requests.filter((request) => /^(POST|PUT|PATCH|DELETE) /.test(request) && request !== 'POST /api/v1/simulation-comparisons')).toEqual([]);
   expect(violations).toEqual([]);
 });
 
@@ -276,7 +277,8 @@ test('роль без доступа к составу модели не зап�
   await pg.waitForLoadState('networkidle');
   expect(requests).toContain(`GET /api/v1/models/${M2}`);
   expect(requests).not.toContain(`GET /api/v1/models/${M2}/components`);
-  expect(requests.filter((request) => /^(POST|PUT|PATCH|DELETE) /.test(request))).toEqual([]);
+  // сравнение пары на странице результата — POST-расчёт без записи; любые другие изменяющие запросы запрещены
+  expect(requests.filter((request) => /^(POST|PUT|PATCH|DELETE) /.test(request) && request !== 'POST /api/v1/simulation-comparisons')).toEqual([]);
   expect(violations).toEqual([]);
 });
 
