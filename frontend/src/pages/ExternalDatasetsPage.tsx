@@ -25,6 +25,7 @@ import { FeatureMappingCard } from './FeatureMapping';
 import { PreparationJobsCard } from './PreparationJobs';
 import { ExperimentalTrainingCard } from './ExperimentalTraining';
 import { formatNumber, formatPercent } from '../lib/format';
+import { HEADER_REQUIREMENTS, initialValidation } from '../lib/datasetValidation';
 import {
   allowedDecisions, buildProvenance, checkDatasetFile, checkRationale, DATASET_FORMATS, FINDING_LABEL, formatBytes,
   LAWFUL_BASES, PURPOSES, splitFindings, type Finding, type ProvenanceForm,
@@ -105,12 +106,18 @@ function ValidationCard({ assetId, defaultName }: { assetId: string; defaultName
   const [noTarget, setNoTarget] = useState(false);
   const canStart = can('POST /api/v1/ml/external-datasets/uploads/{asset_id}/validation-jobs');
   // Первичная проверка файла выполняется один раз; другая target — только новой версией (V14.6a.1).
-  const initialDone = jobs.data?.some((j) => !j.based_on_version_id && j.status !== 'error') ?? false;
+  const initial = initialValidation(jobs.data);
+  const initialDone = initial.done;
   const targetMissing = !target.trim();
   const invalid = !name.trim() || name.length > 200 || target.length > 255 || (targetMissing && !noTarget);
   return (
     <Card title="Проверка и профилирование">
-      {canStart && initialDone && (
+      {initial.rejected && (
+        <Notice tone="error">
+          <strong>{initial.rejected.reason}.</strong>{initial.rejected.code && <> Код: <code>{initial.rejected.code}</code>.</>} {HEADER_REQUIREMENTS} Исправьте файл и загрузите его заново.
+        </Notice>
+      )}
+      {canStart && initialDone && !initial.rejected && (
         <Notice tone="info">Файл уже проверен. Чтобы профилировать его с другой target-колонкой, откройте версию и нажмите «Новая версия с другой target-колонкой» — файл не загружается повторно.</Notice>
       )}
       {canStart && !initialDone && (
@@ -387,9 +394,9 @@ function VersionDetail({ versionId }: { versionId: string }) {
 const ruleCols: Column<ExternalDatasetDetectorRuleRead>[] = [
   { key: 'code', header: 'Код', render: (r) => <code>{r.code}</code> },
   { key: 'title', header: 'Правило', render: (r) => r.title },
-  { key: 'type', header: 'Тип', render: (r) => r.finding_type },
+  { key: 'type', header: 'Тип', render: (r) => (FINDING_LABEL as Record<string, string>)[r.finding_type] ?? r.finding_type },
   { key: 'sev', header: 'Уровень', render: (r) => <StatusBadge status={r.severity} /> },
-  { key: 'acc', header: 'Можно принять', render: (r) => (r.acceptable ? 'да' : 'только false positive') },
+  { key: 'acc', header: 'Можно принять', render: (r) => (r.acceptable ? 'да' : 'только ложное срабатывание') },
 ];
 
 function RulesCard() {
@@ -433,7 +440,7 @@ export function ExternalDatasetsPage() {
         actions={assetId ? <Link className="btn" to="/console/risks/datasets">Все датасеты</Link> : undefined}
       />
       <Notice tone="info">
-        Здесь только внешние датасеты. Встроенные ML-модели обучены на синтетике (synthetic-only), они в разделе «Риски → Synthetic ML».
+        Здесь только внешние датасеты. Встроенные ML-модели обучены только на синтетических данных, они в разделе «Риски → Синтетическая ML-модель».
         Утверждение датасета обучение не запускает.
       </Notice>
       {assetId ? (

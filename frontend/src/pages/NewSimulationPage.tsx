@@ -17,6 +17,7 @@ import { Icon } from '../components/Icon';
 import { Card, EmptyState, KeyValue, Notice, PageHeader, Spinner } from '../components/ui';
 import { useToast } from '../components/Toast';
 import { roleLabel } from '../lib/labels';
+import { clearLaunchDraft, loadLaunchDraft, saveLaunchDraft } from '../lib/launchDraftStorage';
 import { TO_CONSOLE } from '../lib/overview';
 import {
   bodyFingerprint,
@@ -160,9 +161,14 @@ function LaunchWizard() {
   const controlSets = useControlSets();
   const create = useCreateRun();
 
-  const [draft, setDraft] = useState<LaunchDraft>(() => initialDraft(params));
-  const [step, setStep] = useState<StepId>('model');
+  // Черновик из sessionStorage восстанавливается, если страницу не открыли по ссылке с предзаполнением.
+  const [stored] = useState(() => (hasPrefill(params) || params.get('model') ? null : loadLaunchDraft(STEPS.map((x) => x.id))));
+  const [draft, setDraft] = useState<LaunchDraft>(() => stored?.draft ?? initialDraft(params));
+  const [step, setStep] = useState<StepId>(() => (stored?.step as StepId | undefined) ?? 'model');
   const [touched, setTouched] = useState(false);
+  useEffect(() => {
+    saveLaunchDraft({ step, draft });
+  }, [step, draft]);
   const idem = useRef<{ fp: string; key: string } | null>(null);
   const prefillApplied = useRef(false);
 
@@ -251,6 +257,7 @@ function LaunchWizard() {
     try {
       const accepted = await create.mutateAsync({ body, idempotencyKey: idem.current.key });
       idem.current = null;
+      clearLaunchDraft();
       toast('Запуск создан: расчёт выполняется на модели');
       navigate(workspaceUrl.run(accepted.run_id));
     } catch (e) {

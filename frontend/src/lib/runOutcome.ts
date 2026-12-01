@@ -8,6 +8,7 @@
 // защиты здесь не утверждается: она определяется только сравнением сопоставимой пары запусков.
 
 import type { RunRead } from '../api/types';
+import { formatMinutes } from './format';
 import { isComparablePair } from './overview';
 import type { NormalizedResult } from './result';
 
@@ -221,6 +222,10 @@ export interface ServiceLine {
   availability: number | null;
   impact: number | null;
   rto?: number | null;
+  rpo?: number | null;
+  recoveryMinutes?: number | null;
+  dataLossMinutes?: number | null;
+  hadImpact?: boolean;
 }
 
 /**
@@ -233,14 +238,9 @@ export function servicesWithData(r: NormalizedResult, names?: ReadonlyMap<string
     .map((s) => {
       const known = names?.get(s.id) ?? readableAssetName(s.name, s.id);
       const name = known ?? (s.rto !== null ? `Бизнес-сервис с целевым RTO ${formatMinutes(s.rto)}` : 'Бизнес-сервис');
-      return { id: s.id, name, availability: s.availability, impact: s.impact, rto: s.rto };
+      return { id: s.id, name, availability: s.availability, impact: s.impact, rto: s.rto, rpo: s.rpo, recoveryMinutes: s.recoveryMinutes, dataLossMinutes: s.dataLossMinutes, hadImpact: s.hadImpact };
     })
     .sort((a, b) => (a.availability ?? 1) - (b.availability ?? 1));
-}
-
-function formatMinutes(m: number): string {
-  if (m >= 60 && m % 60 === 0) return `${m / 60} ч`;
-  return `${m} мин`;
 }
 
 /** Предупреждения расчёта понятным языком; неизвестные — как есть. */

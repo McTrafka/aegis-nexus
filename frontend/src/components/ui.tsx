@@ -131,7 +131,34 @@ const STATUS_TEXT: Record<string, string> = {
   closed: 'закрыт',
   planned: 'запланирована',
   in_progress: 'выполняется',
+  finished: 'завершён',
+  valid: 'проверено',
+  recovered: 'восстановлен',
+  recovering: 'восстанавливается',
+  degraded: 'работает с ограничениями',
+  ready: 'готово',
+  live: 'работает',
+  alive: 'работает',
+  available: 'доступно',
+  working: 'работает',
+  true: 'да',
+  false: 'нет',
+  warning: 'предупреждение',
+  duplicate: 'дубликат',
+  secret: 'секрет',
+  personal: 'персональные данные',
+  restricted: 'ограничено',
+  frozen: 'заморожено',
+  preview: 'предпросмотр',
+  deterministic: 'пошаговый расчёт',
+  monte_carlo: 'метод Монте-Карло',
+  local: 'локально',
+  backend: 'серверная часть',
+  frontend: 'клиентская часть',
 };
+
+/** Русская подпись кода статуса; неизвестный код возвращается как есть. */
+export const statusText = (code: string): string => STATUS_TEXT[code] ?? code;
 
 export function StatusBadge({ status, label }: { status: string | null | undefined; label?: string }) {
   const s = status ?? 'unknown';
@@ -141,21 +168,41 @@ export function StatusBadge({ status, label }: { status: string | null | undefin
 
 export function CopyButton({ value, label = 'Копировать' }: { value: string; label?: string }) {
   const [done, setDone] = useState(false);
+  const [failed, setFailed] = useState(false);
   return (
-    <button
-      type="button"
-      className="icon-btn"
-      aria-label={`${label}: ${value}`}
-      title={label}
-      onClick={async () => {
-        if (await copyText(value)) {
-          setDone(true);
-          setTimeout(() => setDone(false), 1200);
-        }
-      }}
-    >
-      {done ? '✓' : '⧉'}
-    </button>
+    <>
+      <button
+        type="button"
+        className="icon-btn"
+        aria-label={`${label}: ${value}`}
+        title={label}
+        onClick={async () => {
+          if (await copyText(value)) {
+            setFailed(false);
+            setDone(true);
+            setTimeout(() => setDone(false), 2000);
+          } else {
+            setFailed(true);
+          }
+        }}
+      >
+        {done ? '✓' : '⧉'}
+      </button>
+      <span className="copy-done small" aria-live="polite" role="status">{done ? 'Скопировано' : ''}</span>
+      {failed && (
+        <span className="copy-fallback" role="status">
+          <span className="small">Не удалось скопировать автоматически — выделите и скопируйте вручную:</span>
+          <input
+            className="mono copy-fallback__input"
+            readOnly
+            value={value}
+            aria-label="Полное значение для ручного копирования"
+            ref={(el) => el?.select()}
+            onFocus={(e) => e.currentTarget.select()}
+          />
+        </span>
+      )}
+    </>
   );
 }
 
@@ -175,7 +222,7 @@ export function Checksum({ value }: { value: string | null | undefined }) {
   return (
     <span className="mono id">
       <span title={value}>{shortChecksum(value)}</span>
-      <CopyButton value={value} label="Копировать checksum" />
+      <CopyButton value={value} label="Копировать контрольную сумму" />
     </span>
   );
 }
@@ -215,14 +262,14 @@ export function ProgressBar({ value, label }: { value: number | null; label?: st
 export function SyntheticBanner({ compact = false }: { compact?: boolean }) {
   return (
     <div className={`synthetic-banner ${compact ? 'synthetic-banner--compact' : ''}`} role="note" aria-label="Ограничения ML">
-      <strong>SYNTHETIC ONLY</strong>
+      <strong>ТОЛЬКО СИНТЕТИЧЕСКИЕ ДАННЫЕ</strong>
       <span aria-hidden="true">•</span>
-      <strong>LOCAL EXECUTION</strong>
+      <strong>ЛОКАЛЬНЫЙ РАСЧЁТ</strong>
       <span aria-hidden="true">•</span>
-      <strong>NOT FOR PRODUCTION DECISIONS</strong>
+      <strong>НЕ ДЛЯ РАБОЧИХ РЕШЕНИЙ</strong>
       {!compact && (
         <span className="synthetic-banner__note">
-          Модели обучаются только на синтетических данных, сгенерированных симуляциями AEGIS NEXUS. Реальные банковские данные не используются.
+          Модели обучаются только на синтетических данных, полученных моделированием в AEGIS NEXUS. Реальные банковские данные не используются.
         </span>
       )}
     </div>
@@ -299,7 +346,7 @@ export function Field({ label, error, hint, children, htmlFor }: { label: string
       <label htmlFor={htmlFor}>{label}</label>
       {children}
       {hint && !error && <div className="field__hint">{hint}</div>}
-      {error && <div className="field__error" role="alert">{error}</div>}
+      {error && <div className="field__error" id={`${htmlFor}-error`} role="alert">{error}</div>}
     </div>
   );
 }

@@ -8,7 +8,7 @@ import type { ModelRead, ModelStatus } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import { DataTable, type Column } from '../components/DataTable';
 import { ErrorPanel } from '../components/ErrorPanel';
-import { Card, Checksum, DateTime, Field, Id, Modal, PageHeader, Pager, Spinner, StatusBadge } from '../components/ui';
+import { Card, Checksum, DateTime, Field, Id, Modal, PageHeader, Pager, Spinner, StatusBadge, statusText } from '../components/ui';
 import { useToast } from '../components/Toast';
 
 // Значения enum ModelRead.status из OpenAPI 0.17.0-working
@@ -40,10 +40,10 @@ function CreateModelForm({ onDone }: { onDone: (m: ModelRead) => void }) {
       <Field label="Описание" htmlFor="m-desc" error={formState.errors.description?.message}>
         <textarea id="m-desc" rows={3} {...register('description')} />
       </Field>
-      <p className="small muted">Компоненты и зависимости добавляются на странице модели после создания draft.</p>
+      <p className="small muted">Компоненты и зависимости добавляются на странице модели после создания черновика.</p>
       <div className="form__actions">
         <button type="submit" className="btn btn--primary" disabled={create.isPending}>
-          {create.isPending ? <Spinner inline label="Создание…" /> : 'Создать draft'}
+          {create.isPending ? <Spinner inline label="Создание…" /> : 'Создать черновик'}
         </button>
       </div>
     </form>
@@ -74,7 +74,7 @@ export function ModelsPage() {
     { key: 'name', header: 'Название', render: (m) => <Link to={`/console/infrastructure/models/${m.id}`}>{m.name}</Link> },
     { key: 'status', header: 'Статус', render: (m) => <StatusBadge status={m.status} /> },
     { key: 'v', header: 'Версия', align: 'right', render: (m) => `v${m.version_no}` },
-    { key: 'checksum', header: 'Checksum', render: (m) => <Checksum value={m.checksum} /> },
+    { key: 'checksum', header: 'Контрольная сумма', render: (m) => <Checksum value={m.checksum} /> },
     { key: 'id', header: 'ID', render: (m) => <Id value={m.id} /> },
     { key: 'upd', header: 'Изменена', render: (m) => <DateTime value={m.updated_at} /> },
   ];
@@ -91,7 +91,7 @@ export function ModelsPage() {
           <label htmlFor="status-filter">Статус</label>
           <select id="status-filter" value={status} onChange={(e) => setParam('status', e.target.value)}>
             <option value="">Все</option>
-            {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+            {STATUSES.map((s) => <option key={s} value={s}>{statusText(s)}</option>)}
           </select>
           {q.data && <span className="muted small">Всего моделей: {q.data.total}{status ? `, на странице со статусом ${status}: ${rows?.length ?? 0}` : ''}</span>}
         </div>
@@ -108,7 +108,7 @@ export function ModelsPage() {
         />
         {q.data && <Pager offset={offset} limit={PAGE_MAX} total={q.data.total} onChange={(o) => setParam('offset', o ? String(o) : '')} />}
       </Card>
-      <Modal open={open} title="Новая инфраструктурная модель (draft)" onClose={() => setOpen(false)}>
+      <Modal open={open} title="Новая инфраструктурная модель (черновик)" onClose={() => setOpen(false)}>
         <CreateModelForm
           onDone={(m) => {
             setOpen(false);

@@ -101,8 +101,8 @@ test('4. старые адреса открывают нужные страни�
   for (const [from, to, heading] of [
     ['/infrastructure', '/console/infrastructure', 'Инфраструктура компании'],
     ['/simulation', '/console/simulation', 'Моделирование кибератак'],
-    ['/simulation/runs', '/console/simulation/runs', 'Запуски симуляции'],
-    ['/runs', '/console/simulation/runs', 'Запуски симуляции'],
+    ['/simulation/runs', '/console/simulation/runs', 'Запуски моделирования'],
+    ['/runs', '/console/simulation/runs', 'Запуски моделирования'],
     ['/risks', '/console/risks', 'Риски и реагирование'],
     ['/ml', '/console/risks', 'Риски и реагирование'],
     ['/settings', '/console/settings', 'Настройки'],
@@ -269,6 +269,10 @@ test('9. клавиатура: skip-link, переключатель и разд
   await pg.keyboard.press('Enter');
   await expect(pg).toHaveURL(/\/console\/risks$/);
   await expect(crumbs(pg).getByRole('listitem')).toHaveText(['Техническая консоль', 'Риски и реагирование']);
+  // после смены маршрута фокус переходит на главный заголовок страницы (Shell)
+  await expect(pg.locator('#main h1')).toBeFocused();
+  // порядок разделов консоли с клавиатуры: Shift+Tab с «Риски и реагирование» ведёт на «Моделирование»
+  await consoleNav(pg).getByRole('link', { name: /^Риски и реагирование/ }).focus();
   await pg.keyboard.press('Shift+Tab');
   await expect(consoleNav(pg).getByRole('link', { name: /^Моделирование/ })).toBeFocused();
 });

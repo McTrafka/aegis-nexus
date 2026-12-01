@@ -25,9 +25,9 @@ test('приёмка 0.6.0: Настройки без ложного «Обно�
   await expect(pg.getByRole('heading', { level: 1, name: 'Настройки' })).toBeVisible();
   await expect(pg.getByText('Сервер: доступен')).toBeVisible();
   const system = pg.locator('section.card').filter({ has: pg.getByRole('heading', { name: 'Система' }) });
-  await expect(system.getByText('1.0 · frozen')).toBeVisible();
+  await expect(system.getByText('1.0 · заморожено')).toBeVisible();
   await expect(system.getByText('0.22.0-working')).toBeVisible();
-  await expect(system.getByText('available')).toBeVisible();
+  await expect(system.getByText('доступно')).toBeVisible();
   await expect(pg.getByText(/Обновите frontend/)).toHaveCount(0);
   await expect(system.locator('.notice')).toHaveCount(0);
   await pg.waitForLoadState('networkidle');

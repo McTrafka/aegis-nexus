@@ -256,3 +256,13 @@ export function section(id: string): NavSection {
   if (!s) throw new Error(`console section not found: ${id}`);
   return s;
 }
+
+export const APP_TITLE = 'AEGIS NEXUS';
+
+/** Заголовок вкладки: «<Раздел> · AEGIS NEXUS»; для вложенных страниц — «<Подраздел> · <Раздел> · …». */
+export function pageTitle(pathname: string): string {
+  const crumbs = breadcrumbs(pathname);
+  if (!crumbs.length) return APP_TITLE;
+  const labels = crumbs.length > 1 ? crumbs.slice(1) : crumbs;
+  return `${[...labels].reverse().map((c) => c.label).join(' · ')} · ${APP_TITLE}`;
+}

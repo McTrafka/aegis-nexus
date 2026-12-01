@@ -1,12 +1,13 @@
 // Общий каркас обоих контуров: статус сервера, пользователь и роль, переключатель контуров,
 // хлебные крошки. Навигация и бренд задаются отдельными layout (WorkspaceLayout, ConsoleLayout).
 
+import { useEffect, useRef } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { useAuth } from '../auth/AuthProvider';
 import { useReady, useVersion } from '../api/queries';
 import { readyState } from '../lib/health';
 import { roleLabel } from '../lib/labels';
-import { breadcrumbs, consoleAvailable, CONTOUR, visibleSections, type NavSection } from '../navigation';
+import { breadcrumbs, consoleAvailable, CONTOUR, pageTitle, visibleSections, type NavSection } from '../navigation';
 import type { Contour } from '../routes';
 import { Icon } from './Icon';
 
@@ -133,6 +134,24 @@ export function Shell({ contour, nav, navLabel }: { contour: Contour; nav: NavSe
   const { can } = useAuth();
   const sections = visibleSections(nav, can);
   const c = CONTOUR[contour];
+  const { pathname } = useLocation();
+  const firstRender = useRef(true);
+  // Заголовок вкладки по маршруту; после смены маршрута фокус — на главный заголовок страницы.
+  useEffect(() => {
+    document.title = pageTitle(pathname);
+    if (firstRender.current) {
+      firstRender.current = false;
+      return;
+    }
+    const raf = requestAnimationFrame(() => {
+      const h1 = document.querySelector<HTMLElement>('#main h1');
+      if (h1) {
+        h1.tabIndex = -1;
+        h1.focus({ preventScroll: false });
+      }
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [pathname]);
   return (
     <div className={`shell shell--${contour}`} data-contour={contour}>
       <a

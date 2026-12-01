@@ -41,3 +41,27 @@ export function shortChecksum(c: string | null | undefined): string {
   const s = c.replace(/^sha256:/i, '');
   return s.length > 16 ? `${s.slice(0, 12)}…${s.slice(-4)}` : s;
 }
+
+/**
+ * Минуты в читаемый вид: меньше часа — «30 мин», далее «1 ч 30 мин», «24 ч».
+ * Единое правило для RTO/RPO и расчётного времени восстановления.
+ */
+export function formatMinutes(value: number | null | undefined): string {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
+  const total = Math.round(value);
+  if (total < 60) return `${formatNumber(total, 0)} мин`;
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  return m === 0 ? `${formatNumber(h, 0)} ч` : `${formatNumber(h, 0)} ч ${m} мин`;
+}
+
+/** Расчётное время восстановления сервиса: null после воздействия — «не восстановлен к концу сценария». */
+export function formatRecovery(minutes: number | null | undefined, hadImpact: boolean): string {
+  if (typeof minutes === 'number' && Number.isFinite(minutes)) return formatMinutes(minutes);
+  return hadImpact ? 'не восстановлен к концу сценария' : '—';
+}
+
+/** Расчётная потеря данных: null — показатель не моделируется; 0 показывается как есть. */
+export function formatDataLoss(minutes: number | null | undefined): string {
+  return typeof minutes === 'number' && Number.isFinite(minutes) ? formatMinutes(minutes) : 'не рассчитывается';
+}

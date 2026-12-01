@@ -92,7 +92,7 @@ function Review({ jobId, draft, onImported }: { jobId: string; draft: DraftBatch
           {busy ? <Spinner inline label="Загрузка…" /> : 'Загрузить как импорт'}
         </button>
       </div>
-      <p className="muted small">Пакет попадёт в обычный импорт: дальше проверка, предпросмотр и создание draft-модели. Модель не создаётся автоматически.</p>
+      <p className="muted small">Пакет попадёт в обычный импорт: дальше проверка, предпросмотр и создание черновика модели. Модель не создаётся автоматически.</p>
     </>
   );
 }

@@ -15,7 +15,7 @@ test('чек-лист приёмки: от входа до выхода', async 
   await expect(pg.getByText('Неверный логин или пароль')).toBeVisible();
   await pg.getByLabel('Пароль').fill('secret');
   await pg.getByRole('button', { name: 'Войти' }).click();
-  await expect(pg.getByRole('heading', { name: 'Запуски симуляции' })).toBeVisible();
+  await expect(pg.getByRole('heading', { name: 'Запуски моделирования' })).toBeVisible();
 
   // Обзор + health
   await pg.getByRole('navigation', { name: 'Переключение контура' }).getByRole('link', { name: 'Рабочая панель' }).click();
@@ -51,7 +51,7 @@ test('чек-лист приёмки: от входа до выхода', async 
   await pg.getByLabel(/Повторов расчёта/).fill('200');
   await pg.getByRole('button', { name: 'Запустить моделирование' }).click();
   await expect(pg).toHaveURL(new RegExp(`/simulation/runs/${NEW_RUN}`));
-  await expect(pg.getByText('phase: simulating')).toBeVisible();
+  await expect(pg.getByText('этап: simulating')).toBeVisible();
 
   // результат + экспорт через backend
   await pg.goto(`/console/simulation/runs/${B}`);
@@ -70,7 +70,7 @@ test('чек-лист приёмки: от входа до выхода', async 
 
   // Риски и реагирование → Synthetic ML: dataset → training → publish → inference
   await pg.getByRole('navigation', { name: 'Разделы консоли' }).getByRole('link', { name: /^Риски и реагирование/ }).click();
-  await expect(pg.getByText('NOT FOR PRODUCTION DECISIONS').first()).toBeVisible();
+  await expect(pg.getByText('НЕ ДЛЯ РАБОЧИХ РЕШЕНИЙ', { exact: false }).first()).toBeVisible();
   await pg.getByRole('button', { name: 'Создать датасет' }).click();
   await pg.getByLabel(/Максимум запусков/).fill('100');
   await pg.getByRole('dialog').getByRole('button', { name: 'Создать датасет' }).click();
@@ -82,14 +82,14 @@ test('чек-лист приёмки: от входа до выхода', async 
   await pg.getByRole('dialog').getByRole('button', { name: 'Опубликовать' }).click();
   await expect(pg.getByText('Модель опубликована')).toBeVisible();
   await pg.getByLabel('Опубликованная ML-модель').selectOption(ML);
-  await pg.getByLabel(/Simulation run/).selectOption(B);
-  await pg.getByRole('button', { name: 'Получить prediction' }).click();
+  await pg.getByLabel(/Запуск моделирования/).selectOption(B);
+  await pg.getByRole('button', { name: 'Получить прогноз' }).click();
   await expect(pg.getByText(/high · Высокий/)).toBeVisible();
 
   // Настройки
   await pg.getByRole('navigation', { name: 'Разделы консоли' }).getByRole('link', { name: /^Система/ }).click();
   await expect(pg.getByText('0.22.0-working').first()).toBeVisible();
-  await expect(pg.getByText('alive')).toBeVisible();
+  await expect(pg.getByText('работает', { exact: true }).first()).toBeVisible();
   await expect(pg.getByText('Максимум повторов расчёта')).toBeVisible();
   await pg.getByText('Технические значения').first().click();
   await expect(pg.getByText('max_iterations')).toBeVisible();
@@ -272,7 +272,7 @@ test('V14.5: реестр датасетов, фильтр и пагинация
   await pg.getByRole('button', { name: 'Вперёд →' }).click();
   await expect(pg).toHaveURL(/offset=20/);
   await expect(pg.getByText('incidents_2025.parquet')).toBeVisible();
-  await expect(pg.getByText('утверждён').first()).toBeVisible();
+  await expect(pg.getByRole('cell').filter({ hasText: 'утверждён' }).first()).toBeVisible();
   await pg.getByLabel('Статус', { exact: true }).selectOption('approved');
   await expect(pg).toHaveURL(/status=approved/);
   await expect(pg.getByText('всего: 5')).toBeVisible();

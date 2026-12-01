@@ -4,7 +4,7 @@ import { useLabels } from '../api/useLabels';
 import { RUN_STATUSES, type RunRead } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import { DataTable, type Column } from '../components/DataTable';
-import { Card, DateTime, Id, PageHeader, Pager, ProgressBar, StatusBadge } from '../components/ui';
+import { Card, DateTime, Id, PageHeader, Pager, ProgressBar, StatusBadge, statusText } from '../components/ui';
 import { formatNumber } from '../lib/format';
 
 export function RunsPage() {
@@ -37,7 +37,7 @@ export function RunsPage() {
     { key: 'type', header: 'Тип', render: (r) => (r.control_set_id ? <span className="tag tag--treated">с мерами</span> : <span className="tag">без мер</span>) },
     { key: 'scenario', header: 'Сценарий', render: (r) => labels.scenario(r.scenario_version_id) },
     { key: 'params', header: 'Параметры', render: (r) => labels.parameterSet(r.parameter_set_version_id) },
-    { key: 'seed', header: 'Seed', render: (r) => <span className="mono">{r.master_seed}</span> },
+    { key: 'seed', header: 'Seed (начальное число)', render: (r) => <span className="mono">{r.master_seed}</span> },
     { key: 'iter', header: 'Итерации', align: 'right', render: (r) => (r.iteration_count === null ? '—' : `${formatNumber(r.iterations_completed ?? 0, 0)} / ${formatNumber(r.iteration_count, 0)}`) },
     { key: 'created', header: 'Создан', render: (r) => <DateTime value={r.created_at} /> },
     { key: 'open', header: '', render: (r) => <Link to={`/console/simulation/runs/${r.id}`} className="btn btn--sm btn--ghost">Открыть</Link> },
@@ -46,7 +46,7 @@ export function RunsPage() {
   return (
     <>
       <PageHeader
-        title="Запуски симуляции"
+        title="Запуски моделирования"
         subtitle="Пошаговые и вероятностные расчёты, без мер и с мерами защиты"
         actions={
           <>
@@ -60,12 +60,12 @@ export function RunsPage() {
           <label htmlFor="run-status">Статус</label>
           <select id="run-status" value={status} onChange={(e) => setParam('status', e.target.value)}>
             <option value="">Все</option>
-            {RUN_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+            {RUN_STATUSES.map((s) => <option key={s} value={s}>{statusText(s)}</option>)}
           </select>
           {q.data && <span className="muted small">Всего запусков: {q.data.total}</span>}
         </div>
         <DataTable
-          caption="Запуски симуляции"
+          caption="Запуски моделирования"
           columns={cols}
           rows={rows}
           rowKey={(r) => r.id}

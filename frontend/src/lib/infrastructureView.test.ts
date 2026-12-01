@@ -49,7 +49,7 @@ describe('паспорт актива', () => {
     expect(p.dependsOn).toEqual([]);
     expect(p.dependents).toEqual([{ name: 'Active Directory', id: 'ad', relation: 'управление и доступ' }]);
     expect(p.impacted).toEqual(['Почта', 'Active Directory', 'ERP']);
-    expect(p.impactText).toBe('При отказе пострадают 3 актива: Почта, Active Directory, ERP.');
+    expect(p.impactText).toBe('Потенциально затрагиваемых активов: 3. По связям зависимостей, без учёта вероятностей и сценария: Почта, Active Directory, ERP.');
   });
   it('актив без зависимых — отказ не распространяется', () => {
     const p = assetPassport(C[2], D, byId);

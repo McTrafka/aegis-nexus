@@ -120,7 +120,7 @@ export function assetPassport(asset: ComponentRead, deps: readonly DependencyRea
   const impacted = impactedIds.map((id) => byId.get(id)?.name).filter((n): n is string => !!n).sort((a, b) => a.localeCompare(b, 'ru'));
   const unknown = impactedIds.length - impacted.length;
   let impactText = impactedIds.length
-    ? `При отказе пострадают ${assetsWord(impactedIds.length)}: ${impacted.slice(0, 6).join(', ')}${impacted.length > 6 ? ` и ещё ${impacted.length - 6}` : ''}.`
+    ? `Потенциально затрагиваемых активов: ${impactedIds.length}. По связям зависимостей, без учёта вероятностей и сценария: ${impacted.slice(0, 6).join(', ')}${impacted.length > 6 ? ` и ещё ${impacted.length - 6}` : ''}.`
     : 'От этого актива не зависят другие активы модели — его отказ не распространяется дальше.';
   if (unknown) impactText += ` Названия ${unknown} из них нет в загруженной части модели.`;
   return {

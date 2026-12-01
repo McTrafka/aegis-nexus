@@ -16,7 +16,7 @@ import { CascadeChart } from '../components/Charts';
 import { ErrorPanel } from '../components/ErrorPanel';
 import { Icon } from '../components/Icon';
 import { Card, DateTime, EmptyState, KeyValue, Notice, PageHeader, ProgressBar, Spinner, Stat } from '../components/ui';
-import { formatNumber, formatPercent } from '../lib/format';
+import { formatDataLoss, formatMinutes, formatNumber, formatPercent, formatRecovery } from '../lib/format';
 import { COMPONENT_STATE_LABEL, label, roleLabel, RUN_STATUS_LABEL } from '../lib/labels';
 import { TO_CONSOLE } from '../lib/overview';
 import { normalizeCascade, normalizeResult } from '../lib/result';
@@ -359,6 +359,15 @@ function Outcome({ canResult, result, normalized, trace, steps, scenarioName, cs
                     {s.availability !== null && `доступность ${formatPercent(s.availability, 2, true)}`}
                     {s.availability !== null && s.impact !== null && ' · '}
                     {s.impact !== null && `последствия ${fmt(s.impact)}`}
+                  </span>
+                  <span className="muted small">
+                    {s.rto != null && `целевое RTO ${formatMinutes(s.rto)}`}
+                    {s.rto != null && s.rpo != null && ' · '}
+                    {s.rpo != null && `целевое RPO ${formatMinutes(s.rpo)}`}
+                    {(s.rto != null || s.rpo != null) && ' · '}
+                    {`расчётное время восстановления: ${formatRecovery(s.recoveryMinutes, s.hadImpact ?? false)}`}
+                    {' · '}
+                    {`потеря данных: ${formatDataLoss(s.dataLossMinutes)}`}
                   </span>
                 </li>
               ))}

@@ -18,8 +18,18 @@ export interface ServiceImpact {
   name: string;
   availability: number | null; // доля 0..1
   impact: number | null;
+  /** Целевое RTO сервиса, минуты. */
   rto: number | null;
+  /** Целевое RPO сервиса, минуты. */
   rpo: number | null;
+  /** Расчётное время восстановления, минуты; null — не восстановлен к концу сценария (или поля нет). */
+  recoveryMinutes: number | null;
+  /** Расчётная потеря данных, минуты; null — не моделируется (старые результаты отдают 0). */
+  dataLossMinutes: number | null;
+  /** Шаг сценария, на котором сервис впервые затронут (необязательное поле сервера). */
+  firstImpactStep: number | null;
+  /** Был ли у сервиса эффект: недоступность, последствия или шаг первого влияния. */
+  hadImpact: boolean;
 }
 
 export interface HistogramBin {
@@ -240,6 +250,22 @@ export function normalizeCascade(r: unknown): CascadeStep[] {
   return [];
 }
 
+/** Минуты из `*_minutes`; старые поля без единицы считаются минутами, `*_hours` переводятся в минуты. */
+function serviceMinutes(s: Obj, minutesKey: string, plainKey: string, hoursKey: string): number | null {
+  const m = num(s[minutesKey] ?? s[plainKey]);
+  if (m !== null) return m;
+  const h = num(s[hoursKey]);
+  return h === null ? null : h * 60;
+}
+
+function serviceHadImpact(s: Obj): boolean {
+  if (num(s.first_impact_step) !== null) return true;
+  const impact = num(s.service_impact ?? s.impact ?? s.impact_score ?? s.loss);
+  if (impact !== null && impact > 0) return true;
+  const avail = fraction(s.availability ?? s.availability_percent ?? s.uptime);
+  return avail !== null && avail < 1;
+}
+
 export function normalizeResult(raw: unknown): NormalizedResult {
   const r = isObj(raw) && isObj(raw.result) ? { ...raw, ...raw.result } : raw;
   const { bins, samples } = normalizeDistribution(r);
@@ -292,8 +318,12 @@ export function normalizeResult(raw: unknown): NormalizedResult {
     name: str(s.name ?? s.label) ?? str(s.id ?? s.service_id) ?? '?',
     availability: fraction(s.availability ?? s.availability_percent ?? s.uptime),
     impact: num(s.service_impact ?? s.impact ?? s.impact_score ?? s.loss),
-    rto: num(s.rto_target_minutes ?? s.rto ?? s.rto_hours),
-    rpo: num(s.rpo_target_minutes ?? s.rpo ?? s.rpo_hours),
+    rto: serviceMinutes(s, 'rto_target_minutes', 'rto', 'rto_hours'),
+    rpo: serviceMinutes(s, 'rpo_target_minutes', 'rpo', 'rpo_hours'),
+    recoveryMinutes: num(s.simulated_recovery_minutes),
+    dataLossMinutes: num(s.simulated_data_loss_minutes),
+    firstImpactStep: num(s.first_impact_step),
+    hadImpact: serviceHadImpact(s),
   }));
 
   const trace = pick(r, 'trace_events', 'trace');

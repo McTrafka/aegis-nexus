@@ -9,7 +9,8 @@ import type { DatasetRead, MlModelRead } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import { DataTable, type Column } from '../components/DataTable';
 import { ErrorPanel } from '../components/ErrorPanel';
-import { Card, Checksum, ConfirmDialog, DateTime, Field, Id, KeyValue, Modal, Notice, Spinner, StatusBadge, SyntheticBanner } from '../components/ui';
+import { formatDateTime } from '../lib/format';
+import { Card, Checksum, ConfirmDialog, DateTime, Field, Id, KeyValue, Modal, Notice, Spinner, StatusBadge, SyntheticBanner, statusText } from '../components/ui';
 import { useToast } from '../components/Toast';
 import { flatten } from '../lib/csv';
 import { formatNumber } from '../lib/format';
@@ -35,7 +36,7 @@ type DsForm = z.infer<typeof dsSchema>;
 
 function CreateDatasetForm({ onDone }: { onDone: (d: DatasetRead) => void }) {
   const create = useCreateDataset();
-  const { register, handleSubmit, formState } = useForm<DsForm>({ resolver: zodResolver(dsSchema), defaultValues: { name: 'Synthetic Dataset', max_runs: '200' } });
+  const { register, handleSubmit, formState } = useForm<DsForm>({ resolver: zodResolver(dsSchema), defaultValues: { name: 'Синтетический датасет', max_runs: '200' } });
   return (
     <form
       className="form"
@@ -74,7 +75,7 @@ function TrainForm({ datasets, algorithm, onDone }: { datasets: DatasetRead[]; a
   const train = useTrainModel();
   const { register, handleSubmit, formState } = useForm<TrainValues>({
     resolver: zodResolver(trainSchema),
-    defaultValues: { dataset_id: datasets[0]?.id ?? '', name: 'Local Risk Model', alpha: '1.0' },
+    defaultValues: { dataset_id: datasets[0]?.id ?? '', name: 'Локальная модель риска', alpha: '1.0' },
   });
   return (
     <form
@@ -93,7 +94,7 @@ function TrainForm({ datasets, algorithm, onDone }: { datasets: DatasetRead[]; a
       <Field label="Датасет" htmlFor="t-ds" error={formState.errors.dataset_id?.message}>
         <select id="t-ds" {...register('dataset_id')}>
           <option value="">— выберите —</option>
-          {datasets.map((d) => <option key={d.id} value={d.id}>{d.name} · v{d.version_no} · {d.row_count} строк · {d.validation_status}</option>)}
+          {datasets.map((d) => <option key={d.id} value={d.id}>{d.name} · v{d.version_no} · {d.row_count} строк · {statusText(d.validation_status)}</option>)}
         </select>
       </Field>
       <Field label="Название модели" htmlFor="t-name" error={formState.errors.name?.message}>
@@ -125,9 +126,9 @@ function PredictPanel({ models }: { models: MlModelRead[] }) {
   const p = predict.data;
 
   return (
-    <Card title="Inference для simulation run">
+    <Card title="Прогноз (inference) для запуска моделирования">
       {!can('POST /api/v1/ml/models/{model_id}/predictions') ? (
-        <Notice tone="warn">У вашей роли нет разрешения на inference.</Notice>
+        <Notice tone="warn">У вашей роли нет разрешения на получение прогноза.</Notice>
       ) : (
         <>
           <div className="form form--grid">
@@ -137,16 +138,16 @@ function PredictPanel({ models }: { models: MlModelRead[] }) {
                 {published.map((m) => <option key={m.id} value={m.id}>{m.name} · v{m.version_no} · {m.algorithm}</option>)}
               </select>
             </Field>
-            <Field label="Simulation run (completed)" htmlFor="p-run">
+            <Field label={`Запуск моделирования (${statusText('completed')})`} htmlFor="p-run">
               <select id="p-run" value={runId} onChange={(e) => { setRunId(e.target.value); predict.reset(); }}>
                 <option value="">{runs.isLoading ? 'Загрузка…' : '— выберите —'}</option>
-                {completed.map((r) => <option key={r.id} value={r.id}>{labels.run(r)}</option>)}
+                {completed.map((r) => <option key={r.id} value={r.id}>{labels.run(r)} · {formatDateTime(r.created_at)}</option>)}
               </select>
             </Field>
           </div>
           <div className="form__actions">
             <button className="btn" type="button" disabled={!modelId || !runId || predict.isPending} onClick={() => predict.mutate({ modelId, runId })}>
-              {predict.isPending ? <Spinner inline label="Расчёт…" /> : 'Получить prediction'}
+              {predict.isPending ? <Spinner inline label="Расчёт…" /> : 'Получить прогноз'}
             </button>
           </div>
           <ErrorPanel error={predict.error} />
@@ -154,20 +155,20 @@ function PredictPanel({ models }: { models: MlModelRead[] }) {
             <>
               <div className="prediction">
                 <div>
-                  <div className="stat__label">Predicted impact score</div>
+                  <div className="stat__label">Прогноз показателя последствий (impact score)</div>
                   <div className="prediction__value">{formatNumber(p.predicted_impact_score)}</div>
                 </div>
                 <div>
-                  <div className="stat__label">Risk band</div>
+                  <div className="stat__label">Уровень риска</div>
                   <span className={`risk risk--${p.risk_band}`}>{p.risk_band}{RISK_TEXT[p.risk_band] ? ` · ${RISK_TEXT[p.risk_band]}` : ''}</span>
                 </div>
-                <div className="prediction__mark">SYNTHETIC ONLY · NOT FOR PRODUCTION DECISIONS</div>
+                <div className="prediction__mark">ТОЛЬКО СИНТЕТИЧЕСКИЕ ДАННЫЕ · НЕ ДЛЯ РАБОЧИХ РЕШЕНИЙ</div>
               </div>
               <KeyValue
                 items={[
-                  ['Validation status', p.validation_status],
-                  ['Feature checksum', <Checksum value={p.feature_checksum} />],
-                  ['Prediction checksum', <Checksum value={p.prediction_checksum} />],
+                  ['Статус проверки', statusText(p.validation_status)],
+                  ['Контрольная сумма признаков', <Checksum value={p.feature_checksum} />],
+                  ['Контрольная сумма прогноза', <Checksum value={p.prediction_checksum} />],
                   ['Создан', <DateTime value={p.created_at} />],
                 ]}
               />
@@ -199,12 +200,12 @@ export function MlSection() {
     { key: 'name', header: 'Датасет', render: (d) => d.name },
     { key: 'v', header: 'Версия', render: (d) => `v${d.version_no}` },
     { key: 'id', header: 'ID', render: (d) => <Id value={d.id} /> },
-    { key: 'schema', header: 'Feature schema', render: (d) => <code>{d.feature_schema_version}</code> },
+    { key: 'schema', header: 'Схема признаков', render: (d) => <code>{d.feature_schema_version}</code> },
     { key: 'rows', header: 'Строк', align: 'right', render: (d) => formatNumber(d.row_count, 0) },
     { key: 'val', header: 'Валидация', render: (d) => <StatusBadge status={d.validation_status} /> },
-    { key: 'checksum', header: 'Checksum', render: (d) => <Checksum value={d.checksum} /> },
+    { key: 'checksum', header: 'Контрольная сумма', render: (d) => <Checksum value={d.checksum} /> },
     { key: 'created', header: 'Создан', render: (d) => <DateTime value={d.created_at} /> },
-    { key: 'syn', header: '', render: () => <span className="tag tag--synthetic">SYNTHETIC</span> },
+    { key: 'syn', header: '', render: () => <span className="tag tag--synthetic">СИНТЕТИЧЕСКИЕ ДАННЫЕ</span> },
   ];
   const mCols: Column<MlModelRead>[] = [
     { key: 'name', header: 'Модель', render: (m) => `${m.name} · v${m.version_no}` },
@@ -213,7 +214,7 @@ export function MlSection() {
     { key: 'mae', header: 'MAE', align: 'right', render: (m) => formatNumber(metric(m, 'mae', 'MAE'), 4) },
     { key: 'rmse', header: 'RMSE', align: 'right', render: (m) => formatNumber(metric(m, 'rmse', 'RMSE'), 4) },
     { key: 'r2', header: 'R²', align: 'right', render: (m) => formatNumber(metric(m, 'r2', 'R2', 'r_squared'), 4) },
-    { key: 'schema', header: 'Feature schema', render: (m) => <code>{m.feature_schema_version}</code> },
+    { key: 'schema', header: 'Схема признаков', render: (m) => <code>{m.feature_schema_version}</code> },
     { key: 'ds', header: 'Датасет', render: (m) => <Id value={m.dataset_id} /> },
     { key: 'created', header: 'Обучена', render: (m) => <DateTime value={m.created_at} /> },
     {
@@ -228,11 +229,11 @@ export function MlSection() {
 
   return (
     <>
-      <h2 className="section-title" id="ml">Synthetic ML — прогноз воздействия</h2>
+      <h2 className="section-title" id="ml">Синтетическая ML-модель — прогноз воздействия</h2>
       <SyntheticBanner />
 
       <div className="grid-2">
-        <Card title="Capabilities">
+        <Card title="Возможности">
           {caps.isLoading ? (
             <Spinner />
           ) : caps.error ? (
@@ -241,7 +242,7 @@ export function MlSection() {
             <KeyValue
               items={[
                 ['Алгоритм', algorithm ? <code>{algorithm}</code> : '—'],
-                ...capRows.map(([k, v]) => [<code key={k}>{k}</code>, v === null || v === undefined ? '—' : String(v)] as [ReactNode, ReactNode]),
+                ...capRows.map(([k, v]) => [<code key={k}>{k}</code>, v === null || v === undefined ? '—' : statusText(String(v))] as [ReactNode, ReactNode]),
               ]}
             />
           )}
@@ -267,7 +268,7 @@ export function MlSection() {
         <DataTable columns={mCols} rows={models.data?.items} rowKey={(m) => m.id} loading={models.isFetching} error={models.error} onRetry={() => models.refetch()} empty="ML-моделей нет" />
       </Card>
 
-      <Modal open={dsOpen} title="Новый synthetic-датасет" onClose={() => setDsOpen(false)}>
+      <Modal open={dsOpen} title="Новый синтетический датасет" onClose={() => setDsOpen(false)}>
         <CreateDatasetForm onDone={(d) => { setDsOpen(false); toast(`Датасет создан: ${d.row_count} строк`); }} />
       </Modal>
       <Modal open={trainOpen} title="Локальное обучение модели" onClose={() => setTrainOpen(false)}>
@@ -281,7 +282,7 @@ export function MlSection() {
         onCancel={() => setToPublish(null)}
         onConfirm={() => toPublish && publish.mutate(toPublish.id, { onSuccess: () => toast('Модель опубликована'), onSettled: () => setToPublish(null) })}
       >
-        <p>Модель станет доступна для inference. Она обучена только на синтетических данных и не предназначена для production-решений.</p>
+        <p>Модель станет доступна для получения прогноза. Она обучена только на синтетических данных и не предназначена для рабочих решений.</p>
         {toPublish && (
           <KeyValue items={[['Алгоритм', toPublish.algorithm], ['R²', formatNumber(metric(toPublish, 'r2', 'R2', 'r_squared'), 4)], ['RMSE', formatNumber(metric(toPublish, 'rmse', 'RMSE'), 4)]]} />
         )}

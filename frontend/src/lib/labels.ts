@@ -34,6 +34,15 @@ export const COMPONENT_STATE_LABEL: Record<string, string> = {
   degraded: 'работает с ограничениями',
 };
 
+/** Окружение сервера (VersionResponse.environment). */
+export const ENVIRONMENT_LABEL: Record<string, string> = {
+  test: 'тестовое',
+  local: 'локальное',
+  development: 'разработка',
+  staging: 'предпромышленное',
+  production: 'промышленное',
+};
+
 export const MODEL_STATUS_LABEL: Record<string, string> = {
   draft: 'черновик',
   validating: 'на проверке',

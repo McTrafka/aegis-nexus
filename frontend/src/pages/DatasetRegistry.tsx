@@ -1,13 +1,14 @@
 // V14.5: реестр внешних датасетов организации — GET /ml/external-datasets/uploads
 // (status, sort, limit, offset — ровно параметры контракта). Последняя версия, блокеры и состояние
 // approval берутся из существующих операций profiles и review-history по строке. Поля uploader
-// в ExternalDatasetAssetRead нет — колонка помечена «ожидает Backend».
+// в ExternalDatasetAssetRead нет — колонки «Загрузил» нет.
 
+import { useMemo } from 'react';
 import { useSearchParams } from 'react-router';
 import { useExternalProfiles, useExternalUploads, useReviewHistory } from '../api/queries';
 import type { ExternalDatasetAssetRead, ExternalDatasetAssetStatus, ExternalDatasetVersionRead } from '../api/types';
 import { DataTable, type Column } from '../components/DataTable';
-import { Card, DateTime, Pager, StatusBadge } from '../components/ui';
+import { Card, DateTime, Pager, StatusBadge, statusText } from '../components/ui';
 import { approvalLabel, ASSET_STATUSES, PAGE_SIZES, summarizeReview } from '../lib/datasetReview';
 import { formatBytes } from '../lib/externalDatasets';
 
@@ -46,16 +47,15 @@ function ApprovalCell({ asset }: { asset: Asset }) {
   return <span>{approvalLabel(latest?.status ?? asset.status, summary)}</span>;
 }
 
-const columns: Column<Asset>[] = [
-  { key: 'file', header: 'Файл', render: (a) => <strong>{a.original_filename}</strong> },
+const buildColumns = (onOpen: (assetId: string) => void): Column<Asset>[] => [
+  { key: 'file', header: 'Файл', render: (a) => <button type="button" className="linklike" onClick={() => onOpen(a.id)} aria-label={`Открыть датасет ${a.original_filename}`}><strong>{a.original_filename}</strong></button> },
   { key: 'fmt', header: 'Формат', render: (a) => a.asset_format.toUpperCase() },
   { key: 'size', header: 'Размер', align: 'right', render: (a) => formatBytes(a.byte_size) },
   { key: 'status', header: 'Статус', render: (a) => <StatusBadge status={a.status} /> },
-  { key: 'uploader', header: 'Загрузил', render: () => <span className="muted small" title="Сервер не передаёт автора загрузки (ExternalDatasetAssetRead)">—</span> },
   { key: 'at', header: 'Дата', render: (a) => <DateTime value={a.created_at} /> },
   { key: 'ver', header: 'Последняя версия', render: (a) => <LatestVersionCell asset={a} /> },
   { key: 'blk', header: 'Блокеры', align: 'right', render: (a) => <BlockersCell asset={a} /> },
-  { key: 'appr', header: 'Approval', render: (a) => <ApprovalCell asset={a} /> },
+  { key: 'appr', header: 'Утверждение', render: (a) => <ApprovalCell asset={a} /> },
 ];
 
 export function DatasetRegistry({ onOpen }: { onOpen: (assetId: string) => void }) {
@@ -66,6 +66,7 @@ export function DatasetRegistry({ onOpen }: { onOpen: (assetId: string) => void 
   const limit = (PAGE_SIZES as readonly number[]).includes(limitRaw) ? limitRaw : PAGE_SIZES[0];
   const offset = Math.max(0, Number(params.get('offset')) || 0);
   const q = useExternalUploads({ status, sort, limit, offset });
+  const columns = useMemo(() => buildColumns(onOpen), [onOpen]);
 
   const set = (patch: Record<string, string>) => {
     const next = new URLSearchParams(params);
@@ -80,7 +81,7 @@ export function DatasetRegistry({ onOpen }: { onOpen: (assetId: string) => void 
         <label htmlFor="ds-status">Статус</label>
         <select id="ds-status" value={status ?? ''} onChange={(e) => set({ status: e.target.value })}>
           <option value="">Все</option>
-          {ASSET_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+          {ASSET_STATUSES.map((s) => <option key={s} value={s}>{statusText(s)}</option>)}
         </select>
         <label htmlFor="ds-sort">Порядок</label>
         <select id="ds-sort" value={sort} onChange={(e) => set({ sort: e.target.value === 'oldest' ? 'oldest' : '' })}>
