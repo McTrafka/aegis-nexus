@@ -45,6 +45,7 @@ export function InfraKpis({
   totals,
   loadingAssets,
   loadingLinks,
+  services,
 }: {
   components: ComponentRead[];
   deps: DependencyRead[];
