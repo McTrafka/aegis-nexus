@@ -232,7 +232,7 @@ export function WorkspaceInfrastructurePage() {
               ) : (
                 <div className="grid-main ws-infra">
                   <Card title="Карта зависимостей">
-                    <p className="small muted">Стрелка ведёт от актива к тем, кто от него зависит. Нажмите на актив, чтобы открыть его паспорт; цветом выделено, что пострадает при его отказе.</p>
+                    <p className="small muted">Стрелка ведёт от актива к тем, кто от него зависит. Выберите актив: откроется паспорт, а цветом выделится всё, что пострадает при его отказе.</p>
                     <Topology components={components} deps={dependencies} selected={asset?.id ?? null} onSelect={(id) => set('asset', id)} subLabel={typeOf} />
                   </Card>
                   <Card title="Паспорт актива">
