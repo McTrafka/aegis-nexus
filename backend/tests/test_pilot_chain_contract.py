@@ -186,3 +186,37 @@ def test_experimental_chain_covers_the_holder_path_refusals_and_regression() -> 
     ci = CI.read_text(encoding="utf-8")
     assert "name: E2E · experimental training on real stack" in ci
     assert "bash scripts/run_experimental_training_real_stack.sh" in ci
+
+
+# ---------------------------------------------------------------- KZ archive converter on a synthetic copy of the structure
+KZ_SCRIPT = ROOT / "scripts" / "kz_conversion_e2e.py"
+OPENAPI_0_21 = ROOT / "backend" / "src" / "aegis_nexus" / "openapi-v1.12.json"
+
+
+def load_kz_script():
+    spec = importlib.util.spec_from_file_location("kz_conversion_e2e", KZ_SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_kz_conversion_uses_only_0_21_operations_and_existing_import_paths() -> None:
+    module = load_kz_script()
+    paths = json.loads(OPENAPI_0_21.read_text(encoding="utf-8"))["paths"]
+    missing = sorted(f"{m} {p}" for m, p in module.OPERATIONS if m.lower() not in paths.get(p, {}))
+    assert not missing, f"not in openapi-v1.12.json: {missing}"
+    assert module.base.OPERATIONS is module.OPERATIONS
+    assert "urlopen(" not in KZ_SCRIPT.read_text(encoding="utf-8")
+    assert not [p for _, p in module.OPERATIONS if re.search(r"llm|training|prediction|/ml/models|/ml/datasets", p)]
+    for needed in (("POST", "/api/v1/imports/from-dataset-version"), ("POST", "/api/v1/imports"),
+                   ("POST", "/api/v1/imports/{import_id}/validate"), ("GET", "/api/v1/imports/{import_id}/preview"),
+                   ("POST", "/api/v1/imports/{import_id}/commit")):
+        assert needed in module.OPERATIONS, needed
+
+
+def test_runner_converts_only_a_synthetic_copy() -> None:
+    runner = RUNNER.read_text(encoding="utf-8")
+    assert "python backend/tests/kz_synthetic.py /work/kz/archive.zip" in runner
+    assert "python -m aegis_nexus.kz_infrastructure /work/kz/archive.zip /work/kz/out" in runner
+    assert "scripts/kz_conversion_e2e.py" in runner
+    assert "Инфраструктура" not in runner and ".xlsx" not in runner  # never the real archive
