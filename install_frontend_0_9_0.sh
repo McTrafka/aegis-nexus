@@ -83,10 +83,10 @@ STAGE3_MARKERS=('/workspace/risks' '/workspace/risks/' 'Риски' 'Оценк�
 # passport and the impact text, the link to the console import) and the readable asset names
 # and states of simulation results (PR #58).
 STAGE4_MARKERS=('/workspace/infrastructure' 'Цифровая модель и связи' 'Открыть цифровую модель' 'Паспорт актива'
-    'При отказе пострадают ' 'Загрузить инфраструктуру' 'Название актива недоступно'
+    'Потенциально затрагиваемых активов' 'Загрузить инфраструктуру' 'Название актива недоступно'
     'recovering:"восстанавливается"' 'degraded:"работает с ограничениями"')
-# Strings that must be absent: the false 0.6.0 warning and the Stage 3 next step before the wording fix.
-STALE_MARKERS=('Обновите frontend' 'уровень риска высокий.')
+# Strings that must be absent: the false 0.6.0 warning, the Stage 3 next step before the wording fix and the pre-audit impact wording.
+STALE_MARKERS=('Обновите frontend' 'уровень риска высокий.' 'При отказе пострадают ')
 # API and frontend definitions only. No compose.worker.yaml.
 COMPOSE_FILES=(-f compose.yaml -f compose.backend.yaml)
 MIN_FREE_KB=$((5 * 1024 * 1024))

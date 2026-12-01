@@ -272,7 +272,7 @@ test('V14.5: реестр датасетов, фильтр и пагинация
   await pg.getByRole('button', { name: 'Вперёд →' }).click();
   await expect(pg).toHaveURL(/offset=20/);
   await expect(pg.getByText('incidents_2025.parquet')).toBeVisible();
-  await expect(pg.getByText('утверждён').first()).toBeVisible();
+  await expect(pg.getByRole('cell').filter({ hasText: 'утверждён' }).first()).toBeVisible();
   await pg.getByLabel('Статус', { exact: true }).selectOption('approved');
   await expect(pg).toHaveURL(/status=approved/);
   await expect(pg.getByText('всего: 5')).toBeVisible();

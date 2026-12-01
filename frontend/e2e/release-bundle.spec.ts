@@ -78,7 +78,7 @@ test('проверка 0.9.0 падает без маркера Workspace Infras
   for (const [marker, replacement] of [
     ['/workspace/infrastructure', '/workspace/infra'],
     ['Открыть цифровую модель', 'Открыть модель'],
-    ['При отказе пострадают ', 'Отказ затронет '],
+    ['Потенциально затрагиваемых активов', 'При отказе пострадают '],
     ['Название актива недоступно', 'Неизвестный актив'],
   ] as const) {
     const missing = join(dir, `missing-${replacement.replace(/\W/g, '_')}.js`);
@@ -88,6 +88,10 @@ test('проверка 0.9.0 падает без маркера Workspace Infras
   const stale = join(dir, 'stale.js');
   writeFileSync(stale, `${real}\n"Обновите frontend"`, 'utf8');
   expect(() => run('install_frontend_0_9_0.sh', stale, 6, 13, 9)).toThrow(/stale marker present: Обновите frontend/);
+  // прежняя формулировка влияния при наличии нового маркера — тоже устаревшая строка
+  const oldWording = join(dir, 'old-wording.js');
+  writeFileSync(oldWording, `${real}\n"При отказе пострадают "`, 'utf8');
+  expect(() => run('install_frontend_0_9_0.sh', oldWording, 6, 13, 9)).toThrow(/stale marker present: При отказе пострадают/);
 });
 
 test('проверка 0.8.0 падает без маркера Workspace Stage 3, при старой формулировке и при устаревшей строке', async ({ request }) => {

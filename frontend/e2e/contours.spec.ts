@@ -269,6 +269,10 @@ test('9. клавиатура: skip-link, переключатель и разд
   await pg.keyboard.press('Enter');
   await expect(pg).toHaveURL(/\/console\/risks$/);
   await expect(crumbs(pg).getByRole('listitem')).toHaveText(['Техническая консоль', 'Риски и реагирование']);
+  // после смены маршрута фокус переходит на главный заголовок страницы (Shell)
+  await expect(pg.locator('#main h1')).toBeFocused();
+  // порядок разделов консоли с клавиатуры: Shift+Tab с «Риски и реагирование» ведёт на «Моделирование»
+  await consoleNav(pg).getByRole('link', { name: /^Риски и реагирование/ }).focus();
   await pg.keyboard.press('Shift+Tab');
   await expect(consoleNav(pg).getByRole('link', { name: /^Моделирование/ })).toBeFocused();
 });
