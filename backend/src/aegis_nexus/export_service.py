@@ -86,7 +86,10 @@ def result_csv_export(document: dict[str, Any]) -> bytes:
             "simulated_data_loss_minutes",
         ):
             if metric in item:
-                rows.append(("service", entity_id, metric, item[metric]))
+                value = item[metric]
+                if metric == "simulated_data_loss_minutes" and value is None:
+                    value = "not_computed"
+                rows.append(("service", entity_id, metric, value))
 
     for item in document.get("parameter_provenance") or []:
         entity_id = str(item.get("target_id", ""))

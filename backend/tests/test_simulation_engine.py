@@ -205,3 +205,182 @@ def test_active_passive_redundancy_applies_failover_delay() -> None:
     )
 
     assert result["service_results"][0]["availability"] == Decimal("2") / Decimal("3")
+
+
+# --- business-service result semantics (simulator 0.11.0) ---
+
+COMP_A = UUID("00000000-0000-0000-0000-0000000000a1")
+COMP_B = UUID("00000000-0000-0000-0000-0000000000a2")
+
+
+def _service_run(
+    *,
+    links,
+    seeds,
+    recoveries=(),
+    groups=(),
+    members=(),
+    max_steps=8,
+    step_minutes=Decimal("1"),
+):
+    components = sorted(
+        {link["component_id"] for link in links} | {m["component_id"] for m in members},
+        key=str,
+    )
+    return run_deterministic(
+        components=[{"id": cid, "criticality": "high"} for cid in components],
+        dependencies=[],
+        seeds=list(seeds),
+        recoveries=list(recoveries),
+        services=[
+            {"id": SERVICE, "external_key": "svc", "rto_target_minutes": 10, "rpo_target_minutes": 5}
+        ],
+        service_components=[{"service_id": SERVICE, **link} for link in links],
+        redundancy_groups=list(groups),
+        redundancy_members=list(members),
+        max_steps=max_steps,
+        step_duration_minutes=step_minutes,
+    )
+
+
+def _fail(component_id, start_step=0):
+    return {"component_id": component_id, "initial_state": "failed", "start_step": start_step}
+
+
+def _recover(component_id, delay=0, steps=1):
+    return {
+        "component_id": component_id,
+        "recovery_start_delay_steps": delay,
+        "recovery_time_steps": steps,
+    }
+
+
+def test_zero_weight_link_does_not_change_availability() -> None:
+    with_zero = _service_run(
+        links=[
+            {"component_id": COMP_A, "weight": Decimal("1")},
+            {"component_id": COMP_B, "weight": Decimal("0")},
+        ],
+        seeds=[_fail(COMP_A)],
+    )
+    assert with_zero["service_results"][0]["availability"] == Decimal("0")
+    assert not with_zero["warnings"]
+
+    with_healthy = _service_run(
+        links=[
+            {"component_id": COMP_A, "weight": Decimal("1")},
+            {"component_id": COMP_B, "weight": Decimal("1")},
+        ],
+        seeds=[_fail(COMP_A)],
+    )
+    assert with_healthy["service_results"][0]["availability"] == Decimal("0.5")
+
+
+def test_all_zero_weights_use_equal_weights_with_warning() -> None:
+    result = _service_run(
+        links=[
+            {"component_id": COMP_A, "weight": Decimal("0")},
+            {"component_id": COMP_B, "weight": Decimal("0")},
+        ],
+        seeds=[_fail(COMP_A)],
+    )
+    assert result["service_results"][0]["availability"] == Decimal("0.5")
+    assert (
+        "business service svc has only zero-weight component links; equal weights used"
+        in result["warnings"]
+    )
+
+
+def test_service_not_recovered_while_a_mandatory_component_is_still_failed() -> None:
+    result = _service_run(
+        links=[
+            {"component_id": COMP_A, "weight": Decimal("1"), "mandatory": True},
+            {"component_id": COMP_B, "weight": Decimal("1"), "mandatory": True},
+        ],
+        seeds=[_fail(COMP_A), _fail(COMP_B)],
+        recoveries=[_recover(COMP_A)],
+    )
+    service = result["service_results"][0]
+    assert service["first_recovery_step"] is None
+    assert service["simulated_recovery_minutes"] is None
+    assert service["first_impact_step"] == 0
+    assert "business service svc is not restored by the end of the scenario" in result["warnings"]
+
+
+def test_optional_component_left_failed_does_not_block_recovery() -> None:
+    result = _service_run(
+        links=[
+            {"component_id": COMP_A, "weight": Decimal("1"), "mandatory": True},
+            {"component_id": COMP_B, "weight": Decimal("1"), "mandatory": False},
+        ],
+        seeds=[_fail(COMP_A), _fail(COMP_B)],
+        recoveries=[_recover(COMP_A, steps=2)],
+    )
+    service = result["service_results"][0]
+    assert service["first_recovery_step"] == 2
+    assert service["simulated_recovery_minutes"] == 2
+    assert not any("not restored" in warning for warning in result["warnings"])
+
+
+def test_mandatory_redundancy_group_with_successful_failover_does_not_block() -> None:
+    result = _service_run(
+        links=[
+            {
+                "component_id": COMP_A,
+                "weight": Decimal("1"),
+                "mandatory": True,
+                "redundancy_group_id": REDUNDANCY_GROUP,
+            },
+            {
+                "component_id": COMP_B,
+                "weight": Decimal("1"),
+                "mandatory": False,
+                "redundancy_group_id": REDUNDANCY_GROUP,
+            },
+        ],
+        seeds=[_fail(COMP_A)],
+        groups=[
+            {
+                "id": REDUNDANCY_GROUP,
+                "mode": "active_passive",
+                "min_required": None,
+                "failover_delay_steps": 1,
+            }
+        ],
+        members=[
+            {"redundancy_group_id": REDUNDANCY_GROUP, "component_id": COMP_A, "member_role": "primary"},
+            {"redundancy_group_id": REDUNDANCY_GROUP, "component_id": COMP_B, "member_role": "reserve"},
+        ],
+    )
+    service = result["service_results"][0]
+    # Primary stays failed; the group is down only during the failover delay (step 0).
+    assert service["first_impact_step"] == 0
+    assert service["first_recovery_step"] == 1
+    assert service["simulated_recovery_minutes"] == 1
+    assert not any("not restored" in warning for warning in result["warnings"])
+
+
+def test_recovery_minutes_do_not_depend_on_scenario_start_step() -> None:
+    def run(start: int):
+        return _service_run(
+            links=[{"component_id": COMP_A, "weight": Decimal("1"), "mandatory": True}],
+            seeds=[_fail(COMP_A, start)],
+            recoveries=[_recover(COMP_A, steps=2)],
+            step_minutes=Decimal("5"),
+        )["service_results"][0]
+
+    early, late = run(0), run(3)
+    assert early["simulated_recovery_minutes"] == late["simulated_recovery_minutes"] == 10
+    assert early["first_recovery_step"] == 2
+    assert late["first_recovery_step"] == 5
+    assert early["first_impact_step"] == 0
+    assert late["first_impact_step"] == 3
+
+
+def test_data_loss_is_not_modelled() -> None:
+    result = _service_run(
+        links=[{"component_id": COMP_A, "weight": Decimal("1")}],
+        seeds=[_fail(COMP_A)],
+    )
+    assert result["service_results"][0]["simulated_data_loss_minutes"] is None
+    assert any("data loss (RPO) is not modelled" in item for item in result["assumptions"])
