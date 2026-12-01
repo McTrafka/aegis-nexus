@@ -9,7 +9,8 @@ import type { DatasetRead, MlModelRead } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import { DataTable, type Column } from '../components/DataTable';
 import { ErrorPanel } from '../components/ErrorPanel';
-import { Card, Checksum, ConfirmDialog, DateTime, Field, Id, KeyValue, Modal, Notice, Spinner, StatusBadge, SyntheticBanner } from '../components/ui';
+import { formatDateTime } from '../lib/format';
+import { Card, Checksum, ConfirmDialog, DateTime, Field, Id, KeyValue, Modal, Notice, Spinner, StatusBadge, SyntheticBanner, statusText } from '../components/ui';
 import { useToast } from '../components/Toast';
 import { flatten } from '../lib/csv';
 import { formatNumber } from '../lib/format';
@@ -125,7 +126,7 @@ function PredictPanel({ models }: { models: MlModelRead[] }) {
   const p = predict.data;
 
   return (
-    <Card title="Inference для simulation run">
+    <Card title="Inference для запуска моделирования">
       {!can('POST /api/v1/ml/models/{model_id}/predictions') ? (
         <Notice tone="warn">У вашей роли нет разрешения на inference.</Notice>
       ) : (
@@ -137,10 +138,10 @@ function PredictPanel({ models }: { models: MlModelRead[] }) {
                 {published.map((m) => <option key={m.id} value={m.id}>{m.name} · v{m.version_no} · {m.algorithm}</option>)}
               </select>
             </Field>
-            <Field label="Simulation run (completed)" htmlFor="p-run">
+            <Field label={`Запуск моделирования (${statusText('completed')})`} htmlFor="p-run">
               <select id="p-run" value={runId} onChange={(e) => { setRunId(e.target.value); predict.reset(); }}>
                 <option value="">{runs.isLoading ? 'Загрузка…' : '— выберите —'}</option>
-                {completed.map((r) => <option key={r.id} value={r.id}>{labels.run(r)}</option>)}
+                {completed.map((r) => <option key={r.id} value={r.id}>{labels.run(r)} · {formatDateTime(r.created_at)}</option>)}
               </select>
             </Field>
           </div>

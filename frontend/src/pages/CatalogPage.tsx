@@ -36,7 +36,7 @@ export function ScenariosPage() {
     <>
       <PageHeader
         title="Сценарии"
-        subtitle="Опубликованные версии сценариев; новый сценарий создаётся как draft и публикуется"
+        subtitle="Опубликованные версии сценариев; новый сценарий создаётся как черновик и публикуется"
         actions={can('POST /api/v1/scenarios') && <button type="button" className="btn btn--primary" onClick={() => setOpen(true)}><Icon name="plus" /> Новый сценарий</button>}
       />
       {drafts.map((d) => <DraftCard key={d.id} draft={d} onPublished={upsert} />)}

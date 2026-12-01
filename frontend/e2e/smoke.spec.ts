@@ -82,7 +82,7 @@ test('чек-лист приёмки: от входа до выхода', async 
   await pg.getByRole('dialog').getByRole('button', { name: 'Опубликовать' }).click();
   await expect(pg.getByText('Модель опубликована')).toBeVisible();
   await pg.getByLabel('Опубликованная ML-модель').selectOption(ML);
-  await pg.getByLabel(/Simulation run/).selectOption(B);
+  await pg.getByLabel(/Запуск моделирования/).selectOption(B);
   await pg.getByRole('button', { name: 'Получить prediction' }).click();
   await expect(pg.getByText(/high · Высокий/)).toBeVisible();
 

@@ -244,7 +244,7 @@ export function SyntheticBanner({ compact = false }: { compact?: boolean }) {
       <strong>NOT FOR PRODUCTION DECISIONS</strong>
       {!compact && (
         <span className="synthetic-banner__note">
-          Модели обучаются только на синтетических данных, сгенерированных симуляциями AEGIS NEXUS. Реальные банковские данные не используются.
+          Модели обучаются только на синтетических данных, полученных моделированием в AEGIS NEXUS. Реальные банковские данные не используются.
         </span>
       )}
     </div>

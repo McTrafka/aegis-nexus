@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { isRunActive, useApproveRun, useBusinessServices, useCancelRun, useCascadeTrace, useExportRun, useRun, useRunResult } from '../api/queries';
+import { isRunActive, useApproveRun, useComponents, useBusinessServices, useCancelRun, useCascadeTrace, useExportRun, useRun, useRunResult } from '../api/queries';
 import { useLabels } from '../api/useLabels';
 import { useAuth } from '../auth/AuthProvider';
 import { ErrorPanel } from '../components/ErrorPanel';
@@ -9,6 +9,7 @@ import { ServerExport } from '../components/ServerExport';
 import { Card, ConfirmDialog, DateTime, Field, Id, KeyValue, Notice, PageHeader, ProgressBar, Spinner, StatusBadge } from '../components/ui';
 import { useToast } from '../components/Toast';
 import { normalizeCascade, normalizeResult } from '../lib/result';
+import { withComponentNames } from '../lib/runOutcome';
 
 export function RunDetailPage() {
   const { id = '' } = useParams();
@@ -26,7 +27,11 @@ export function RunDetailPage() {
   const [note, setNote] = useState('');
   const services = useBusinessServices(run.data?.model_id, completed);
   const serviceNames = useMemo(() => new Map((services.data?.items ?? []).map((x) => [x.id, x.name] as const)), [services.data]);
-  const normalized = useMemo(() => (result.data ? normalizeResult(result.data) : null), [result.data]);
+  const components = useComponents(completed ? run.data?.model_id ?? '' : '');
+  const normalized = useMemo(
+    () => (result.data ? withComponentNames(normalizeResult(result.data), components.data?.items) : null),
+    [result.data, components.data],
+  );
   const steps = useMemo(() => (cascade.data ? normalizeCascade(cascade.data) : null), [cascade.data]);
 
   if (run.isLoading) return <Spinner />;
