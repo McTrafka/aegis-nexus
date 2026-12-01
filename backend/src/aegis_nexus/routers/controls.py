@@ -124,6 +124,28 @@ class ControlSetRead(StrictModel):
     published_at: datetime | None
 
 
+class ProtectiveControlPage(StrictModel):
+    items: list[ProtectiveControlRead]
+    total: int
+    limit: int
+    offset: int
+
+
+class ControlEffectRead(StrictModel):
+    """0.22.0: one effect of a control set (which control, which target, which multiplier)."""
+
+    protective_control_id: UUID
+    target_type: Literal["component", "dependency", "redundancy_group"]
+    target_id: UUID
+    parameter_name: str
+    multiplier: Decimal
+
+
+class ControlEffectPage(StrictModel):
+    items: list[ControlEffectRead]
+    total: int
+
+
 class ControlSetPage(StrictModel):
     items: list[ControlSetRead]
     total: int
@@ -290,6 +312,44 @@ def create_protective_control(
         )
     response.headers["ETag"] = current_etag
     return ProtectiveControlRead(**row)
+
+
+@router.get("/protective-controls", response_model=ProtectiveControlPage)
+def list_protective_controls(
+    user: ControlReader,
+    limit: Annotated[int, Query(ge=1, le=200)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> ProtectiveControlPage:
+    """0.22.0: published protective controls of the organization (as the control-set list)."""
+    parameters = {"organization_id": user.organization_id, "limit": limit, "offset": offset}
+    with get_engine().connect() as connection:
+        total = connection.execute(
+            text(
+                "SELECT count(*) FROM protective_control "
+                "WHERE organization_id = :organization_id AND status = 'published'"
+            ),
+            parameters,
+        ).scalar_one()
+        rows = connection.execute(
+            text(
+                """
+                SELECT id, organization_id, name, control_type, version_no,
+                       status::text AS status, description, checksum,
+                       created_at, published_at
+                FROM protective_control
+                WHERE organization_id = :organization_id AND status = 'published'
+                ORDER BY name, version_no DESC, id
+                LIMIT :limit OFFSET :offset
+                """
+            ),
+            parameters,
+        ).mappings().all()
+    return ProtectiveControlPage(
+        items=[ProtectiveControlRead(**row) for row in rows],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
 
 
 @router.get("/protective-controls/{control_id}", response_model=ProtectiveControlRead)
@@ -576,6 +636,24 @@ def get_control_set(control_set_id: UUID, user: ControlReader) -> ControlSetRead
             detail="The requested control set was not found",
         )
     return ControlSetRead(**row)
+
+
+@router.get("/control-sets/{control_set_id}/effects", response_model=ControlEffectPage)
+def list_control_set_effects(control_set_id: UUID, user: ControlReader) -> ControlEffectPage:
+    """0.22.0: the effects of a control set, so a reader sees which controls act on which targets."""
+    with get_engine().connect() as connection:
+        snapshot = _control_set_snapshot(connection, control_set_id, user.organization_id)
+    items = [
+        ControlEffectRead(
+            protective_control_id=effect["protective_control_id"],
+            target_type=effect["target_type"],
+            target_id=effect["target_id"],
+            parameter_name=effect["parameter_name"],
+            multiplier=effect["override_value"],
+        )
+        for effect in snapshot["effects"]
+    ]
+    return ControlEffectPage(items=items, total=len(items))
 
 
 @router.post("/control-sets/{control_set_id}/publish", response_model=ControlSetRead)

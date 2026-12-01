@@ -125,6 +125,9 @@
     "GET /api/v1/control-sets/{control_set_id}": [
       "control_published:read"
     ],
+    "GET /api/v1/control-sets/{control_set_id}/effects": [
+      "control_published:read"
+    ],
     "GET /api/v1/health/live": [],
     "GET /api/v1/health/ready": [],
     "GET /api/v1/imports/llm-draft/{job_id}": [
@@ -198,6 +201,7 @@
     ],
     "GET /api/v1/models": [],
     "GET /api/v1/models/{model_id}": [],
+    "GET /api/v1/models/{model_id}/business-services": [],
     "GET /api/v1/models/{model_id}/components": [],
     "GET /api/v1/models/{model_id}/components/{component_id}": [],
     "GET /api/v1/models/{model_id}/components/{component_id}/provenance": [],
@@ -205,6 +209,9 @@
     "GET /api/v1/models/{model_id}/dependencies/{dependency_id}": [],
     "GET /api/v1/parameter-sets": [
       "scenario_published:read"
+    ],
+    "GET /api/v1/protective-controls": [
+      "control_published:read"
     ],
     "GET /api/v1/protective-controls/{control_id}": [
       "control_published:read"
@@ -225,6 +232,9 @@
       "risk:read"
     ],
     "GET /api/v1/scenarios": [
+      "scenario_published:read"
+    ],
+    "GET /api/v1/scenarios/{scenario_id}/versions/{version_id}": [
       "scenario_published:read"
     ],
     "GET /api/v1/simulation-capabilities": [],

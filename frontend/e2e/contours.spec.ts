@@ -43,7 +43,7 @@ test('2. рабочая панель и консоль: разные layout и �
   await expect(pg.locator('.workflow__step').first()).toBeVisible();
   // ссылки обзора: техническая консоль либо страницы самой рабочей панели (инфраструктура, запуск, риски, карточка риска)
   for (const link of await pg.locator('#main a[href^="/"]').all()) {
-    expect(await link.getAttribute('href')).toMatch(/^\/console\/|^\/workspace\/infrastructure$|^\/workspace\/simulations\/new$|^\/workspace\/risks(\/[0-9a-f-]+)?$/);
+    expect(await link.getAttribute('href')).toMatch(/^\/console\/|^\/workspace\/infrastructure$|^\/workspace\/simulations\/new$|^\/workspace\/risks(\/[0-9a-f-]+)?$|^\/workspace\/simulations\/[0-9a-f-]+$/);
   }
   await expect(pg.locator('#main a[href="/workspace/simulations/new"]').first()).not.toContainText('Открыть в консоли');
 
@@ -100,7 +100,7 @@ test('4. старые адреса открывают нужные страни�
   await mockApi(pg, { loggedIn: true });
   for (const [from, to, heading] of [
     ['/infrastructure', '/console/infrastructure', 'Инфраструктура компании'],
-    ['/simulation', '/console/simulation', 'Стимуляция кибератак'],
+    ['/simulation', '/console/simulation', 'Моделирование кибератак'],
     ['/simulation/runs', '/console/simulation/runs', 'Запуски симуляции'],
     ['/runs', '/console/simulation/runs', 'Запуски симуляции'],
     ['/risks', '/console/risks', 'Риски и реагирование'],
@@ -111,7 +111,7 @@ test('4. старые адреса открывают нужные страни�
     ['/scenarios', '/console/simulation/scenarios', null],
     ['/parameters', '/console/simulation/parameters', null],
     ['/controls', '/console/simulation/controls', null],
-    ['/runs/new', '/console/simulation', 'Стимуляция кибератак'],
+    ['/runs/new', '/console/simulation', 'Моделирование кибератак'],
   ] as const) {
     await pg.goto(from);
     await expect(pg, from).toHaveURL(new RegExp(`${to}$`));

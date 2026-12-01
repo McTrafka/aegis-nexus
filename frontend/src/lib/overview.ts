@@ -216,7 +216,9 @@ export function findComparablePair(runs: RunRead[]): { baseline: RunRead; treate
 export function workflowSteps(d: OverviewData, access: StepAccess): WorkflowStep[] {
   const models = d.models;
   const published = models?.filter((m) => m.status === 'published').length;
-  const scenarios = d.scenarios?.filter((s) => s.status === 'published').length;
+  // к запуску готовы только сценарии опубликованных моделей (сценарии архивных моделей не запускаются)
+  const launchableModels = models ? new Set(models.filter((m) => m.status === 'published').map((m) => m.id)) : null;
+  const scenarios = d.scenarios?.filter((s) => s.status === 'published' && (!launchableModels || launchableModels.has(s.model_id))).length;
   const completed = d.runs?.filter((r) => r.status === 'completed');
   const treated = completed?.filter((r) => r.control_set_id).length;
   const pair = d.runs ? findComparablePair(d.runs) : undefined;
@@ -319,6 +321,28 @@ export function workflowSteps(d: OverviewData, access: StepAccess): WorkflowStep
 }
 
 /** Распределение рисков по уровням из сводки API; «не оценены» — остаток от общего числа. */
+/** Терминальные статусы риска: принятые и закрытые не входят в «активные» (как на странице «Риски»). */
+export const CLOSED_RISK_STATUSES: ReadonlySet<string> = new Set(['accepted', 'closed']);
+
+/**
+ * Уровни только активных рисков — по последней оценке после мер, иначе до мер. Сводка сервера
+ * (risk-dashboard) считает и закрытые риски, поэтому при доступном списке берётся он.
+ */
+export function activeBandBreakdown(
+  risks: ReadonlyArray<{ status: string; latest_residual_band?: string | null; latest_inherent_band?: string | null }>,
+): { rows: Array<{ band: string; label: string; count: number }>; total: number } {
+  const active = risks.filter((r) => !CLOSED_RISK_STATUSES.has(r.status));
+  const counts: Record<string, number> = {};
+  for (const r of active) {
+    const band = r.latest_residual_band ?? r.latest_inherent_band ?? 'unassessed';
+    counts[band] = (counts[band] ?? 0) + 1;
+  }
+  const order = ['critical', 'high', 'medium', 'low'];
+  const rows = order.map((b) => ({ band: b, label: label(BAND_LABEL, b), count: counts[b] ?? 0 }));
+  if (counts.unassessed) rows.push({ band: 'unassessed', label: 'не оценены', count: counts.unassessed });
+  return { rows, total: active.length };
+}
+
 export function bandBreakdown(dashboard: RiskDashboard): Array<{ band: string; label: string; count: number }> {
   const order = ['critical', 'high', 'medium', 'low'];
   const rows = order.map((b) => ({ band: b, label: label(BAND_LABEL, b), count: dashboard.by_band[b] ?? 0 }));

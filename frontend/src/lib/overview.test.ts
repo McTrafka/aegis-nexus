@@ -28,7 +28,7 @@ const model = (n: number, status: ModelRead['status']): ModelRead => ({
 } as ModelRead);
 
 const scenario = (status: string): ScenarioVersionRead => ({
-  scenario_id: ID(49), version_id: ID(50), organization_id: ID(0), model_id: ID(1), name: 'Ransomware', description: null,
+  scenario_id: ID(49), version_id: ID(50), organization_id: ID(0), model_id: ID(201), name: 'Ransomware', description: null,
   version_no: 1, status, validation_status: 'valid', checksum: null, created_at: T0, published_at: null,
 } as ScenarioVersionRead);
 
@@ -118,6 +118,15 @@ describe('overview: рабочий путь', () => {
     expect(steps[0].fact).toBe('Опубликовано: 1 из 1 версии');
     expect(steps[3].fact).toBe('Завершённых запусков с мерами защиты нет · наборов мер: 0');
     expect(steps[3].cta).toBe('Выбрать запуски для сравнения');
+  });
+
+  it('сценарий архивной модели не считается готовым к запуску', () => {
+    const steps = workflowSteps(
+      { models: [model(1, 'archived'), model(2, 'published')], scenarios: [scenario('published')], runs: [], controlSets: [], dashboard: dashboard({}) },
+      all,
+    );
+    expect(steps[1].state).toBe('next');
+    expect(steps[1].fact).toBe('Опубликованных сценариев нет');
   });
 
   it('сопоставимая пара (та же модель, сценарий, параметры, seed, итерации) завершает шаг сравнения', () => {

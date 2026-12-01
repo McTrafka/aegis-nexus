@@ -148,6 +148,36 @@ class ScenarioVersionRead(StrictModel):
     published_at: datetime | None
 
 
+class ScenarioSeedRead(StrictModel):
+    component_id: UUID
+    initial_state: str
+    start_step: int
+    initial_failure_probability: Decimal | None
+
+
+class ScenarioRecoveryRead(StrictModel):
+    component_id: UUID
+    recovery_start_delay_steps: int
+    recovery_time_steps: int
+
+
+class CommonCauseRead(StrictModel):
+    external_key: str
+    name: str
+    start_step: int
+    conditional_probability: Decimal | None
+    shock_strength: Decimal
+    target_component_ids: list[UUID]
+
+
+class ScenarioVersionDetail(ScenarioVersionRead):
+    """0.22.0: a published scenario version with where the attack starts and how assets recover."""
+
+    seeds: list[ScenarioSeedRead]
+    recoveries: list[ScenarioRecoveryRead]
+    common_cause_events: list[CommonCauseRead]
+
+
 class ScenarioVersionPage(StrictModel):
     items: list[ScenarioVersionRead]
     total: int
@@ -509,6 +539,85 @@ def list_scenarios(
         total=total,
         limit=limit,
         offset=offset,
+    )
+
+
+@router.get("/scenarios/{scenario_id}/versions/{version_id}", response_model=ScenarioVersionDetail)
+def get_scenario_version(scenario_id: UUID, version_id: UUID, user: ScenarioReader) -> ScenarioVersionDetail:
+    """0.22.0: one published scenario version with its seeds, recoveries and common-cause events."""
+    parameters = {"organization_id": user.organization_id, "scenario_id": scenario_id, "version_id": version_id}
+    with get_engine().connect() as connection:
+        row = connection.execute(
+            text(
+                """
+                SELECT s.id AS scenario_id, sv.id AS version_id,
+                       s.organization_id, sv.model_id, s.name, s.description,
+                       sv.version_no, sv.status::text AS status,
+                       sv.validation_status::text AS validation_status,
+                       sv.checksum, sv.created_at, sv.published_at
+                FROM scenario s
+                JOIN scenario_version sv ON sv.scenario_id = s.id
+                WHERE s.organization_id = :organization_id AND s.id = :scenario_id
+                  AND sv.id = :version_id AND sv.status = 'published'
+                """
+            ),
+            parameters,
+        ).mappings().one_or_none()
+        if row is None:
+            raise ProblemException(
+                status=404,
+                code="scenario.not_found",
+                title="Scenario not found",
+                detail="The requested published scenario version was not found",
+            )
+        seeds = connection.execute(
+            text(
+                """
+                SELECT ss.component_id, ss.initial_state::text AS initial_state, ss.start_step,
+                       ss.initial_failure_probability
+                FROM scenario_seed ss
+                JOIN technical_component tc ON tc.id = ss.component_id
+                WHERE ss.scenario_version_id = :version_id
+                ORDER BY ss.start_step, tc.external_key
+                """
+            ),
+            parameters,
+        ).mappings().all()
+        recoveries = connection.execute(
+            text(
+                """
+                SELECT sr.component_id, sr.recovery_start_delay_steps, sr.recovery_time_steps
+                FROM scenario_recovery sr
+                JOIN technical_component tc ON tc.id = sr.component_id
+                WHERE sr.scenario_version_id = :version_id
+                ORDER BY tc.external_key
+                """
+            ),
+            parameters,
+        ).mappings().all()
+        events = connection.execute(
+            text(
+                """
+                SELECT e.id, e.external_key, e.name, e.start_step, e.conditional_probability,
+                       e.shock_strength,
+                       coalesce(array_agg(t.component_id ORDER BY t.component_id)
+                                FILTER (WHERE t.component_id IS NOT NULL), '{}') AS target_component_ids
+                FROM common_cause_event e
+                LEFT JOIN common_cause_target t ON t.common_cause_event_id = e.id
+                WHERE e.scenario_version_id = :version_id
+                GROUP BY e.id
+                ORDER BY e.start_step, e.external_key
+                """
+            ),
+            parameters,
+        ).mappings().all()
+    return ScenarioVersionDetail(
+        **row,
+        seeds=[ScenarioSeedRead(**item) for item in seeds],
+        recoveries=[ScenarioRecoveryRead(**item) for item in recoveries],
+        common_cause_events=[
+            CommonCauseRead(**{k: v for k, v in item.items() if k != "id"}) for item in events
+        ],
     )
 
 

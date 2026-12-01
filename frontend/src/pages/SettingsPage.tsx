@@ -11,12 +11,13 @@ import { NotInApi } from '../components/blocks';
 import { Icon, type IconName } from '../components/Icon';
 import { Card, KeyValue, PageHeader, Spinner, StatusBadge } from '../components/ui';
 import { readyState, type ReadyTone } from '../lib/health';
+import { roleLabel } from '../lib/labels';
 
 const SECTIONS: Array<{ icon: IconName; title: string; needs: string[] }> = [
   { icon: 'building', title: 'Компания', needs: ['название, БИН, отрасль, часовой пояс', 'филиалы, политика хранения'] },
   { icon: 'user', title: 'Пользователи и доступ', needs: ['сотрудники и роли ТЗ v2.0', 'MFA, SSO, приглашения, блокировка'] },
   { icon: 'plug', title: 'Интеграции', needs: ['SIEM, EDR, AD, CMDB, почта, облака', 'секреты без повторного показа (SET 02)'] },
-  { icon: 'target', title: 'Стимуляция', needs: ['безопасный режим, интенсивность, окна', 'согласование и аварийная остановка'] },
+  { icon: 'target', title: 'Моделирование', needs: ['безопасный режим, интенсивность, окна', 'согласование и аварийная остановка'] },
   { icon: 'scale', title: 'Методика рисков', needs: ['шкалы, риск-аппетит, пороги, формулы', 'версионирование методики (SET 01)'] },
   { icon: 'bell', title: 'Уведомления и аудит', needs: ['каналы, SLA, эскалации', 'журнал аудита только для чтения'] },
 ];
@@ -54,6 +55,31 @@ export function SystemCard(p: {
   );
 }
 
+const yesNo = (v: unknown) => (v === true ? 'да' : v === false ? 'нет' : '—');
+const at = (o: unknown, path: string): unknown => path.split('.').reduce<unknown>((x, k) => (x && typeof x === 'object' ? (x as Record<string, unknown>)[k] : undefined), o);
+const MODE_RU: Record<string, string> = { deterministic: 'пошаговый', monte_carlo: 'вероятностный (Монте-Карло)' };
+
+/** Возможности моделирования понятными словами; исходные значения — в «Технических значениях». */
+function simulationSummary(caps: unknown): Array<[string, string]> {
+  const modes = at(caps, 'active_modes');
+  return [
+    ['Режимы расчёта', Array.isArray(modes) ? modes.map((m) => MODE_RU[String(m)] ?? String(m)).join(', ') : '—'],
+    ['Максимум повторов расчёта', String(at(caps, 'foundations.monte_carlo.max_iterations') ?? '—')],
+    ['Меры защиты в расчёте', yesNo(at(caps, 'foundations.controls.executable'))],
+    ['Сравнение без мер и с мерами', yesNo(at(caps, 'foundations.comparison.executable'))],
+    ['AI-объяснение результата', at(caps, 'llm_explanation.enabled') === true ? 'включено (локальная модель)' : 'выключено'],
+  ];
+}
+
+function mlSummary(caps: unknown): Array<[string, string]> {
+  return [
+    ['Только синтетические данные', yesNo(at(caps, 'synthetic_only'))],
+    ['Расчёт на этом сервере, без облачных сервисов', yesNo(at(caps, 'local_execution') === true && at(caps, 'cloud_services') === false)],
+    ['Алгоритм', String(at(caps, 'algorithm') ?? '—')],
+    ['Минимум строк для обучения', String(at(caps, 'minimum_training_rows') ?? '—')],
+  ];
+}
+
 export function SettingsPage() {
   const { user, roles } = useAuth();
   const ready = useReady();
@@ -73,7 +99,7 @@ export function SettingsPage() {
           <KeyValue
             items={[
               ['Пользователь', user?.username ?? '—'],
-              ['Роли', roles.length ? roles.join(', ') : 'нет'],
+              ['Роли', roles.length ? roles.map(roleLabel).join(', ') : 'нет'],
               ['Аутентификация', 'cookie-сессия + CSRF'],
             ]}
           />
@@ -90,14 +116,26 @@ export function SettingsPage() {
       </div>
 
       <div className="grid-2">
-        <Card title="Возможности симулятора">
+        <Card title="Возможности моделирования">
           {simCaps.isLoading ? <Spinner /> : simCaps.error ? <ErrorPanel error={simCaps.error} compact onRetry={() => simCaps.refetch()} /> : (
-            <KeyValue items={flatten(simCaps.data ?? {}).slice(0, 30).map(([k, v]) => [<code key={k}>{k}</code>, v === null || v === undefined ? '—' : String(v)])} />
+            <>
+              <KeyValue items={simulationSummary(simCaps.data)} />
+              <details className="tech-details">
+                <summary>Технические значения</summary>
+                <KeyValue items={flatten(simCaps.data ?? {}).slice(0, 30).map(([k, v]) => [<code key={k}>{k}</code>, v === null || v === undefined ? '—' : String(v)])} />
+              </details>
+            </>
           )}
         </Card>
-        <Card title="Synthetic ML">
+        <Card title="Локальное машинное обучение">
           {mlCaps.isLoading ? <Spinner /> : mlCaps.error ? <ErrorPanel error={mlCaps.error} compact onRetry={() => mlCaps.refetch()} /> : (
-            <KeyValue items={flatten(mlCaps.data ?? {}).slice(0, 30).map(([k, v]) => [<code key={k}>{k}</code>, v === null || v === undefined ? '—' : String(v)])} />
+            <>
+              <KeyValue items={mlSummary(mlCaps.data)} />
+              <details className="tech-details">
+                <summary>Технические значения</summary>
+                <KeyValue items={flatten(mlCaps.data ?? {}).slice(0, 30).map(([k, v]) => [<code key={k}>{k}</code>, v === null || v === undefined ? '—' : String(v)])} />
+              </details>
+            </>
           )}
         </Card>
       </div>

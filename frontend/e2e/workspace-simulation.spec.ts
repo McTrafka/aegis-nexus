@@ -25,9 +25,9 @@ async function start(pg: Page, opts: MockOptions = {}) {
 
 async function fillToConfirm(pg: Page, kind: 'baseline' | 'treated') {
   await expect(wizardTitle(pg)).toHaveText('Шаг 1 из 5. Модель инфраструктуры');
-  // неопубликованная модель недоступна и объясняет почему
-  await expect(choice(pg, /^Филиальная сеть · v1/)).toBeDisabled();
-  await expect(choice(pg, /^Филиальная сеть · v1/)).toContainText('не опубликована');
+  // неопубликованная модель не предлагается; сказано, что такие версии скрыты
+  await expect(choice(pg, /^Филиальная сеть · v1/)).toHaveCount(0);
+  await expect(pg.getByTestId('hidden-models')).toContainText('не показаны');
   await choice(pg, /^Core Banking · v3/).click();
   await next(pg).click();
   await expect(wizardTitle(pg)).toHaveText('Шаг 2 из 5. Сценарий атаки');
@@ -36,16 +36,16 @@ async function fillToConfirm(pg: Page, kind: 'baseline' | 'treated') {
   await expect(wizardTitle(pg)).toHaveText('Шаг 3 из 5. Параметры расчёта');
   // единственный совместимый набор выбран; seed и повторы объяснены
   await expect(choice(pg, /^MC 200 · v1/)).toHaveAttribute('aria-pressed', 'true');
-  await expect(pg.getByText(/Одинаковый seed при тех же входах даёт тот же результат/)).toBeVisible();
+  await expect(pg.getByText(/С тем же числом расчёт повторится точь-в-точь/)).toBeVisible();
   await expect(pg.getByText(/От 1 до 200; пусто — как в наборе параметров/)).toBeVisible();
-  await pg.getByLabel('Число повторов (iterations)').fill('500');
+  await pg.getByLabel('Число повторов').fill('500');
   await next(pg).click();
   await expect(pg.getByText('Целое число от 1 до 200 (лимит опубликованного набора параметров)')).toBeVisible();
   await expect(wizardTitle(pg)).toHaveText('Шаг 3 из 5. Параметры расчёта');
-  await pg.getByLabel('Число повторов (iterations)').fill('');
+  await pg.getByLabel('Число повторов').fill('');
   await next(pg).click();
   await expect(wizardTitle(pg)).toHaveText('Шаг 4 из 5. Меры защиты');
-  await expect(pg.getByText(/без мер.*\(baseline — исходный уровень\)/)).toBeVisible();
+  await expect(pg.getByText(/без мер.*\(исходный уровень\)/)).toBeVisible();
   if (kind === 'treated') {
     await pg.getByTestId('kind-treated').click();
     await expect(choice(pg, /^EDR \+ резервирование · v1/)).toHaveAttribute('aria-pressed', 'true');
@@ -64,7 +64,7 @@ test('полный путь: выбор → подтверждение → со�
   const summary = pg.locator('.wizard .kv');
   await expect(summary).toContainText('Core Banking · v3');
   await expect(summary).toContainText('Фишинг и компрометация · v2');
-  await expect(summary).toContainText('С мерами (treated): EDR + резервирование · v1');
+  await expect(summary).toContainText('С мерами: EDR + резервирование · v1');
   await expect(summary).toContainText('9090');
   await pg.getByText('Что будет отправлено на сервер').click();
   await pg.screenshot({ path: `${DIR}/ws-new-run-confirm-1440.png`, fullPage: true });
@@ -88,7 +88,7 @@ test('полный путь: выбор → подтверждение → со�
   await expect(pg.locator('.summary-list')).toContainText('показатель последствий 70');
   await expect(pg.locator('.summary-list')).toContainText('Применялся набор мер защиты «EDR + резервирование · v1»');
   await expect(pg.locator('.summary-list')).toContainText('только сравнение');
-  await expect(pg.getByText('Показатель последствий (impact score)')).toBeVisible();
+  await expect(pg.getByText('Показатель последствий', { exact: true })).toBeVisible();
   await expect(pg.getByRole('heading', { name: 'Затронутые активы' })).toBeVisible();
   await expect(pg.locator('.affected-list').first().getByText('Межсетевой экран', { exact: true })).toBeVisible();
   await expect(pg.getByRole('heading', { name: 'Цепочка распространения атаки' })).toBeVisible();
@@ -234,7 +234,8 @@ test('результат показывает названия активов и
   await expect.poll(() => overflow(pg)).toBe(0);
   await pg.screenshot({ path: `${DIR}/ws-run-assets-390.png`, fullPage: true });
 
-  expect(requests.filter((request) => /^(POST|PUT|PATCH|DELETE) /.test(request))).toEqual([]);
+  // сравнение пары на странице результата — POST-расчёт без записи; любые другие изменяющие запросы запрещены
+  expect(requests.filter((request) => /^(POST|PUT|PATCH|DELETE) /.test(request) && request !== 'POST /api/v1/simulation-comparisons')).toEqual([]);
   expect(violations).toEqual([]);
 });
 
@@ -276,7 +277,8 @@ test('роль без доступа к составу модели не зап�
   await pg.waitForLoadState('networkidle');
   expect(requests).toContain(`GET /api/v1/models/${M2}`);
   expect(requests).not.toContain(`GET /api/v1/models/${M2}/components`);
-  expect(requests.filter((request) => /^(POST|PUT|PATCH|DELETE) /.test(request))).toEqual([]);
+  // сравнение пары на странице результата — POST-расчёт без записи; любые другие изменяющие запросы запрещены
+  expect(requests.filter((request) => /^(POST|PUT|PATCH|DELETE) /.test(request) && request !== 'POST /api/v1/simulation-comparisons')).toEqual([]);
   expect(violations).toEqual([]);
 });
 
@@ -384,7 +386,7 @@ test('ошибка cascade-trace: результат виден, ошибка т
   await expect(traceCard).not.toContainText('пуста');
   // остальные показатели результата
   await expect(pg.getByRole('heading', { name: 'Краткий вывод' })).toBeVisible();
-  await expect(pg.getByText('Показатель последствий (impact score)')).toBeVisible();
+  await expect(pg.getByText('Показатель последствий', { exact: true })).toBeVisible();
   await expect(pg.locator('.affected-list').first()).toContainText('Межсетевой экран');
   await pg.screenshot({ path: `${DIR}/ws-run-trace-error-1440.png`, fullPage: true });
   fail = false;
@@ -397,7 +399,7 @@ test('ошибка cascade-trace: результат виден, ошибка т
 test('техническая консоль и старые адреса не изменились', async ({ page: pg }) => {
   await mockApi(pg, { loggedIn: true });
   await pg.goto('/console/simulation');
-  await expect(pg.getByRole('heading', { level: 1, name: 'Стимуляция кибератак' })).toBeVisible();
+  await expect(pg.getByRole('heading', { level: 1, name: 'Моделирование кибератак' })).toBeVisible();
   await pg.goto('/runs/new');
   await expect(pg).toHaveURL(/\/console\/simulation$/);
   await pg.goto(`/runs/${B}`);

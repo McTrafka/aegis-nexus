@@ -20,8 +20,8 @@ function tone(d: Delta) {
 
 const deltaCols = (digits = 3, pct = false): Column<ItemDelta>[] => [
   { key: 'name', header: 'Объект', render: (x) => x.name },
-  { key: 'b', header: 'Baseline', align: 'right', render: (x) => (pct ? formatPercent(x.baseline, 3, true) : formatNumber(x.baseline, digits)) },
-  { key: 't', header: 'Treated', align: 'right', render: (x) => (pct ? formatPercent(x.treated, 3, true) : formatNumber(x.treated, digits)) },
+  { key: 'b', header: 'Без мер', align: 'right', render: (x) => (pct ? formatPercent(x.baseline, 3, true) : formatNumber(x.baseline, digits)) },
+  { key: 't', header: 'С мерами', align: 'right', render: (x) => (pct ? formatPercent(x.treated, 3, true) : formatNumber(x.treated, digits)) },
   {
     key: 'abs',
     header: pct ? 'Изменение, п.п.' : 'Абс. снижение',
@@ -37,8 +37,8 @@ const deltaCols = (digits = 3, pct = false): Column<ItemDelta>[] => [
 
 const pairCols: Column<PairingCheck>[] = [
   { key: 'label', header: 'Параметр', render: (p) => p.label },
-  { key: 'b', header: 'Baseline', render: (p) => <span className="mono" title={p.baseline ?? ''}>{p.baseline && p.baseline.length > 20 ? shortId(p.baseline) : p.baseline ?? '—'}</span> },
-  { key: 't', header: 'Treated', render: (p) => <span className="mono" title={p.treated ?? ''}>{p.treated && p.treated.length > 20 ? shortId(p.treated) : p.treated ?? '—'}</span> },
+  { key: 'b', header: 'Без мер', render: (p) => <span className="mono" title={p.baseline ?? ''}>{p.baseline && p.baseline.length > 20 ? shortId(p.baseline) : p.baseline ?? '—'}</span> },
+  { key: 't', header: 'С мерами', render: (p) => <span className="mono" title={p.treated ?? ''}>{p.treated && p.treated.length > 20 ? shortId(p.treated) : p.treated ?? '—'}</span> },
   { key: 'm', header: 'Совпадение', render: (p) => (p.match ? <span className="pos">✓ совпадает</span> : <span className="neg">✕ различается</span>) },
 ];
 
@@ -86,21 +86,21 @@ export function ComparePage() {
   return (
     <>
       <PageHeader
-        title="Сравнение Baseline / Treated"
-        subtitle="POST /simulation-comparisons — оценка эффекта защитных контролей"
+        title="Сравнение без мер и с мерами защиты"
+        subtitle="Насколько набор мер защиты снижает последствия одного и того же сценария"
         actions={both && server.data && can('POST /api/v1/simulation-comparisons/export') && <ServerExport mutation={exporter} fileBase={`aegis-compare-${baselineId.slice(0, 8)}-${treatedId.slice(0, 8)}`} />}
       />
 
       <Card>
         {runs.error && <ErrorPanel error={runs.error} onRetry={() => runs.refetch()} />}
         <div className="form form--grid">
-          <Field label="Baseline (completed, без Control Set)" htmlFor="baseline" hint={!runs.isLoading && !baselines.length ? 'Нет завершённых baseline-запусков' : undefined}>
+          <Field label="Запуск без мер защиты" htmlFor="baseline" hint={!runs.isLoading && !baselines.length ? 'Нет завершённых запусков без мер' : undefined}>
             <select id="baseline" value={baselineId} onChange={(e) => set('baseline', e.target.value)}>
               <option value="">{runs.isLoading ? 'Загрузка…' : '— выберите —'}</option>
               {baselines.map((r) => <option key={r.id} value={r.id}>{labels.run(r)}</option>)}
             </select>
           </Field>
-          <Field label="Treated (completed, с опубликованным Control Set)" htmlFor="treated" hint={!runs.isLoading && !treateds.length ? 'Нет завершённых treated-запусков' : undefined}>
+          <Field label="Запуск с мерами защиты" htmlFor="treated" hint={!runs.isLoading && !treateds.length ? 'Нет завершённых запусков с мерами' : undefined}>
             <select id="treated" value={treatedId} onChange={(e) => set('treated', e.target.value)}>
               <option value="">{runs.isLoading ? 'Загрузка…' : '— выберите —'}</option>
               {treateds.map((r) => <option key={r.id} value={r.id}>{labels.run(r)}</option>)}
@@ -109,7 +109,7 @@ export function ComparePage() {
         </div>
       </Card>
 
-      {!both && <Notice tone="info">Выберите два завершённых запуска одной версии сценария и parameter set: baseline без контролей и treated с Control Set.</Notice>}
+      {!both && <Notice tone="info">Выберите два завершённых запуска одного сценария с одинаковыми параметрами и числом для повтора (seed): один без мер, другой с набором мер.</Notice>}
       {loading && <Spinner label="Сравнение…" />}
       {(bRun.error || tRun.error) && <ErrorPanel error={bRun.error ?? tRun.error} />}
       {server.error && <ErrorPanel error={server.error} onRetry={() => server.refetch()} />}
@@ -125,8 +125,8 @@ export function ComparePage() {
           {impact && (
             <>
               <div className="stats-grid">
-                <Stat label="Baseline impact" value={formatNumber(impact.baseline)} />
-                <Stat label="Treated impact" value={formatNumber(impact.treated)} tone="accent" />
+                <Stat label="Последствия без мер" value={formatNumber(impact.baseline)} />
+                <Stat label="Последствия с мерами" value={formatNumber(impact.treated)} tone="accent" />
                 <Stat label="Абсолютное снижение" value={formatNumber(impact.absolute)} tone={tone(impact)} />
                 <Stat label="Относительное снижение" value={formatPercent(impact.relativePct)} tone={tone(impact)} />
                 {view.items && <Stat label="Снижение p95" value={formatPercent(view.items.p95.relativePct)} hint={`${formatNumber(view.items.p95.baseline)} → ${formatNumber(view.items.p95.treated)}`} tone={tone(view.items.p95)} />}

@@ -1,11 +1,11 @@
 // Защитные контроли и Control Sets (ТЗ 5.6).
-// API 0.13.0: создание и публикация контролей и наборов, GET по ID, список только опубликованных
+// API: создание и публикация мер и наборов, чтение меры по ID; списка мер в API нет, список — только опубликованных наборов
 // Control Sets. Списка защитных контролей нет (ожидает Backend) — контроли этой сессии и найденные
 // по ID собираются в локальный справочник страницы для эффектов набора.
 
 import { useMemo, useState } from 'react';
 import { api } from '../api/client';
-import { useComponents, useControlSets, useCreateControlSet, useCreateProtectiveControl, useDependencies, useModels } from '../api/queries';
+import { useComponents, useControlSets, useCreateControlSet, useCreateProtectiveControl, useDependencies, useModels, useProtectiveControls } from '../api/queries';
 import { useLabels } from '../api/useLabels';
 import type { ControlEffectCreate, ControlSetRead, ProtectiveControlRead } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
@@ -171,12 +171,27 @@ function ControlSetEditor({ controls, onCreated }: { controls: ProtectiveControl
   );
 }
 
+/** Типы мер защиты (control_type — свободная строка; известные значения переводятся). */
+const CONTROL_TYPE_LABEL: Record<string, string> = {
+  preventive: 'предупреждающая',
+  detective: 'обнаруживающая',
+  corrective: 'восстанавливающая',
+  compensating: 'компенсирующая',
+  deterrent: 'сдерживающая',
+};
+
 export function ControlsPage() {
   const q = useControlSets();
   const labels = useLabels();
   const { can } = useAuth();
   const [dialog, setDialog] = useState<'control' | 'set' | null>(null);
-  const [controls, setControls] = useState<ProtectiveControlRead[]>([]);
+  const [sessionControls, setControls] = useState<ProtectiveControlRead[]>([]);
+  const published = useProtectiveControls(can('GET /api/v1/protective-controls'));
+  // опубликованные с сервера (0.22.0) + созданные или найденные в этом сеансе (в т.ч. черновики)
+  const controls = useMemo(() => {
+    const seen = new Set(sessionControls.map((c) => c.id));
+    return [...sessionControls, ...(published.data?.items ?? []).filter((c) => !seen.has(c.id))];
+  }, [sessionControls, published.data]);
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const upsertControl = (c: ProtectiveControlRead) => setControls((x) => [c, ...x.filter((y) => y.id !== c.id)]);
   const upsertDraft = (d: Draft) => {
@@ -185,49 +200,50 @@ export function ControlsPage() {
   };
 
   const ctrlCols: Column<ProtectiveControlRead>[] = [
-    { key: 'n', header: 'Контроль', render: (c) => c.name },
-    { key: 't', header: 'Тип', render: (c) => c.control_type },
+    { key: 'n', header: 'Мера', render: (c) => c.name },
+    { key: 't', header: 'Тип', render: (c) => CONTROL_TYPE_LABEL[c.control_type] ?? c.control_type },
     { key: 'v', header: 'Версия', render: (c) => `v${c.version_no}` },
     { key: 's', header: 'Статус', render: (c) => <StatusBadge status={c.status} /> },
-    { key: 'id', header: 'protective_control_id', render: (c) => <Id value={c.id} /> },
+    { key: 'd', header: 'Описание', render: (c) => c.description ?? '—' },
+    { key: 'id', header: 'ID', render: (c) => <Id value={c.id} /> },
   ];
   const setCols: Column<ControlSetRead>[] = [
-    { key: 'name', header: 'Control Set', render: (x) => x.name },
+    { key: 'name', header: 'Набор мер', render: (x) => x.name },
     { key: 'v', header: 'Версия', render: (x) => `v${x.version_no}` },
     { key: 'status', header: 'Статус', render: (x) => <StatusBadge status={x.status} /> },
     { key: 'eff', header: 'Эффектов', align: 'right', render: (x) => x.effect_count },
     { key: 'model', header: 'Модель', render: (x) => labels.model(x.model_id) },
     { key: 'checksum', header: 'Checksum', render: (x) => <Checksum value={x.checksum} /> },
-    { key: 'id', header: 'control_set_id', render: (x) => <Id value={x.id} /> },
+    { key: 'id', header: 'ID', render: (x) => <Id value={x.id} /> },
     { key: 'pub', header: 'Опубликован', render: (x) => <DateTime value={x.published_at} /> },
   ];
 
   return (
     <>
       <PageHeader
-        title="Защитные контроли"
-        subtitle="Контроли, эффекты на компоненты и зависимости, Control Sets для treated-запусков"
+        title="Меры защиты"
+        subtitle="Меры защиты и наборы мер: какие активы и связи они защищают; набор применяется в запуске «с мерами»"
         actions={
           <>
-            {can('POST /api/v1/protective-controls') && <button type="button" className="btn" onClick={() => setDialog('control')}><Icon name="plus" /> Новый контроль</button>}
-            {can('POST /api/v1/control-sets') && <button type="button" className="btn btn--primary" onClick={() => setDialog('set')}><Icon name="plus" /> Новый Control Set</button>}
+            {can('POST /api/v1/protective-controls') && <button type="button" className="btn" onClick={() => setDialog('control')}><Icon name="plus" /> Новая мера</button>}
+            {can('POST /api/v1/control-sets') && <button type="button" className="btn btn--primary" onClick={() => setDialog('set')}><Icon name="plus" /> Новый набор мер</button>}
           </>
         }
       />
 
-      {drafts.map((d) => <DraftCard key={d.id} draft={d} onPublished={upsertDraft} note={d.kind === 'control' ? 'Списка защитных контролей в API нет — сохраните ID; эффекты набора могут ссылаться только на опубликованный контроль.' : undefined} />)}
+      {drafts.map((d) => <DraftCard key={d.id} draft={d} onPublished={upsertDraft} note={d.kind === 'control' ? 'Набор мер может ссылаться только на опубликованную меру.' : undefined} />)}
 
-      <Card title="Защитные контроли">
+      <Card title="Меры защиты">
+        <DataTable columns={ctrlCols} rows={controls} rowKey={(c) => c.id} loading={published.isLoading} error={published.error} onRetry={() => published.refetch()} empty="Опубликованных мер нет — создайте меру" caption="Меры защиты" />
+        <p className="small muted">Показаны опубликованные меры и черновики, созданные в этом сеансе. Черновик другой сессии можно найти по ID.</p>
         <ControlLookup onFound={upsertControl} />
-        <DataTable columns={ctrlCols} rows={controls} rowKey={(c) => c.id} empty="Создайте контроль или найдите его по ID" caption="Защитные контроли" />
-        <p className="small muted">Ожидает Backend: в API 0.13.0 нет GET-списка защитных контролей. Здесь — контроли, созданные в этой сессии или найденные по ID.</p>
       </Card>
 
-      <Card title="Опубликованные Control Sets">
-        <DataTable columns={setCols} rows={q.data?.items} rowKey={(x) => x.id} loading={q.isFetching} error={q.error} onRetry={() => q.refetch()} empty="Control Sets нет" />
+      <Card title="Опубликованные наборы мер">
+        <DataTable columns={setCols} rows={q.data?.items} rowKey={(x) => x.id} loading={q.isFetching} error={q.error} onRetry={() => q.refetch()} empty="Наборов мер нет" />
       </Card>
 
-      <Modal open={dialog === 'control'} title="Новый защитный контроль (draft)" onClose={() => setDialog(null)}>
+      <Modal open={dialog === 'control'} title="Новая мера защиты (черновик)" onClose={() => setDialog(null)}>
         <ControlEditor
           onCreated={(c, etag) => {
             setDialog(null);
@@ -236,7 +252,7 @@ export function ControlsPage() {
           }}
         />
       </Modal>
-      <Modal open={dialog === 'set'} title="Новый Control Set (draft)" onClose={() => setDialog(null)}>
+      <Modal open={dialog === 'set'} title="Новый набор мер (черновик)" onClose={() => setDialog(null)}>
         <ControlSetEditor
           controls={controls}
           onCreated={(c, etag) => {

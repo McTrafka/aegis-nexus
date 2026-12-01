@@ -9,7 +9,7 @@
 | Область | Состояние в `main` | Состояние развёртывания |
 |---|---|---|
 | Backend/API | runtime `0.16.2-working` (`/api/v1/version`, образ `aegis-nexus-api:0.16.2-working`) | развёрнута `0.16.2-working`; статус документа остаётся `IN REVIEW` |
-| Контракт OpenAPI | `0.21.0-working` — `backend/src/aegis_nexus/openapi-v1.12.json` (аддитивен к `0.20.0-working`: экспериментальное обучение на внешнем наборе под управлением держателя отдельного права `experimental_ml` (aegisadmin), результат `experimental_external`, issue #93, см. `docs/experimental_training/DESIGN.md`; `0.20.0` добавил импорт модели инфраструктуры из внешнего набора под управлением учётной записи с отдельным правом (aegisadmin), проверки набора и источник актива, issue #83, см. `docs/infrastructure_dataset/DESIGN.md`; `0.19.0` добавил LLM-объяснение результата, `0.18.0` описал документ результата, `0.17.0` добавил `/imports/llm-draft`) |
+| Контракт OpenAPI | `0.22.0-working` — `backend/src/aegis_nexus/openapi-v1.13.json` (аддитивен к `0.21.0-working`: только чтение — бизнес-сервисы модели с активами, список опубликованных мер защиты, эффекты набора мер, состав версии сценария; `0.21.0` добавил экспериментальное обучение на внешнем наборе под управлением держателя отдельного права `experimental_ml` (aegisadmin), результат `experimental_external`, issue #93, см. `docs/experimental_training/DESIGN.md`; `0.20.0` добавил импорт модели инфраструктуры из внешнего набора под управлением учётной записи с отдельным правом (aegisadmin), проверки набора и источник актива, issue #83, см. `docs/infrastructure_dataset/DESIGN.md`; `0.19.0` добавил LLM-объяснение результата, `0.18.0` описал документ результата, `0.17.0` добавил `/imports/llm-draft`) |
 | Frontend | `0.9.0-working` в `frontend/package.json`; после релиза в `main` есть невыпущенные изменения (раздел «Next» в [frontend/CHANGELOG.md](frontend/CHANGELOG.md)) | `0.9.0-working` развёрнут и принят в браузере; release tag для `0.9.0` не создавался |
 | База данных | миграции `0001`–`0014` | только прямые миграции без отката |
 | Обработчик внешних данных | только подготовка данных, по умолчанию отключён | активация требует отдельного решения руководителя проекта; обучение на внешних данных не включено |
@@ -43,9 +43,9 @@
 | Компонент | Расположение | Назначение |
 |---|---|---|
 | Backend на FastAPI | `backend/src/aegis_nexus/` | API, аутентификация и RBAC, моделирование, риски и управление наборами данных |
-| Исходный OpenAPI | `backend/src/aegis_nexus/openapi-v1.12.json` (`0.21.0-working`) | зафиксированный контракт среды выполнения |
+| Исходный OpenAPI | `backend/src/aegis_nexus/openapi-v1.13.json` (`0.22.0-working`) | зафиксированный контракт среды выполнения |
 | Frontend на React | `frontend/` | Рабочая панель и Техническая консоль |
-| Копия контракта для frontend | `frontend/contract/openapi-0.21.0-working.json` | источник для генерации типов TypeScript |
+| Копия контракта для frontend | `frontend/contract/openapi-0.22.0-working.json` | источник для генерации типов TypeScript |
 | Миграции PostgreSQL | `migrations/` | неизменяемая история прямых миграций |
 | Конфигурация среды выполнения | `compose.yaml`, `compose.backend.yaml`, `compose.worker.yaml` | база данных, API, frontend и необязательный обработчик подготовки данных |
 | Релизные инструменты | `install_*.sh`, `scripts/` | предварительные проверки, установка, smoke-тесты, резервное копирование и проверка восстановления |

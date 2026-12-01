@@ -27,8 +27,8 @@ test('чек-лист приёмки: от входа до выхода', async 
   await pg.getByRole('navigation', { name: 'Переключение контура' }).getByRole('link', { name: 'Техническая консоль' }).click();
   await pg.getByRole('navigation', { name: 'Разделы консоли' }).getByRole('link', { name: /^Инфраструктура и модели/ }).click();
   await expect(pg.getByRole('heading', { name: 'Инфраструктура компании' })).toBeVisible();
-  await pg.getByRole('button', { name: /^ERP, application/ }).click();
-  await expect(pg.getByRole('heading', { name: 'Зависимости: ERP' })).toBeVisible();
+  await pg.getByRole('button', { name: /^ERP, Приложение/ }).click();
+  await expect(pg.getByTestId('asset-name')).toHaveText('ERP');
   await expect(pg.getByText('Зависит от').first()).toBeVisible();
 
   // Модель и её состав
@@ -44,12 +44,12 @@ test('чек-лист приёмки: от входа до выхода', async 
   await pg.goto('/console/simulation/controls');
   await expect(pg.getByRole('cell', { name: 'EDR + резервирование' })).toBeVisible();
 
-  // запуск стимуляции (treated)
+  // запуск моделирования (с мерами)
   await pg.goto(`/console/simulation?scenario=${SV}`);
-  await pg.getByLabel('Parameter set').selectOption(PV);
+  await pg.getByLabel('Набор параметров').selectOption(PV);
   await pg.getByLabel('Защитные контроли').selectOption(CS);
-  await pg.getByLabel(/Итерации/).fill('200');
-  await pg.getByRole('button', { name: 'Запустить стимуляцию' }).click();
+  await pg.getByLabel(/Повторов расчёта/).fill('200');
+  await pg.getByRole('button', { name: 'Запустить моделирование' }).click();
   await expect(pg).toHaveURL(new RegExp(`/simulation/runs/${NEW_RUN}`));
   await expect(pg.getByText('phase: simulating')).toBeVisible();
 
@@ -78,8 +78,8 @@ test('чек-лист приёмки: от входа до выхода', async 
   await pg.getByRole('button', { name: 'Обучить модель' }).click();
   await pg.getByRole('dialog').getByRole('button', { name: 'Обучить локально' }).click();
   await expect(pg.getByText('Модель обучена')).toBeVisible();
-  await pg.getByRole('button', { name: 'Publish' }).click();
-  await pg.getByRole('dialog').getByRole('button', { name: 'Publish' }).click();
+  await pg.getByRole('button', { name: 'Опубликовать' }).click();
+  await pg.getByRole('dialog').getByRole('button', { name: 'Опубликовать' }).click();
   await expect(pg.getByText('Модель опубликована')).toBeVisible();
   await pg.getByLabel('Опубликованная ML-модель').selectOption(ML);
   await pg.getByLabel(/Simulation run/).selectOption(B);
@@ -88,8 +88,10 @@ test('чек-лист приёмки: от входа до выхода', async 
 
   // Настройки
   await pg.getByRole('navigation', { name: 'Разделы консоли' }).getByRole('link', { name: /^Система/ }).click();
-  await expect(pg.getByText('0.21.0-working').first()).toBeVisible();
+  await expect(pg.getByText('0.22.0-working').first()).toBeVisible();
   await expect(pg.getByText('alive')).toBeVisible();
+  await expect(pg.getByText('Максимум повторов расчёта')).toBeVisible();
+  await pg.getByText('Технические значения').first().click();
   await expect(pg.getByText('max_iterations')).toBeVisible();
 
   // выход
@@ -110,8 +112,8 @@ test('чек-лист приёмки: от входа до выхода', async 
 test('409 показывает detail и correlation id', async ({ page: pg }) => {
   await mockApi(pg, { loggedIn: true });
   await pg.goto(`/console/infrastructure/models/${M}`);
-  await pg.getByRole('button', { name: 'Archive' }).click();
-  await pg.getByRole('dialog').getByRole('button', { name: 'Archive' }).click();
+  await pg.getByRole('button', { name: 'В архив' }).click();
+  await pg.getByRole('dialog').getByRole('button', { name: 'В архив' }).click();
   await expect(pg.getByText('Model was modified')).toBeVisible();
   await pg.getByText('Технические сведения').click();
   await expect(pg.getByText('correlation_id: corr-409')).toBeVisible();
@@ -133,12 +135,12 @@ test('импорт: загрузка → проверка → предпросм
   await pg.getByRole('button', { name: 'Загрузить' }).click();
   await expect(pg.getByText('Проверка ещё не выполнялась')).toBeVisible();
   await pg.getByRole('button', { name: 'Проверить', exact: true }).click();
-  await expect(pg.getByText(/Пакет валиден/)).toBeVisible();
+  await expect(pg.getByText(/Пакет без ошибок — можно создать черновик модели/)).toBeVisible();
   await expect(pg.getByRole('cell', { name: 'component.capacity_missing' })).toBeVisible();
   const dl = pg.waitForEvent('download');
   await pg.getByRole('button', { name: /Скачать отчёт/ }).click();
   expect((await dl).suggestedFilename()).toMatch(/aegis-import-report-/);
-  await pg.getByRole('button', { name: 'Создать draft-модель' }).click();
+  await pg.getByRole('button', { name: 'Создать черновик модели' }).click();
   await pg.getByRole('dialog').getByRole('button', { name: 'Создать' }).click();
   await expect(pg.getByRole('link', { name: 'Открыть модель' })).toBeVisible();
   expect(await pg.getByRole('link', { name: 'Открыть модель' }).getAttribute('href')).toBe(`/console/infrastructure/models/${IMPORTED_MODEL}`);
@@ -184,13 +186,13 @@ test('сценарий и parameter set: создание draft и публик�
   await expect(pg.getByText('Опубликовано').first()).toBeVisible();
 
   await pg.goto('/console/simulation/parameters');
-  await pg.getByRole('button', { name: /Новый parameter set/ }).click();
+  await pg.getByRole('button', { name: /Новый набор параметров/ }).click();
   const d2 = pg.getByRole('dialog');
   await d2.getByLabel('Модель (published)').selectOption(M);
   await d2.getByLabel('Название', { exact: true }).fill('MC 500');
-  await d2.getByLabel(/Итерации Monte Carlo/).fill('500');
+  await d2.getByLabel(/Повторов расчёта/).fill('500');
   await d2.getByRole('button', { name: 'Создать draft' }).click();
-  await expect(pg.getByText('Parameter set: MC 500')).toBeVisible();
+  await expect(pg.getByText('Набор параметров: MC 500')).toBeVisible();
   await pg.getByRole('button', { name: 'Опубликовать' }).click();
   await expect(pg.getByText('Опубликовано').first()).toBeVisible();
   expect(violations).toEqual([]);
@@ -199,7 +201,7 @@ test('сценарий и parameter set: создание draft и публик�
 test('защитный контроль и Control Set: создание и публикация', async ({ page: pg }) => {
   const { violations } = await mockApi(pg, { loggedIn: true });
   await pg.goto('/console/simulation/controls');
-  await pg.getByRole('button', { name: /Новый контроль/ }).click();
+  await pg.getByRole('button', { name: /Новая мера/ }).click();
   const d1 = pg.getByRole('dialog');
   await d1.getByLabel('Название', { exact: true }).fill('EDR');
   await d1.getByLabel('Тип контроля').fill('endpoint');
@@ -208,7 +210,7 @@ test('защитный контроль и Control Set: создание и пу
   await pg.getByRole('button', { name: 'Опубликовать' }).click();
   await expect(pg.getByText('Опубликовано').first()).toBeVisible();
 
-  await pg.getByRole('button', { name: /Новый Control Set/ }).click();
+  await pg.getByRole('button', { name: /Новый набор мер/ }).click();
   const d2 = pg.getByRole('dialog');
   await d2.getByLabel('Модель (published)').selectOption(M);
   await d2.getByLabel('Название набора').fill('EDR set');
@@ -216,7 +218,7 @@ test('защитный контроль и Control Set: создание и пу
   await d2.getByLabel('Цель эффекта 1').selectOption({ label: 'ERP (erp)' });
   await d2.getByLabel('Множитель 1').fill('0.4');
   await d2.getByRole('button', { name: 'Создать draft' }).click();
-  await expect(pg.getByText('Control Set: EDR set')).toBeVisible();
+  await expect(pg.getByText('Набор мер: EDR set')).toBeVisible();
   await pg.getByRole('button', { name: 'Опубликовать' }).click();
   await expect(pg.getByText('Опубликовано').first()).toBeVisible();
   expect(violations).toEqual([]);

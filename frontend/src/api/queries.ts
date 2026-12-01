@@ -1,11 +1,12 @@
 // TanStack Query поверх типизированного клиента (src/api/client.ts).
 
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { config } from '../config';
 import { pollInterval } from '../lib/runOutcome';
 import { shouldPoll } from '../lib/explanation';
 import { api, type ExportFormat, type ExternalDatasetListQuery, type FeatureMappingListQuery } from './client';
 import type {
+  ScenarioVersionDetail,
   ComparisonCreate,
   ControlSetCreate,
   ProtectiveControlCreate,
@@ -44,6 +45,10 @@ export const qk = {
   model: (id: string) => ['model', id] as const,
   components: (id: string) => ['model', id, 'components'] as const,
   dependencies: (id: string) => ['model', id, 'dependencies'] as const,
+  businessServices: (id: string) => ['model', id, 'business-services'] as const,
+  scenarioVersion: (sid: string, vid: string) => ['scenario', sid, vid] as const,
+  controlSetEffects: (id: string) => ['control-set', id, 'effects'] as const,
+  protectiveControls: ['protective-controls'] as const,
   scenarios: ['scenarios'] as const,
   parameterSets: ['parameter-sets'] as const,
   controlSets: ['control-sets'] as const,
@@ -183,6 +188,55 @@ export const useParameterSets = (enabled = true) =>
   useQuery({ queryKey: qk.parameterSets, queryFn: ({ signal }) => api.parameterSets.list({ limit: PAGE_MAX }, signal), enabled });
 export const useControlSets = (enabled = true) =>
   useQuery({ queryKey: qk.controlSets, queryFn: ({ signal }) => api.controlSets.list({ limit: PAGE_MAX }, signal), enabled });
+
+/** Бизнес-сервисы модели с активами (0.22.0). Нет права на состав модели — enabled: false. */
+export const useBusinessServices = (modelId: string | null | undefined, enabled = true) =>
+  useQuery({
+    queryKey: qk.businessServices(modelId ?? ''),
+    queryFn: ({ signal }) => api.businessServices.list(modelId ?? '', { limit: PAGE_MAX }, signal),
+    enabled: enabled && !!modelId,
+    staleTime: 60_000,
+  });
+/** Состав опубликованной версии сценария: начальные отказы, восстановление, общие причины (0.22.0). */
+export const useScenarioVersion = (scenarioId: string | null | undefined, versionId: string | null | undefined, enabled = true) =>
+  useQuery({
+    queryKey: qk.scenarioVersion(scenarioId ?? '', versionId ?? ''),
+    queryFn: ({ signal }) => api.scenarios.version(scenarioId ?? '', versionId ?? '', signal),
+    enabled: enabled && !!scenarioId && !!versionId,
+    staleTime: 5 * 60_000,
+  });
+/**
+ * Состав всех опубликованных сценариев модели (0.22.0) — чтобы найти сценарии, начинающиеся с актива.
+ * Ответы кэшируются по тому же ключу, что и useScenarioVersion.
+ */
+export function useModelScenarioDetails(modelId: string | null | undefined, enabled = true) {
+  const scenarios = useScenarios(enabled && !!modelId);
+  const own = (scenarios.data?.items ?? []).filter((s) => s.model_id === modelId);
+  const details = useQueries({
+    queries: own.map((s) => ({
+      queryKey: qk.scenarioVersion(s.scenario_id, s.version_id),
+      queryFn: ({ signal }: { signal: AbortSignal }) => api.scenarios.version(s.scenario_id, s.version_id, signal),
+      enabled: enabled && !!modelId,
+      staleTime: 5 * 60_000,
+    })),
+  });
+  return {
+    isLoading: scenarios.isLoading || details.some((d) => d.isLoading),
+    items: details.flatMap((d) => (d.data ? [d.data as ScenarioVersionDetail] : [])),
+  };
+}
+
+/** Эффекты набора мер: какая мера на какой актив действует (0.22.0). */
+export const useControlSetEffects = (controlSetId: string | null | undefined, enabled = true) =>
+  useQuery({
+    queryKey: qk.controlSetEffects(controlSetId ?? ''),
+    queryFn: ({ signal }) => api.controlSets.effects(controlSetId ?? '', signal),
+    enabled: enabled && !!controlSetId,
+    staleTime: 5 * 60_000,
+  });
+/** Опубликованные меры защиты (0.22.0). */
+export const useProtectiveControls = (enabled = true) =>
+  useQuery({ queryKey: qk.protectiveControls, queryFn: ({ signal }) => api.protectiveControls.list({ limit: PAGE_MAX }, signal), enabled });
 
 // ---------- runs ----------
 export function useRuns(offset = 0, enabled = true) {

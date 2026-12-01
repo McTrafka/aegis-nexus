@@ -6,11 +6,12 @@ import { DataTable, type Column } from '../components/DataTable';
 import { ErrorPanel } from '../components/ErrorPanel';
 import { Card, PageHeader, StatusBadge } from '../components/ui';
 import { MlSection } from './MlPage';
+import { label, RISK_CATEGORY_LABEL } from '../lib/labels';
 
 const columns: Column<RiskRead>[] = [
   { key: 'code', header: 'Код', render: (r) => <span className="mono">{r.code}</span> },
   { key: 'title', header: 'Риск', render: (r) => r.title },
-  { key: 'category', header: 'Категория', render: (r) => r.category },
+  { key: 'category', header: 'Категория', render: (r) => label(RISK_CATEGORY_LABEL, r.category) },
   { key: 'inherent', header: 'До мер', render: (r) => r.latest_inherent_score === null ? '—' : <><strong>{r.latest_inherent_score}</strong> <StatusBadge status={r.latest_inherent_band} /></> },
   { key: 'residual', header: 'После мер', render: (r) => r.latest_residual_score === null ? '—' : <><strong>{r.latest_residual_score}</strong> <StatusBadge status={r.latest_residual_band} /></> },
   { key: 'status', header: 'Статус', render: (r) => <StatusBadge status={r.status} /> },
@@ -63,7 +64,7 @@ export function RisksPage() {
             ))}
           </div>
         </Card>
-        <Card title="Стимуляция информационных рисков">
+        <Card title="Моделирование информационных рисков">
           <NotInApi needs={['серверный preview-расчёт «до/после» без сохранения', 'отдельное подтверждение применения (RSK 04)']} />
         </Card>
         <Card title="План реагирования">

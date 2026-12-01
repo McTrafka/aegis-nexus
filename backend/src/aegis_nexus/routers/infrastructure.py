@@ -170,6 +170,32 @@ class ComponentPage(StrictModel):
     offset: int
 
 
+class ServiceComponentRead(StrictModel):
+    component_id: UUID
+    mandatory: bool
+    weight: Decimal
+
+
+class BusinessServiceRead(StrictModel):
+    """0.22.0: a business service of the model and the components it relies on (read only)."""
+
+    id: UUID
+    model_id: UUID
+    external_key: str
+    name: str
+    criticality: Criticality
+    rto_target_minutes: int | None
+    rpo_target_minutes: int | None
+    components: list[ServiceComponentRead]
+
+
+class BusinessServicePage(StrictModel):
+    items: list[BusinessServiceRead]
+    total: int
+    limit: int
+    offset: int
+
+
 class DependencyCreate(StrictModel):
     provider_id: UUID
     dependent_id: UUID
@@ -777,6 +803,67 @@ def list_components(
     set_etag(response, etag)
     return ComponentPage(
         items=[ComponentRead(**row) for row in rows],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get("/{model_id}/business-services", response_model=BusinessServicePage)
+def list_business_services(
+    model_id: UUID,
+    request: Request,
+    response: Response,
+    user: CurrentUser,
+    limit: Annotated[int, Query(ge=1, le=200)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> BusinessServicePage:
+    """0.22.0: business services of the model with their component links; same access as the components."""
+    with get_engine().connect() as connection:
+        model = _require_model(connection, model_id, user)
+        _require_content_read(user, request, model["status"])
+        total = connection.execute(
+            text("SELECT count(*) FROM business_service WHERE model_id = :model_id"),
+            {"model_id": model_id},
+        ).scalar_one()
+        rows = connection.execute(
+            text(
+                """
+                SELECT id, model_id, external_key, name, criticality,
+                       rto_target_minutes, rpo_target_minutes
+                FROM business_service
+                WHERE model_id = :model_id
+                ORDER BY external_key
+                LIMIT :limit OFFSET :offset
+                """
+            ),
+            {"model_id": model_id, "limit": limit, "offset": offset},
+        ).mappings().all()
+        links: dict[UUID, list[ServiceComponentRead]] = {row["id"]: [] for row in rows}
+        if links:
+            for link in connection.execute(
+                text(
+                    """
+                    SELECT sc.service_id, sc.component_id, sc.mandatory, sc.weight
+                    FROM service_component sc
+                    JOIN technical_component tc ON tc.id = sc.component_id
+                    WHERE sc.model_id = :model_id AND sc.service_id = ANY(:ids)
+                    ORDER BY sc.service_id, tc.external_key
+                    """
+                ),
+                {"model_id": model_id, "ids": list(links)},
+            ).mappings():
+                links[link["service_id"]].append(
+                    ServiceComponentRead(
+                        component_id=link["component_id"],
+                        mandatory=link["mandatory"],
+                        weight=link["weight"],
+                    )
+                )
+        etag = model_etag(connection, model_id)
+    set_etag(response, etag)
+    return BusinessServicePage(
+        items=[BusinessServiceRead(**row, components=links[row["id"]]) for row in rows],
         total=total,
         limit=limit,
         offset=offset,

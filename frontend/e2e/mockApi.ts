@@ -1,5 +1,5 @@
 // Подмена API для Playwright (в production-сборку не попадает).
-// Каждый запрос UI проверяется против OpenAPI 0.21.0-working, каждая фикстура — против схемы ответа.
+// Каждый запрос UI проверяется против OpenAPI 0.22.0-working, каждая фикстура — против схемы ответа.
 
 import type { Page, Route } from '@playwright/test';
 import { readFileSync } from 'node:fs';
@@ -7,7 +7,7 @@ import { validateRequest, validateValue, type OpenApiDoc } from '../src/api/open
 
 // Playwright загружает e2e как ESM: импорт JSON без import attributes в Node 22 запрещён,
 // поэтому контракт читается из файла.
-const spec = JSON.parse(readFileSync(new URL('../contract/openapi-0.21.0-working.json', import.meta.url), 'utf8')) as OpenApiDoc;
+const spec = JSON.parse(readFileSync(new URL('../contract/openapi-0.22.0-working.json', import.meta.url), 'utf8')) as OpenApiDoc;
 const T0 = '2026-11-04T08:00:00Z';
 const ORG = '00000000-0000-4000-8000-000000000000';
 const U = '00000000-0000-4000-8000-0000000000aa';
@@ -446,6 +446,15 @@ export async function mockApi(pg: Page, opts: MockOptions = {}) {
         : { source_type: 'manual', source_ref: null, observed_at: T0, confidence: '0.8', verification_status: 'unverified', verified_by_role: null, field_name: null, note: null, source_dataset_version_id: null, source_sha256: null }] }));
     }
     if (p === `/models/${M}/dependencies`) return json(route, page('DependencyPage', dependencies));
+    // 0.22.0: бизнес-сервисы модели с активами
+    if (p === `/models/${M}/business-services`) {
+      return json(route, page('BusinessServicePage', [
+        fx('BusinessServiceRead', { id: '45454545-4545-4545-8545-454545454501', model_id: M, external_key: 'svc-erp', name: 'Учёт и расчёты (ERP)', criticality: 'critical', rto_target_minutes: 60, rpo_target_minutes: 15,
+          components: [{ component_id: byKey('erp'), mandatory: true, weight: '1' }, { component_id: byKey('db'), mandatory: true, weight: '0.9' }] }),
+        fx('BusinessServiceRead', { id: '45454545-4545-4545-8545-454545454502', model_id: M, external_key: 'svc-mail', name: 'Корпоративная почта', criticality: 'medium', rto_target_minutes: 240, rpo_target_minutes: 60,
+          components: [{ component_id: byKey('mail'), mandatory: true, weight: '1' }] }),
+      ]));
+    }
     if (p.startsWith(`/models/${M2}/`)) return json(route, page(p.endsWith('components') ? 'ComponentPage' : 'DependencyPage', []));
     // --- scenario / parameter set editors ---
     if (p === '/scenarios' && m === 'POST') {
@@ -461,6 +470,16 @@ export async function mockApi(pg: Page, opts: MockOptions = {}) {
     if (p === '/parameter-sets/66666666-6666-4666-8666-666666666699/publish') {
       if (req.headers()['if-match'] !== '"ps-draft"') return json(route, { status: 428, title: 'If-Match required' }, 428);
       return json(route, fx('ParameterSetRead', { ...pset, id: '66666666-6666-4666-8666-666666666699', name: 'MC 500' }), 200, { ETag: '"ps-pub"' });
+    }
+    // 0.22.0: состав опубликованной версии сценария — атака начинается с межсетевого экрана
+    const scenarioVersionPath = /^\/scenarios\/([0-9a-f-]+)\/versions\/([0-9a-f-]+)$/.exec(p);
+    if (scenarioVersionPath && m === 'GET') {
+      const sv = scenarios.find((x) => x.scenario_id === scenarioVersionPath[1] && x.version_id === scenarioVersionPath[2]);
+      if (!sv) return json(route, { status: 404, title: 'Scenario not found', code: 'scenario.not_found', detail: 'The requested published scenario version was not found' }, 404);
+      return json(route, fx('ScenarioVersionDetail', { ...sv,
+        seeds: [{ component_id: byKey('fw'), initial_state: 'failed', start_step: 0, initial_failure_probability: '0.6' }],
+        recoveries: [{ component_id: byKey('fw'), recovery_start_delay_steps: 2, recovery_time_steps: 3 }],
+        common_cause_events: [] }));
     }
     if (p === '/scenarios') return json(route, page('ScenarioVersionPage', scenarios));
     if (p === '/parameter-sets') return json(route, page('ParameterSetPage', [pset]));
@@ -480,6 +499,13 @@ export async function mockApi(pg: Page, opts: MockOptions = {}) {
       return json(route, fx('ControlSetRead', { id: CS_NEW, organization_id: ORG, model_id: M, name: 'EDR set', version_no: 1, status: 'published', checksum: 'cs1', effect_count: 1, created_at: T0, published_at: T0 }), 200, { ETag: '"cs-pub"' });
     }
     if (p === '/control-sets') return json(route, page('ControlSetPage', [cset]));
+    // 0.22.0: меры защиты и эффекты набора
+    if (p === '/protective-controls' && m === 'GET') {
+      return json(route, page('ProtectiveControlPage', [fx('ProtectiveControlRead', { id: PCID, organization_id: ORG, name: 'EDR на серверах', control_type: 'preventive', version_no: 1, status: 'published', description: 'Обнаружение и блокировка на серверах', checksum: 'pc1', created_at: T0, published_at: T0 })]));
+    }
+    if (p === `/control-sets/${CS}/effects`) {
+      return json(route, fx('ControlEffectPage', { total: 1, items: [{ protective_control_id: PCID, target_type: 'component', target_id: byKey('fw'), parameter_name: 'failure_probability_multiplier', multiplier: '0.5' }] }));
+    }
     if (p === '/simulation-runs' && m === 'POST') {
       runBodies.push(body);
       if (opts.launchError) {

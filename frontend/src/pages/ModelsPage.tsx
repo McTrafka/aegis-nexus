@@ -83,7 +83,7 @@ export function ModelsPage() {
     <>
       <PageHeader
         title="Инфраструктурные модели"
-        subtitle="Жизненный цикл: draft → validating → published → archived"
+        subtitle="Версии модели: черновик → на проверке → опубликована → в архиве"
         actions={can('POST /api/v1/models') && <button className="btn btn--primary" onClick={() => setOpen(true)}>Новая модель</button>}
       />
       <Card>

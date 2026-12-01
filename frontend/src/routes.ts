@@ -47,6 +47,8 @@ export const WORKSPACE_ROUTES: readonly string[] = [
 /** Конкретные адреса Рабочей панели с параметрами. */
 export const workspaceUrl = {
   infrastructure: (model?: string | null) => (model ? `${ROUTES.workspaceInfrastructure}?${new URLSearchParams({ model })}` : ROUTES.workspaceInfrastructure),
+  /** Актив на карте модели: откроется паспорт актива. */
+  asset: (model: string, asset: string) => `${ROUTES.workspaceInfrastructure}?${new URLSearchParams({ model, asset })}`,
   newRun: (params?: URLSearchParams) => (params && [...params.keys()].length ? `${ROUTES.workspaceNewRun}?${params}` : ROUTES.workspaceNewRun),
   run: (id: string) => `/workspace/simulations/${encodeURIComponent(id)}`,
   risks: (view?: string) => (view ? `${ROUTES.workspaceRisks}?${new URLSearchParams({ view })}` : ROUTES.workspaceRisks),

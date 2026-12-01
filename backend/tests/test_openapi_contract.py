@@ -17,10 +17,10 @@ def test_frozen_v1_paths_remain_available_in_extended_runtime() -> None:
 
 
 def test_runtime_snapshot_matches_application() -> None:
-    snapshot = Path(aegis_nexus.__file__).with_name("openapi-v1.12.json")
+    snapshot = Path(aegis_nexus.__file__).with_name("openapi-v1.13.json")
     expected = json.loads(snapshot.read_text(encoding="utf-8"))
     assert expected == app.openapi()
-    assert expected["info"]["version"] == "0.21.0-working"
+    assert expected["info"]["version"] == "0.22.0-working"
     assert "/api/v1/risks" in expected["paths"]
     assert "/api/v1/risk-dashboard" in expected["paths"]
 
@@ -270,15 +270,15 @@ def test_llm_draft_contract_labels_ai_output_and_is_async() -> None:
 
 
 def test_contract_version_and_copies_are_in_sync() -> None:
-    """The runtime reports 0.16.2 (database hardening), the published contract is 0.21.0-working."""
+    """The runtime reports 0.16.2 (database hardening), the published contract is 0.22.0-working."""
     from aegis_nexus.settings import Settings, get_settings
 
     assert get_settings().app_version == "0.16.2-working"
-    assert Settings.api_contract_version == "0.21.0-working"
+    assert Settings.api_contract_version == "0.22.0-working"
     current = app.openapi()
-    assert current["info"]["version"] == "0.21.0-working"
-    snapshot = Path(aegis_nexus.__file__).with_name("openapi-v1.12.json")
-    frontend = Path(aegis_nexus.__file__).resolve().parents[3] / "frontend" / "contract" / "openapi-0.21.0-working.json"
+    assert current["info"]["version"] == "0.22.0-working"
+    snapshot = Path(aegis_nexus.__file__).with_name("openapi-v1.13.json")
+    frontend = Path(aegis_nexus.__file__).resolve().parents[3] / "frontend" / "contract" / "openapi-0.22.0-working.json"
     assert json.loads(snapshot.read_text(encoding="utf-8")) == current
     if frontend.exists():  # not present inside the server test image
         assert json.loads(frontend.read_text(encoding="utf-8")) == current
@@ -410,7 +410,7 @@ def test_0_21_0_contract_is_additive_over_v1_11() -> None:
     """0.21.0 (issue #93) adds the experimental path of the holder of experimental_ml and three response fields;
     every 0.20.0 operation is unchanged and every 0.20.0 field keeps its schema."""
     previous = json.loads(Path(aegis_nexus.__file__).with_name("openapi-v1.11.json").read_text(encoding="utf-8"))
-    current = app.openapi()
+    current = json.loads(Path(aegis_nexus.__file__).with_name("openapi-v1.12.json").read_text(encoding="utf-8"))  # 0.21.0 snapshot
     for path, operations in previous["paths"].items():
         assert set(current["paths"][path]) == set(operations), path
         for method, operation in operations.items():
@@ -447,3 +447,38 @@ def test_0_21_0_experimental_result_is_labelled_and_never_synthetic_only() -> No
         if path.startswith("/api/v1/ml/external"):
             for word in ("/models", "predict", "inference", "publication", "publish"):
                 assert word not in path, path
+
+
+READABLE_UI_PATHS = {
+    "/api/v1/models/{model_id}/business-services": {"get"},
+    "/api/v1/protective-controls": {"get", "post"},
+    "/api/v1/control-sets/{control_set_id}/effects": {"get"},
+    "/api/v1/scenarios/{scenario_id}/versions/{version_id}": {"get"},
+}
+READABLE_UI_SCHEMAS = {
+    "BusinessServiceRead", "BusinessServicePage", "ServiceComponentRead",
+    "ProtectiveControlPage", "ControlEffectRead", "ControlEffectPage",
+    "ScenarioSeedRead", "ScenarioRecoveryRead", "CommonCauseRead", "ScenarioVersionDetail",
+}
+
+
+def test_0_22_0_contract_adds_only_read_routes_over_v1_12() -> None:
+    """0.22.0 adds four GET routes (business services, protective controls, control-set effects, scenario
+    version); every 0.21.0 operation and schema is unchanged and no write operation is added."""
+    previous = json.loads(Path(aegis_nexus.__file__).with_name("openapi-v1.12.json").read_text(encoding="utf-8"))
+    current = app.openapi()
+    for path, operations in previous["paths"].items():
+        for method, operation in operations.items():
+            assert current["paths"][path][method] == operation, (method, path)
+    changed = {
+        path: set(ops) for path, ops in current["paths"].items()
+        if path not in previous["paths"] or set(ops) != set(previous["paths"][path])
+    }
+    assert changed == READABLE_UI_PATHS
+    for path, ops in changed.items():
+        added = ops - set(previous["paths"].get(path, {}))
+        assert added == {"get"}, path
+    schemas = current["components"]["schemas"]
+    for name, schema in previous["components"]["schemas"].items():
+        assert schemas[name] == schema, name
+    assert set(schemas) - set(previous["components"]["schemas"]) == READABLE_UI_SCHEMAS

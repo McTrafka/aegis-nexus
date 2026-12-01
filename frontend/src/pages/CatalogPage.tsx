@@ -26,10 +26,10 @@ export function ScenariosPage() {
     { key: 'name', header: 'Сценарий', render: (x) => x.name },
     { key: 'v', header: 'Версия', render: (x) => `v${x.version_no}` },
     { key: 'status', header: 'Статус', render: (x) => <StatusBadge status={x.status} /> },
-    { key: 'val', header: 'Валидация', render: (x) => <StatusBadge status={x.validation_status} /> },
+    { key: 'val', header: 'Данные', render: (x) => <StatusBadge status={x.validation_status} /> },
     { key: 'model', header: 'Модель', render: (x) => labels.model(x.model_id) },
-    { key: 'checksum', header: 'Checksum', render: (x) => <Checksum value={x.checksum} /> },
-    { key: 'vid', header: 'scenario_version_id', render: (x) => <Id value={x.version_id} /> },
+    { key: 'checksum', header: 'Контрольная сумма', render: (x) => <Checksum value={x.checksum} /> },
+    { key: 'vid', header: 'ID версии', render: (x) => <Id value={x.version_id} /> },
     { key: 'pub', header: 'Опубликован', render: (x) => <DateTime value={x.published_at} /> },
   ];
   return (
@@ -63,26 +63,26 @@ export function ParameterSetsPage() {
   const [open, setOpen] = useState(false);
   const { drafts, upsert } = useDrafts();
   const cols: Column<ParameterSetRead>[] = [
-    { key: 'name', header: 'Parameter set', render: (x) => x.name },
+    { key: 'name', header: 'Набор параметров', render: (x) => x.name },
     { key: 'v', header: 'Версия', render: (x) => `v${x.version_no}` },
     { key: 'status', header: 'Статус', render: (x) => <StatusBadge status={x.status} /> },
     { key: 'mode', header: 'Режим', render: (x) => x.mode },
-    { key: 'iter', header: 'Итерации MC', align: 'right', render: (x) => x.monte_carlo_iterations ?? '—' },
-    { key: 'steps', header: 'max_steps', align: 'right', render: (x) => x.max_steps },
+    { key: 'iter', header: 'Повторов', align: 'right', render: (x) => x.monte_carlo_iterations ?? '—' },
+    { key: 'steps', header: 'Шагов', align: 'right', render: (x) => x.max_steps },
     { key: 'dur', header: 'Шаг, мин', align: 'right', render: (x) => x.step_duration_minutes },
     { key: 'model', header: 'Модель', render: (x) => labels.model(x.model_id) },
-    { key: 'checksum', header: 'Checksum', render: (x) => <Checksum value={x.checksum} /> },
-    { key: 'id', header: 'parameter_set_version_id', render: (x) => <Id value={x.id} /> },
+    { key: 'checksum', header: 'Контрольная сумма', render: (x) => <Checksum value={x.checksum} /> },
+    { key: 'id', header: 'ID', render: (x) => <Id value={x.id} /> },
   ];
   return (
     <>
       <PageHeader
         title="Параметры симуляции"
-        subtitle="Parameter sets: deterministic / monte_carlo, шаги, итерации, параметры"
-        actions={can('POST /api/v1/parameter-sets') && <button type="button" className="btn btn--primary" onClick={() => setOpen(true)}><Icon name="plus" /> Новый parameter set</button>}
+        subtitle="Наборы параметров расчёта: пошаговый или вероятностный режим, число шагов и повторов"
+        actions={can('POST /api/v1/parameter-sets') && <button type="button" className="btn btn--primary" onClick={() => setOpen(true)}><Icon name="plus" /> Новый набор параметров</button>}
       />
       {drafts.map((d) => <DraftCard key={d.id} draft={d} onPublished={upsert} />)}
-      <Modal open={open} title="Новый parameter set (draft)" onClose={() => setOpen(false)}>
+      <Modal open={open} title="Новый набор параметров (черновик)" onClose={() => setOpen(false)}>
         <ParameterSetEditor
           onCreated={(v, etag) => {
             setOpen(false);
@@ -91,7 +91,7 @@ export function ParameterSetsPage() {
         />
       </Modal>
       <Card>
-        <DataTable columns={cols} rows={q.data?.items} rowKey={(x) => x.id} loading={q.isFetching} error={q.error} onRetry={() => q.refetch()} empty="Parameter sets нет" />
+        <DataTable columns={cols} rows={q.data?.items} rowKey={(x) => x.id} loading={q.isFetching} error={q.error} onRetry={() => q.refetch()} empty="Наборов параметров нет" />
         {q.data && q.data.total > q.data.items.length && <p className="small muted">Показаны {q.data.items.length} из {q.data.total}.</p>}
       </Card>
     </>

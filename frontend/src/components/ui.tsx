@@ -120,6 +120,17 @@ const STATUS_TEXT: Record<string, string> = {
   accepted: 'принята',
   resolved: 'устранена',
   false_positive: 'ложное срабатывание',
+  cancel_requested: 'отменяется',
+  critical: 'критический',
+  high: 'высокий',
+  medium: 'средний',
+  low: 'низкий',
+  identified: 'выявлен',
+  assessed: 'оценён',
+  treatment_planned: 'запланировано реагирование',
+  closed: 'закрыт',
+  planned: 'запланирована',
+  in_progress: 'выполняется',
 };
 
 export function StatusBadge({ status, label }: { status: string | null | undefined; label?: string }) {
