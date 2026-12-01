@@ -1,6 +1,7 @@
 // Настройки (ТЗ v2.0, раздел 8). Первый экран — состояние конфигурации.
 // В API 0.13.0 нет операций настроек, поэтому доступна только сводка сеанса и системы.
 
+import type { ReactNode } from 'react';
 import { OPENAPI_VERSION } from '../api/contractVersion';
 import { USED_OPERATIONS } from '../api/client';
 import { useApiContract, useLive, useMlCapabilities, useReady, useSimulationCapabilities, useVersion } from '../api/queries';
@@ -9,9 +10,9 @@ import { flatten } from '../lib/csv';
 import { useAuth } from '../auth/AuthProvider';
 import { NotInApi } from '../components/blocks';
 import { Icon, type IconName } from '../components/Icon';
-import { Card, KeyValue, PageHeader, Spinner, StatusBadge } from '../components/ui';
+import { Card, KeyValue, PageHeader, Spinner, StatusBadge, statusText } from '../components/ui';
 import { readyState, type ReadyTone } from '../lib/health';
-import { roleLabel } from '../lib/labels';
+import { ENVIRONMENT_LABEL, roleLabel } from '../lib/labels';
 
 const SECTIONS: Array<{ icon: IconName; title: string; needs: string[] }> = [
   { icon: 'building', title: 'Компания', needs: ['название, БИН, отрасль, часовой пояс', 'филиалы, политика хранения'] },
@@ -42,11 +43,11 @@ export function SystemCard(p: {
     <Card title="Система">
       <KeyValue
         items={[
-          ['API (ready)', <span className={`health-value--${p.ready.tone}`}>{p.ready.text}</span>],
-          ['Процесс API (live)', p.live === 'loading' ? <Spinner inline label="" /> : <StatusBadge status={p.live} />],
+          ['API (готовность)', <span className={`health-value--${p.ready.tone}`}>{p.ready.text}</span>],
+          ['Процесс API (работоспособность)', p.live === 'loading' ? <Spinner inline label="" /> : <StatusBadge status={p.live} />],
           ['База данных', p.database ? <StatusBadge status={p.database} /> : '—'],
-          ['Версия backend', p.backendVersion ?? '—'],
-          ['Контракт API backend', p.backendContract ? `${p.backendContract.version} · ${p.backendContract.status}` : '—'],
+          ['Версия серверной части', p.backendVersion ?? '—'],
+          ['Контракт API backend', p.backendContract ? `${p.backendContract.version} · ${statusText(p.backendContract.status)}` : '—'],
           ['OpenAPI сборки frontend', p.frontendOpenapi],
           ['Используемых операций API', p.usedOperations],
         ]}
@@ -55,6 +56,7 @@ export function SystemCard(p: {
   );
 }
 
+const techValue = (v: unknown): string => String(v).split('; ').map(statusText).join('; ');
 const yesNo = (v: unknown) => (v === true ? 'да' : v === false ? 'нет' : '—');
 const at = (o: unknown, path: string): unknown => path.split('.').reduce<unknown>((x, k) => (x && typeof x === 'object' ? (x as Record<string, unknown>)[k] : undefined), o);
 const MODE_RU: Record<string, string> = { deterministic: 'пошаговый', monte_carlo: 'вероятностный (Монте-Карло)' };
@@ -71,11 +73,11 @@ function simulationSummary(caps: unknown): Array<[string, string]> {
   ];
 }
 
-function mlSummary(caps: unknown): Array<[string, string]> {
+function mlSummary(caps: unknown): Array<[string, ReactNode]> {
   return [
     ['Только синтетические данные', yesNo(at(caps, 'synthetic_only'))],
     ['Расчёт на этом сервере, без облачных сервисов', yesNo(at(caps, 'local_execution') === true && at(caps, 'cloud_services') === false)],
-    ['Алгоритм', String(at(caps, 'algorithm') ?? '—')],
+    ['Алгоритм', <code key="alg">{String(at(caps, 'algorithm') ?? '—')}</code>],
     ['Минимум строк для обучения', String(at(caps, 'minimum_training_rows') ?? '—')],
   ];
 }
@@ -108,7 +110,7 @@ export function SettingsPage() {
           ready={st}
           live={live.isLoading ? 'loading' : live.error ? 'down' : (live.data?.status ?? 'unknown')}
           database={ready.data?.database}
-          backendVersion={version.data ? `${version.data.version} · ${version.data.environment}` : undefined}
+          backendVersion={version.data ? `${version.data.version} · ${ENVIRONMENT_LABEL[version.data.environment] ?? version.data.environment}` : undefined}
           backendContract={contract.data}
           frontendOpenapi={OPENAPI_VERSION}
           usedOperations={USED_OPERATIONS.length}
@@ -122,7 +124,7 @@ export function SettingsPage() {
               <KeyValue items={simulationSummary(simCaps.data)} />
               <details className="tech-details">
                 <summary>Технические значения</summary>
-                <KeyValue items={flatten(simCaps.data ?? {}).slice(0, 30).map(([k, v]) => [<code key={k}>{k}</code>, v === null || v === undefined ? '—' : String(v)])} />
+                <KeyValue items={flatten(simCaps.data ?? {}).slice(0, 30).map(([k, v]) => [<code key={k}>{k}</code>, v === null || v === undefined ? '—' : techValue(v)])} />
               </details>
             </>
           )}
@@ -133,7 +135,7 @@ export function SettingsPage() {
               <KeyValue items={mlSummary(mlCaps.data)} />
               <details className="tech-details">
                 <summary>Технические значения</summary>
-                <KeyValue items={flatten(mlCaps.data ?? {}).slice(0, 30).map(([k, v]) => [<code key={k}>{k}</code>, v === null || v === undefined ? '—' : String(v)])} />
+                <KeyValue items={flatten(mlCaps.data ?? {}).slice(0, 30).map(([k, v]) => [<code key={k}>{k}</code>, v === null || v === undefined ? '—' : techValue(v)])} />
               </details>
             </>
           )}

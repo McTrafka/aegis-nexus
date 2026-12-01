@@ -6,7 +6,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { ErrorPanel } from '../components/ErrorPanel';
 import { ResultView } from '../components/ResultView';
 import { ServerExport } from '../components/ServerExport';
-import { Card, ConfirmDialog, DateTime, Field, Id, KeyValue, Notice, PageHeader, ProgressBar, Spinner, StatusBadge } from '../components/ui';
+import { Card, ConfirmDialog, DateTime, Field, Id, KeyValue, Notice, PageHeader, ProgressBar, Spinner, StatusBadge, statusText } from '../components/ui';
 import { useToast } from '../components/Toast';
 import { normalizeCascade, normalizeResult } from '../lib/result';
 import { withComponentNames } from '../lib/runOutcome';
@@ -64,7 +64,7 @@ export function RunDetailPage() {
       <Card>
         <div className="run-status">
           <StatusBadge status={r.status} />
-          <span className="muted small">phase: {r.phase}</span>
+          <span className="muted small">этап: {statusText(r.phase)}</span>
           {active && <ProgressBar value={r.progress_percent} label="Прогресс запуска" />}
           {active && <span className="muted small">обновляется автоматически</span>}
         </div>
@@ -79,8 +79,8 @@ export function RunDetailPage() {
             ['Число для повтора расчёта (seed)', <span className="mono">{r.master_seed}</span>],
             ['Итерации', r.iteration_count === null ? '—' : `${r.iterations_completed ?? 0} / ${r.iteration_count}`],
             ['Текущий шаг', r.current_step ?? '—'],
-            ['Validation status', r.validation_status],
-            ['Simulator / impact method', <span className="mono">{r.simulator_version} / {r.impact_method_version}</span>],
+            ['Статус проверки', statusText(r.validation_status)],
+            ['Версии симулятора и метода оценки последствий', <span className="mono">{r.simulator_version} / {r.impact_method_version}</span>],
             ['Создан', <DateTime value={r.created_at} />],
             ['Начат', <DateTime value={r.started_at} />],
             ['Завершён', <DateTime value={r.finished_at} />],
@@ -116,7 +116,7 @@ export function RunDetailPage() {
         onCancel={() => setConfirm(null)}
         onConfirm={() => cancel.mutate(undefined, { onSuccess: () => toast('Отмена запрошена', 'info'), onSettled: () => setConfirm(null) })}
       >
-        <p>Запуск перейдёт в статус cancel_requested, затем — cancelled, когда воркер остановится.</p>
+        <p>Запуск перейдёт в статус «отменяется», затем — «отменён», когда воркер остановится.</p>
       </ConfirmDialog>
 
       <ConfirmDialog

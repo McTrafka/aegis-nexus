@@ -131,6 +131,30 @@ const STATUS_TEXT: Record<string, string> = {
   closed: 'закрыт',
   planned: 'запланирована',
   in_progress: 'выполняется',
+  finished: 'завершён',
+  valid: 'проверено',
+  recovered: 'восстановлен',
+  recovering: 'восстанавливается',
+  degraded: 'работает с ограничениями',
+  ready: 'готово',
+  live: 'работает',
+  alive: 'работает',
+  available: 'доступно',
+  working: 'работает',
+  true: 'да',
+  false: 'нет',
+  warning: 'предупреждение',
+  duplicate: 'дубликат',
+  secret: 'секрет',
+  personal: 'персональные данные',
+  restricted: 'ограничено',
+  frozen: 'заморожено',
+  preview: 'предпросмотр',
+  deterministic: 'пошаговый расчёт',
+  monte_carlo: 'метод Монте-Карло',
+  local: 'локально',
+  backend: 'серверная часть',
+  frontend: 'клиентская часть',
 };
 
 /** Русская подпись кода статуса; неизвестный код возвращается как есть. */
@@ -156,7 +180,7 @@ export function CopyButton({ value, label = 'Копировать' }: { value: s
           if (await copyText(value)) {
             setFailed(false);
             setDone(true);
-            setTimeout(() => setDone(false), 1200);
+            setTimeout(() => setDone(false), 2000);
           } else {
             setFailed(true);
           }
@@ -164,6 +188,7 @@ export function CopyButton({ value, label = 'Копировать' }: { value: s
       >
         {done ? '✓' : '⧉'}
       </button>
+      <span className="copy-done small" aria-live="polite" role="status">{done ? 'Скопировано' : ''}</span>
       {failed && (
         <span className="copy-fallback" role="status">
           <span className="small">Не удалось скопировать автоматически — выделите и скопируйте вручную:</span>
@@ -197,7 +222,7 @@ export function Checksum({ value }: { value: string | null | undefined }) {
   return (
     <span className="mono id">
       <span title={value}>{shortChecksum(value)}</span>
-      <CopyButton value={value} label="Копировать checksum" />
+      <CopyButton value={value} label="Копировать контрольную сумму" />
     </span>
   );
 }
@@ -237,11 +262,11 @@ export function ProgressBar({ value, label }: { value: number | null; label?: st
 export function SyntheticBanner({ compact = false }: { compact?: boolean }) {
   return (
     <div className={`synthetic-banner ${compact ? 'synthetic-banner--compact' : ''}`} role="note" aria-label="Ограничения ML">
-      <strong>SYNTHETIC ONLY</strong>
+      <strong>ТОЛЬКО СИНТЕТИЧЕСКИЕ ДАННЫЕ</strong>
       <span aria-hidden="true">•</span>
-      <strong>LOCAL EXECUTION</strong>
+      <strong>ЛОКАЛЬНЫЙ РАСЧЁТ</strong>
       <span aria-hidden="true">•</span>
-      <strong>NOT FOR PRODUCTION DECISIONS</strong>
+      <strong>НЕ ДЛЯ РАБОЧИХ РЕШЕНИЙ</strong>
       {!compact && (
         <span className="synthetic-banner__note">
           Модели обучаются только на синтетических данных, полученных моделированием в AEGIS NEXUS. Реальные банковские данные не используются.

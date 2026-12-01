@@ -37,7 +37,7 @@ export function RunsPage() {
     { key: 'type', header: 'Тип', render: (r) => (r.control_set_id ? <span className="tag tag--treated">с мерами</span> : <span className="tag">без мер</span>) },
     { key: 'scenario', header: 'Сценарий', render: (r) => labels.scenario(r.scenario_version_id) },
     { key: 'params', header: 'Параметры', render: (r) => labels.parameterSet(r.parameter_set_version_id) },
-    { key: 'seed', header: 'Seed', render: (r) => <span className="mono">{r.master_seed}</span> },
+    { key: 'seed', header: 'Seed (начальное число)', render: (r) => <span className="mono">{r.master_seed}</span> },
     { key: 'iter', header: 'Итерации', align: 'right', render: (r) => (r.iteration_count === null ? '—' : `${formatNumber(r.iterations_completed ?? 0, 0)} / ${formatNumber(r.iteration_count, 0)}`) },
     { key: 'created', header: 'Создан', render: (r) => <DateTime value={r.created_at} /> },
     { key: 'open', header: '', render: (r) => <Link to={`/console/simulation/runs/${r.id}`} className="btn btn--sm btn--ghost">Открыть</Link> },

@@ -51,7 +51,7 @@ test('чек-лист приёмки: от входа до выхода', async 
   await pg.getByLabel(/Повторов расчёта/).fill('200');
   await pg.getByRole('button', { name: 'Запустить моделирование' }).click();
   await expect(pg).toHaveURL(new RegExp(`/simulation/runs/${NEW_RUN}`));
-  await expect(pg.getByText('phase: simulating')).toBeVisible();
+  await expect(pg.getByText('этап: simulating')).toBeVisible();
 
   // результат + экспорт через backend
   await pg.goto(`/console/simulation/runs/${B}`);
@@ -70,7 +70,7 @@ test('чек-лист приёмки: от входа до выхода', async 
 
   // Риски и реагирование → Synthetic ML: dataset → training → publish → inference
   await pg.getByRole('navigation', { name: 'Разделы консоли' }).getByRole('link', { name: /^Риски и реагирование/ }).click();
-  await expect(pg.getByText('NOT FOR PRODUCTION DECISIONS').first()).toBeVisible();
+  await expect(pg.getByText('НЕ ДЛЯ РАБОЧИХ РЕШЕНИЙ', { exact: false }).first()).toBeVisible();
   await pg.getByRole('button', { name: 'Создать датасет' }).click();
   await pg.getByLabel(/Максимум запусков/).fill('100');
   await pg.getByRole('dialog').getByRole('button', { name: 'Создать датасет' }).click();
@@ -83,13 +83,13 @@ test('чек-лист приёмки: от входа до выхода', async 
   await expect(pg.getByText('Модель опубликована')).toBeVisible();
   await pg.getByLabel('Опубликованная ML-модель').selectOption(ML);
   await pg.getByLabel(/Запуск моделирования/).selectOption(B);
-  await pg.getByRole('button', { name: 'Получить prediction' }).click();
+  await pg.getByRole('button', { name: 'Получить прогноз' }).click();
   await expect(pg.getByText(/high · Высокий/)).toBeVisible();
 
   // Настройки
   await pg.getByRole('navigation', { name: 'Разделы консоли' }).getByRole('link', { name: /^Система/ }).click();
   await expect(pg.getByText('0.22.0-working').first()).toBeVisible();
-  await expect(pg.getByText('alive')).toBeVisible();
+  await expect(pg.getByText('работает', { exact: true }).first()).toBeVisible();
   await expect(pg.getByText('Максимум повторов расчёта')).toBeVisible();
   await pg.getByText('Технические значения').first().click();
   await expect(pg.getByText('max_iterations')).toBeVisible();

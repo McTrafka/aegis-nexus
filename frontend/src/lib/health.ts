@@ -18,10 +18,10 @@ export function readyState(q: { isLoading: boolean; error: unknown; data?: { sta
     // 401 — API отвечает, но сессии нет: это не падение сервера.
     if (isApiError(q.error) && q.error.status === 401) return { tone: 'warn', text: 'нет сессии' };
     // 503 (БД недоступна), прочие 5xx и сетевые ошибки.
-    return { tone: 'error', text: 'down' };
+    return { tone: 'error', text: 'недоступно' };
   }
   const status = q.data?.status ?? '';
   const database = q.data?.database ?? '';
-  if (status === READY_STATUS && database === READY_DATABASE) return { tone: 'ok', text: status };
+  if (status === READY_STATUS && database === READY_DATABASE) return { tone: 'ok', text: 'готово' };
   return { tone: 'warn', text: `${status || '?'}${database ? ` · db ${database}` : ''}` };
 }

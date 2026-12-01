@@ -14,7 +14,7 @@ import { Kpi, NotInApi, SubNav } from '../components/blocks';
 import { DataTable, type Column } from '../components/DataTable';
 import { ErrorPanel } from '../components/ErrorPanel';
 import { Icon } from '../components/Icon';
-import { Card, DateTime, EmptyState, Notice, PageHeader, Spinner, StatusBadge } from '../components/ui';
+import { Card, DateTime, EmptyState, Notice, PageHeader, Spinner, StatusBadge, statusText } from '../components/ui';
 import { useToast } from '../components/Toast';
 import { normalizeCascade } from '../lib/result';
 import { controlSetsFor, isLaunchableScenario, iterationLimit, iterationsError, parameterSetsFor, seedError } from '../lib/simulationLaunch';
@@ -51,7 +51,7 @@ function Chain({ run }: { run: RunRead | undefined }) {
       </div>
       <p className="small muted">
         Запуск <Link to={`/console/simulation/runs/${run.id}`}>{run.id.slice(0, 8)}</Link> · <DateTime value={run.finished_at ?? run.updated_at} />
-        {steps.length > shown.length && ` · показаны первые ${shown.length} шагов из ${steps.length}`}. Этапы kill chain (разведка → доступ → закрепление → распространение → воздействие) в API 0.13.0 не передаются.
+        {steps.length > shown.length && ` · показаны первые ${shown.length} шагов из ${steps.length}`}. Этапы цепочки атаки (разведка → доступ → закрепление → распространение → воздействие) в API 0.13.0 не передаются.
       </p>
     </>
   );
@@ -180,7 +180,7 @@ export function SimulationPage() {
               <label htmlFor="sim-ps">Набор параметров</label>
               <select id="sim-ps" value={ps?.id ?? ''} onChange={(e) => setPsId(e.target.value)}>
                 {!psOptions.length && <option value="">нет опубликованных</option>}
-                {psOptions.map((p) => <option key={p.id} value={p.id}>{p.name} · v{p.version_no} · {p.mode}</option>)}
+                {psOptions.map((p) => <option key={p.id} value={p.id}>{p.name} · v{p.version_no} · {statusText(p.mode)}</option>)}
               </select>
             </div>
             {errors.ps && <div className="field__error">{errors.ps}</div>}
@@ -205,7 +205,7 @@ export function SimulationPage() {
             </div>
             {errors.iter && <div className="field__error">{errors.iter}</div>}
           </div>
-          <NotInApi title="Параметры ТЗ, которых нет в RunCreate" needs={['область охвата', 'длительность', 'выбранные активы', 'подтверждение запуска уполномоченным пользователем']} />
+          <NotInApi title="Параметры ТЗ, которых нет в запросе на запуск" needs={['область охвата', 'длительность', 'выбранные активы', 'подтверждение запуска уполномоченным пользователем']} />
           {errors.scenario && <Notice tone="error">{errors.scenario}</Notice>}
           <ErrorPanel error={create.error} compact />
           {can('POST /api/v1/simulation-runs') ? (
@@ -224,7 +224,7 @@ export function SimulationPage() {
 
       <Card title="Последние запуски" actions={<Link to="/console/simulation/runs" className="btn btn--sm btn--ghost">Все запуски</Link>}>
         <DataTable columns={runCols} rows={runs.data ? recent : undefined} rowKey={(r) => r.id} loading={runs.isLoading} error={runs.error} onRetry={() => runs.refetch()} empty="Запусков пока нет" onRowClick={(r) => navigate(`/console/simulation/runs/${r.id}`)} />
-        <p className="small muted">Результат в процентах и выявленные пробелы защиты в API 0.13.0 не передаются; impact score и каскад — на странице запуска.</p>
+        <p className="small muted">Результат в процентах и выявленные пробелы защиты в API 0.13.0 не передаются; показатель последствий (impact score) и каскад — на странице запуска.</p>
       </Card>
     </>
   );
