@@ -72,7 +72,7 @@ export function InfrastructurePage() {
     <>
       <PageHeader
         title="Инфраструктура компании"
-        subtitle="Активы компании и связи между ними. Выберите актив, чтобы увидеть, что от него зависит и что пострадает при его отказе."
+        subtitle="Активы компании и связи между ними. Выберите актив, чтобы увидеть, что от него зависит и что потенциально затрагивается по связям."
         actions={
           canAdd ? (
             <button type="button" className="btn btn--primary" onClick={() => setAdding(true)}>

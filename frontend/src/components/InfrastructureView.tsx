@@ -45,6 +45,7 @@ export function InfraKpis({
   totals,
   loadingAssets,
   loadingLinks,
+  services,
 }: {
   components: ComponentRead[];
   deps: DependencyRead[];
@@ -254,7 +255,7 @@ export function Topology({
               {legend}
               {selectedAsset && (
                 <span className="small" data-testid="topology-expanded-selected">
-                  Выбран: <strong>{selectedAsset.name}</strong> · {typeOf(selectedAsset)} · при отказе пострадают {impacted ? assetsWord(impacted) : 'другие активы не пострадают'}
+                  Выбран: <strong>{selectedAsset.name}</strong> · {typeOf(selectedAsset)} · потенциально затрагиваемых активов: {impacted}
                 </span>
               )}
             </div>
@@ -452,4 +453,4 @@ function AssetRisks({ assetId, risks }: { assetId: string; risks: readonly RiskR
 }
 
 export const MAP_HINT =
-  'Стрелка ведёт от актива к тем, кто от него зависит. Выберите актив: откроется паспорт, а цветом выделится всё, что пострадает при его отказе.';
+  'Стрелка ведёт от актива к тем, кто от него зависит. Выберите актив: откроется паспорт, а цветом выделится всё, что потенциально затрагивается по связям зависимостей (без учёта вероятностей).';

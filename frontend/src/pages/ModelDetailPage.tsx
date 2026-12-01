@@ -22,7 +22,7 @@ import { DataTable, type Column } from '../components/DataTable';
 import { ErrorPanel } from '../components/ErrorPanel';
 import { Card, Checksum, ConfirmDialog, DateTime, Field, Id, KeyValue, Modal, Notice, PageHeader, Spinner, StatusBadge } from '../components/ui';
 import { useToast } from '../components/Toast';
-import { formatNumber } from '../lib/format';
+import { formatMinutes, formatNumber } from '../lib/format';
 import { assetTypeLabel } from '../lib/infrastructureView';
 import { DEPENDENCY_TYPE_LABEL, label } from '../lib/labels';
 
@@ -338,8 +338,8 @@ export function ModelDetailPage() {
   const svcCols: Column<BusinessServiceRead>[] = [
     { key: 'name', header: 'Сервис', render: (x) => x.name },
     { key: 'crit', header: 'Критичность', render: (x) => <StatusBadge status={x.criticality} /> },
-    { key: 'rto', header: 'Целевое RTO, мин', align: 'right', render: (x) => x.rto_target_minutes ?? '—' },
-    { key: 'rpo', header: 'Целевое RPO, мин', align: 'right', render: (x) => x.rpo_target_minutes ?? '—' },
+    { key: 'rto', header: 'Целевое RTO', align: 'right', render: (x) => formatMinutes(x.rto_target_minutes) },
+    { key: 'rpo', header: 'Целевое RPO', align: 'right', render: (x) => formatMinutes(x.rpo_target_minutes) },
     {
       key: 'assets',
       header: 'Активы сервиса',

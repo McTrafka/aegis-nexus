@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { CascadeStep, ComponentState, NormalizedResult, ServiceImpact } from '../lib/result';
 import { flatten } from '../lib/csv';
-import { formatDuration, formatNumber, formatPercent, shortId } from '../lib/format';
+import { formatDataLoss, formatDuration, formatMinutes, formatNumber, formatPercent, formatRecovery, shortId } from '../lib/format';
 import { AvailabilityChart, CascadeChart, ContributionChart, DistributionChart } from './Charts';
 import { DataTable, type Column } from './DataTable';
 import { Card, Checksum, KeyValue, Notice, Stat, StatusBadge } from './ui';
@@ -19,8 +19,11 @@ const svcCols: Column<ServiceImpact>[] = [
   { key: 'name', header: 'Бизнес-сервис', render: (s) => s.name },
   { key: 'avail', header: 'Доступность', align: 'right', render: (s) => formatPercent(s.availability, 3, true) },
   { key: 'impact', header: 'Влияние', align: 'right', render: (s) => formatNumber(s.impact) },
-  { key: 'rto', header: 'RTO', align: 'right', render: (s) => formatDuration(s.rto) },
-  { key: 'rpo', header: 'RPO', align: 'right', render: (s) => formatDuration(s.rpo) },
+  { key: 'rto', header: 'Целевое RTO', align: 'right', render: (s) => formatMinutes(s.rto) },
+  { key: 'rpo', header: 'Целевое RPO', align: 'right', render: (s) => formatMinutes(s.rpo) },
+  { key: 'rec', header: 'Расчётное время восстановления', align: 'right', render: (s) => formatRecovery(s.recoveryMinutes, s.hadImpact) },
+  { key: 'loss', header: 'Расчётная потеря данных', align: 'right', render: (s) => formatDataLoss(s.dataLossMinutes) },
+  { key: 'first', header: 'Первое влияние, шаг', align: 'right', render: (s) => (s.firstImpactStep === null ? '—' : formatNumber(s.firstImpactStep, 0)) },
 ];
 
 export function ResultView({
@@ -74,8 +77,8 @@ export function ResultView({
         {shape.filter((row) => row.key === 'zero_impact').map((row) => (
           <Stat key={row.key} label={row.label} value={row.text} hint={row.hint} tone={row.hasData ? undefined : 'warn'} />
         ))}
-        <Stat label="RTO" value={formatDuration(r.rto, r.timeUnit)} />
-        <Stat label="RPO" value={formatDuration(r.rpo, r.timeUnit)} />
+        <Stat label="Целевое RTO" value={formatDuration(r.rto, r.timeUnit)} />
+        <Stat label="Целевое RPO" value={formatDuration(r.rpo, r.timeUnit)} />
         <Stat label="Trace events" value={formatNumber(r.traceEventCount, 0)} />
       </div>
 
