@@ -77,7 +77,7 @@ export function ParameterSetsPage() {
   return (
     <>
       <PageHeader
-        title="Параметры симуляции"
+        title="Параметры моделирования"
         subtitle="Наборы параметров расчёта: пошаговый или вероятностный режим, число шагов и повторов"
         actions={can('POST /api/v1/parameter-sets') && <button type="button" className="btn btn--primary" onClick={() => setOpen(true)}><Icon name="plus" /> Новый набор параметров</button>}
       />

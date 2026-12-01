@@ -101,8 +101,8 @@ test('4. старые адреса открывают нужные страни�
   for (const [from, to, heading] of [
     ['/infrastructure', '/console/infrastructure', 'Инфраструктура компании'],
     ['/simulation', '/console/simulation', 'Моделирование кибератак'],
-    ['/simulation/runs', '/console/simulation/runs', 'Запуски симуляции'],
-    ['/runs', '/console/simulation/runs', 'Запуски симуляции'],
+    ['/simulation/runs', '/console/simulation/runs', 'Запуски моделирования'],
+    ['/runs', '/console/simulation/runs', 'Запуски моделирования'],
     ['/risks', '/console/risks', 'Риски и реагирование'],
     ['/ml', '/console/risks', 'Риски и реагирование'],
     ['/settings', '/console/settings', 'Настройки'],

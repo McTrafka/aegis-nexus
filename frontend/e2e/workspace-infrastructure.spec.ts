@@ -61,7 +61,7 @@ test('1. Обзор → «Открыть цифровую модель» → к�
   // по умолчанию — критический актив с наибольшими последствиями
   await expect(pg.getByTestId('asset-name')).toHaveText('Межсетевой экран');
   await expect(node(pg, 'Межсетевой экран')).toHaveAttribute('aria-pressed', 'true');
-  await expect(pg.getByTestId('asset-impact')).toHaveText(/^При отказе пострадают 5 активов: /);
+  await expect(pg.getByTestId('asset-impact')).toHaveText(/^Потенциально затрагиваемых активов: 5\. /);
   await expect(passport(pg)).toContainText('Критический');
   await pg.screenshot({ path: `${DIR}/infra-1440.png`, fullPage: true });
 
@@ -76,7 +76,7 @@ test('1. Обзор → «Открыть цифровую модель» → к�
   // переход по связи из паспорта
   await passport(pg).getByRole('button', { name: 'Active Directory' }).click();
   await expect(pg.getByTestId('asset-name')).toHaveText('Active Directory');
-  await expect(pg.getByTestId('asset-impact')).toHaveText('При отказе пострадают 2 актива: Почтовый шлюз, ERP.');
+  await expect(pg.getByTestId('asset-impact')).toHaveText('Потенциально затрагиваемых активов: 2. По связям зависимостей, без учёта вероятностей и сценария: Почтовый шлюз, ERP.');
   // клавиатура: актив выбирается Enter
   await node(pg, 'База данных').focus();
   await pg.keyboard.press('Enter');

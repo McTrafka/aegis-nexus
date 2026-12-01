@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { isRunActive, useApproveRun, useCancelRun, useCascadeTrace, useExportRun, useRun, useRunResult } from '../api/queries';
+import { isRunActive, useApproveRun, useBusinessServices, useCancelRun, useCascadeTrace, useExportRun, useRun, useRunResult } from '../api/queries';
 import { useLabels } from '../api/useLabels';
 import { useAuth } from '../auth/AuthProvider';
 import { ErrorPanel } from '../components/ErrorPanel';
@@ -24,6 +24,8 @@ export function RunDetailPage() {
   const toast = useToast();
   const [confirm, setConfirm] = useState<'cancel' | 'approve' | null>(null);
   const [note, setNote] = useState('');
+  const services = useBusinessServices(run.data?.model_id, completed);
+  const serviceNames = useMemo(() => new Map((services.data?.items ?? []).map((x) => [x.id, x.name] as const)), [services.data]);
   const normalized = useMemo(() => (result.data ? normalizeResult(result.data) : null), [result.data]);
   const steps = useMemo(() => (cascade.data ? normalizeCascade(cascade.data) : null), [cascade.data]);
 
@@ -95,6 +97,7 @@ export function RunDetailPage() {
             result={normalized}
             isTreated={!!r.control_set_id}
             cascade={steps}
+            serviceNames={serviceNames}
             exportSlot={can('GET /api/v1/simulation-runs/{run_id}/export') && <ServerExport mutation={exporter} fileBase={`aegis-run-${r.id}`} />}
           />
         ) : null)}

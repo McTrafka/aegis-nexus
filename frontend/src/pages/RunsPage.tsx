@@ -4,7 +4,7 @@ import { useLabels } from '../api/useLabels';
 import { RUN_STATUSES, type RunRead } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import { DataTable, type Column } from '../components/DataTable';
-import { Card, DateTime, Id, PageHeader, Pager, ProgressBar, StatusBadge } from '../components/ui';
+import { Card, DateTime, Id, PageHeader, Pager, ProgressBar, StatusBadge, statusText } from '../components/ui';
 import { formatNumber } from '../lib/format';
 
 export function RunsPage() {
@@ -46,7 +46,7 @@ export function RunsPage() {
   return (
     <>
       <PageHeader
-        title="Запуски симуляции"
+        title="Запуски моделирования"
         subtitle="Пошаговые и вероятностные расчёты, без мер и с мерами защиты"
         actions={
           <>
@@ -60,12 +60,12 @@ export function RunsPage() {
           <label htmlFor="run-status">Статус</label>
           <select id="run-status" value={status} onChange={(e) => setParam('status', e.target.value)}>
             <option value="">Все</option>
-            {RUN_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+            {RUN_STATUSES.map((s) => <option key={s} value={s}>{statusText(s)}</option>)}
           </select>
           {q.data && <span className="muted small">Всего запусков: {q.data.total}</span>}
         </div>
         <DataTable
-          caption="Запуски симуляции"
+          caption="Запуски моделирования"
           columns={cols}
           rows={rows}
           rowKey={(r) => r.id}

@@ -15,7 +15,7 @@ test('чек-лист приёмки: от входа до выхода', async 
   await expect(pg.getByText('Неверный логин или пароль')).toBeVisible();
   await pg.getByLabel('Пароль').fill('secret');
   await pg.getByRole('button', { name: 'Войти' }).click();
-  await expect(pg.getByRole('heading', { name: 'Запуски симуляции' })).toBeVisible();
+  await expect(pg.getByRole('heading', { name: 'Запуски моделирования' })).toBeVisible();
 
   // Обзор + health
   await pg.getByRole('navigation', { name: 'Переключение контура' }).getByRole('link', { name: 'Рабочая панель' }).click();

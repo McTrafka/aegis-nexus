@@ -15,8 +15,17 @@ const compCols: Column<ComponentState>[] = [
   { key: 'down', header: 'Простой', align: 'right', render: (c) => formatDuration(c.downtime) },
 ];
 
-const svcCols: Column<ServiceImpact>[] = [
-  { key: 'name', header: 'Бизнес-сервис', render: (s) => s.name },
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Название сервиса: из каталога модели, иначе из результата; UUID остаётся только в подсказке. */
+export function serviceDisplayName(s: Pick<ServiceImpact, 'id' | 'name'>, names?: ReadonlyMap<string, string>): string {
+  const known = names?.get(s.id);
+  if (known) return known;
+  return s.name && s.name !== s.id && !UUID_RE.test(s.name) ? s.name : 'Бизнес-сервис';
+}
+
+const svcCols = (names?: ReadonlyMap<string, string>): Column<ServiceImpact>[] => [
+  { key: 'name', header: 'Бизнес-сервис', render: (s) => <span title={s.id}>{serviceDisplayName(s, names)}</span> },
   { key: 'avail', header: 'Доступность', align: 'right', render: (s) => formatPercent(s.availability, 3, true) },
   { key: 'impact', header: 'Влияние', align: 'right', render: (s) => formatNumber(s.impact) },
   { key: 'rto', header: 'Целевое RTO', align: 'right', render: (s) => formatMinutes(s.rto) },
@@ -31,12 +40,15 @@ export function ResultView({
   isTreated,
   cascade,
   exportSlot,
+  serviceNames,
 }: {
   result: NormalizedResult;
   isTreated: boolean;
   /** Каскад из /cascade-trace; если не передан — из самого результата. */
   cascade?: CascadeStep[] | null;
   exportSlot?: ReactNode;
+  /** Названия бизнес-сервисов модели (id → name); без них UUID заменяется общей подписью. */
+  serviceNames?: ReadonlyMap<string, string>;
 }) {
   const r = result;
   const steps = cascade && cascade.length ? cascade : r.cascade;
@@ -105,7 +117,7 @@ export function ResultView({
       </div>
 
       <Card title="Влияние на бизнес-сервисы">
-        <DataTable columns={svcCols} rows={r.services} rowKey={(s) => s.id} empty="Нет данных о бизнес-сервисах" />
+        <DataTable columns={svcCols(serviceNames)} rows={r.services} rowKey={(s) => s.id} empty="Нет данных о бизнес-сервисах" />
       </Card>
       <Card title="Состояние компонентов">
         <DataTable columns={compCols} rows={r.components} rowKey={(c) => c.id} empty="Нет данных о компонентах" />

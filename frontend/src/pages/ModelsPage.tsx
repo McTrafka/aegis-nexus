@@ -8,7 +8,7 @@ import type { ModelRead, ModelStatus } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import { DataTable, type Column } from '../components/DataTable';
 import { ErrorPanel } from '../components/ErrorPanel';
-import { Card, Checksum, DateTime, Field, Id, Modal, PageHeader, Pager, Spinner, StatusBadge } from '../components/ui';
+import { Card, Checksum, DateTime, Field, Id, Modal, PageHeader, Pager, Spinner, StatusBadge, statusText } from '../components/ui';
 import { useToast } from '../components/Toast';
 
 // Значения enum ModelRead.status из OpenAPI 0.17.0-working
@@ -91,7 +91,7 @@ export function ModelsPage() {
           <label htmlFor="status-filter">Статус</label>
           <select id="status-filter" value={status} onChange={(e) => setParam('status', e.target.value)}>
             <option value="">Все</option>
-            {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+            {STATUSES.map((s) => <option key={s} value={s}>{statusText(s)}</option>)}
           </select>
           {q.data && <span className="muted small">Всего моделей: {q.data.total}{status ? `, на странице со статусом ${status}: ${rows?.length ?? 0}` : ''}</span>}
         </div>
