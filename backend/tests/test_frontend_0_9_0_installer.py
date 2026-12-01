@@ -203,19 +203,39 @@ def code() -> str:
     return "\n".join(line for line in installer().splitlines() if not line.lstrip().startswith("#"))
 
 
+RELEASE_0_9_0_COMMIT = "474cab7956dec2f7d9d62647ba767c33aaa2bb82"
+
+
 def published_as(name: str, version: str) -> bytes:
-    """A file as an earlier release pinned it (the working tree is at 0.9.0-working)."""
+    """A file as an earlier release pinned it (since install_frontend_0_10_0.sh the working tree is at
+    0.10.0-working; the 0.9.0 release pinned 0.9.0-working, the 0.8.0 one 0.8.0-working)."""
     data = (ROOT / name).read_bytes()
     if name == "frontend/package.json":
-        return data.replace(b'"version": "0.9.0-working"', f'"version": "{version}"'.encode())
+        return data.replace(b'"version": "0.10.0-working"', f'"version": "{version}"'.encode())
     if name == "compose.backend.yaml":
-        return data.replace(b"image: aegis-nexus-frontend:0.9.0-working", f"image: aegis-nexus-frontend:{version}".encode())
+        return data.replace(b"image: aegis-nexus-frontend:0.10.0-working", f"image: aegis-nexus-frontend:{version}".encode())
     return data
 
 
 def published_0_8_0(name: str) -> bytes:
-    """A file as the 0.8.0 release pinned it (the working tree is at 0.9.0-working)."""
+    """A file as the 0.8.0 release pinned it."""
     return published_as(name, "0.8.0-working")
+
+
+def published_0_9_0(name: str) -> bytes:
+    """A file as the 0.9.0 release pinned it (versions only; the contract moved on to 0.22.0 later)."""
+    return published_as(name, "0.9.0-working")
+
+
+def at_0_9_0_release(name: str) -> str:
+    """A source file as the 0.9.0 release commit had it: the 0.9.0 marker «При отказе пострадают »
+    was reworded on purpose by the 2026-12-01 audit, so it can only be checked against that commit."""
+    if shutil.which("git") is None or not (ROOT / ".git").exists():
+        pytest.skip("git history is required")
+    has = subprocess.run(["git", "-C", str(ROOT), "cat-file", "-e", f"{RELEASE_0_9_0_COMMIT}^{{commit}}"], capture_output=True, check=False)
+    if has.returncode != 0:
+        pytest.skip("the 0.9.0 release commit is not in this clone (shallow history)")
+    return subprocess.run(["git", "-C", str(ROOT), "show", f"{RELEASE_0_9_0_COMMIT}:{name}"], capture_output=True, check=True).stdout.decode("utf-8")
 
 
 # --------------------------------------------------------------------- static
@@ -265,11 +285,14 @@ def test_installer_verifies_itself_the_release_line_tree_compose_contract_and_th
 
 def test_versions_and_image_tags() -> None:
     backend = (ROOT / "compose.backend.yaml").read_text(encoding="utf-8")
-    assert f"image: {NEW_FRONTEND}" in backend
+    # Since install_frontend_0_10_0.sh the compose tag and package version are 0.10.0-working; the 0.9.0
+    # installer itself is published and unchanged (it still targets 0.9.0-working).
+    assert "image: aegis-nexus-frontend:0.10.0-working" in backend
+    assert f"image: {NEW_FRONTEND}".encode() in published_0_9_0("compose.backend.yaml")
     assert f"image: {API_IMAGE}" in backend and "AEGIS_APP_VERSION: 0.16.2-working" in backend
     package = json.loads((ROOT / "frontend" / "package.json").read_text(encoding="utf-8"))
     lock = json.loads((ROOT / "frontend" / "package-lock.json").read_text(encoding="utf-8"))
-    assert package["version"] == lock["version"] == lock["packages"][""]["version"] == "0.9.0-working"
+    assert package["version"] == lock["version"] == lock["packages"][""]["version"] == "0.10.0-working"
     # The OpenAPI contract of the frontend is unchanged.
     assert any(c in package["scripts"]["gen:api"] for c in (CONTRACT.removeprefix("frontend/"), "contract/openapi-0.17.0-working.json", "contract/openapi-0.18.0-working.json", "contract/openapi-0.19.0-working.json", "contract/openapi-0.20.0-working.json", "contract/openapi-0.21.0-working.json", "contract/openapi-0.22.0-working.json"))
     assert any(f'"{v}"' in (ROOT / "frontend" / "src" / "api" / "contractVersion.ts").read_text(encoding="utf-8") for v in ("0.16.0-working", "0.17.0-working", "0.18.0-working", "0.19.0-working", "0.20.0-working", "0.21.0-working", "0.22.0-working"))
@@ -379,7 +402,9 @@ def test_bundle_markers() -> None:
     assert "description: 'Цифровая модель и связи'" in (src / "navigation.ts").read_text(encoding="utf-8")
     assert "Открыть цифровую модель" in (src / "pages" / "OverviewPage.tsx").read_text(encoding="utf-8")
     assert 'title="Паспорт актива"' in infra and "Загрузить инфраструктуру" in infra
-    assert "`При отказе пострадают ${" in view
+    # The 0.9.0 marker text exists only in the 0.9.0 release; the audit reworded it (0.10.0 marker).
+    assert "`При отказе пострадают ${" in at_0_9_0_release("frontend/src/lib/infrastructureView.ts")
+    assert "`При отказе пострадают ${" not in view and "`Потенциально затрагиваемых активов: ${" in view
     assert "'Название актива недоступно'" in outcome
     assert "recovering: 'восстанавливается'" in labels and "degraded: 'работает с ограничениями'" in labels
     spec = (ROOT / "frontend" / "e2e" / "release-bundle.spec.ts").read_text(encoding="utf-8")
@@ -469,7 +494,7 @@ def make_server(tmp_path, *, release_overrides: dict[str, bytes] | None = None, 
             continue
         target = repo / name
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes((release_overrides or {}).get(name, (ROOT / name).read_bytes()))
+        target.write_bytes((release_overrides or {}).get(name, published_0_9_0(name)))
     git(repo, "add", "-A")
     git(repo, "commit", "-q", "-m", "frontend 0.9.0")
     release = git(repo, "rev-parse", "HEAD")
@@ -709,7 +734,7 @@ def test_refuses_a_dirty_worktree(server, dirt) -> None:
      "frontend/package.json in the release commit is not 0.9.0-working"),
     ({"compose.backend.yaml": published_0_8_0("compose.backend.yaml")},
      "does not pin aegis-nexus-frontend:0.9.0-working"),
-    ({"compose.backend.yaml": (ROOT / "compose.backend.yaml").read_bytes().replace(b"image: aegis-nexus-api:0.16.2-working", b"image: aegis-nexus-api:0.16.3-working")},
+    ({"compose.backend.yaml": published_0_9_0("compose.backend.yaml").replace(b"image: aegis-nexus-api:0.16.2-working", b"image: aegis-nexus-api:0.16.3-working")},
      "does not pin aegis-nexus-api:0.16.2-working"),
 ])
 def test_refuses_a_release_with_wrong_versions(tmp_path, override, message) -> None:
