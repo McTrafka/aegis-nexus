@@ -133,6 +133,9 @@ const STATUS_TEXT: Record<string, string> = {
   in_progress: 'выполняется',
 };
 
+/** Русская подпись кода статуса; неизвестный код возвращается как есть. */
+export const statusText = (code: string): string => STATUS_TEXT[code] ?? code;
+
 export function StatusBadge({ status, label }: { status: string | null | undefined; label?: string }) {
   const s = status ?? 'unknown';
   const text = label ?? STATUS_TEXT[s];

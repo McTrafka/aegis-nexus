@@ -25,6 +25,7 @@ import { FeatureMappingCard } from './FeatureMapping';
 import { PreparationJobsCard } from './PreparationJobs';
 import { ExperimentalTrainingCard } from './ExperimentalTraining';
 import { formatNumber, formatPercent } from '../lib/format';
+import { HEADER_REQUIREMENTS, initialValidation } from '../lib/datasetValidation';
 import {
   allowedDecisions, buildProvenance, checkDatasetFile, checkRationale, DATASET_FORMATS, FINDING_LABEL, formatBytes,
   LAWFUL_BASES, PURPOSES, splitFindings, type Finding, type ProvenanceForm,
@@ -105,12 +106,18 @@ function ValidationCard({ assetId, defaultName }: { assetId: string; defaultName
   const [noTarget, setNoTarget] = useState(false);
   const canStart = can('POST /api/v1/ml/external-datasets/uploads/{asset_id}/validation-jobs');
   // Первичная проверка файла выполняется один раз; другая target — только новой версией (V14.6a.1).
-  const initialDone = jobs.data?.some((j) => !j.based_on_version_id && j.status !== 'error') ?? false;
+  const initial = initialValidation(jobs.data);
+  const initialDone = initial.done;
   const targetMissing = !target.trim();
   const invalid = !name.trim() || name.length > 200 || target.length > 255 || (targetMissing && !noTarget);
   return (
     <Card title="Проверка и профилирование">
-      {canStart && initialDone && (
+      {initial.rejected && (
+        <Notice tone="error">
+          <strong>{initial.rejected.reason}.</strong>{initial.rejected.code && <> Код: <code>{initial.rejected.code}</code>.</>} {HEADER_REQUIREMENTS} Исправьте файл и загрузите его заново.
+        </Notice>
+      )}
+      {canStart && initialDone && !initial.rejected && (
         <Notice tone="info">Файл уже проверен. Чтобы профилировать его с другой target-колонкой, откройте версию и нажмите «Новая версия с другой target-колонкой» — файл не загружается повторно.</Notice>
       )}
       {canStart && !initialDone && (
