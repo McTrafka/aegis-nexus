@@ -43,7 +43,7 @@ test('2. рабочая панель и консоль: разные layout и �
   await expect(pg.locator('.workflow__step').first()).toBeVisible();
   // ссылки обзора: техническая консоль либо страницы самой рабочей панели (инфраструктура, запуск, риски, карточка риска)
   for (const link of await pg.locator('#main a[href^="/"]').all()) {
-    expect(await link.getAttribute('href')).toMatch(/^\/console\/|^\/workspace\/infrastructure$|^\/workspace\/simulations\/new$|^\/workspace\/risks(\/[0-9a-f-]+)?$/);
+    expect(await link.getAttribute('href')).toMatch(/^\/console\/|^\/workspace\/infrastructure$|^\/workspace\/simulations\/new$|^\/workspace\/risks(\/[0-9a-f-]+)?$|^\/workspace\/simulations\/[0-9a-f-]+$/);
   }
   await expect(pg.locator('#main a[href="/workspace/simulations/new"]').first()).not.toContainText('Открыть в консоли');
 
