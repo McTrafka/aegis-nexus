@@ -144,21 +144,40 @@ export function StatusBadge({ status, label }: { status: string | null | undefin
 
 export function CopyButton({ value, label = 'Копировать' }: { value: string; label?: string }) {
   const [done, setDone] = useState(false);
+  const [failed, setFailed] = useState(false);
   return (
-    <button
-      type="button"
-      className="icon-btn"
-      aria-label={`${label}: ${value}`}
-      title={label}
-      onClick={async () => {
-        if (await copyText(value)) {
-          setDone(true);
-          setTimeout(() => setDone(false), 1200);
-        }
-      }}
-    >
-      {done ? '✓' : '⧉'}
-    </button>
+    <>
+      <button
+        type="button"
+        className="icon-btn"
+        aria-label={`${label}: ${value}`}
+        title={label}
+        onClick={async () => {
+          if (await copyText(value)) {
+            setFailed(false);
+            setDone(true);
+            setTimeout(() => setDone(false), 1200);
+          } else {
+            setFailed(true);
+          }
+        }}
+      >
+        {done ? '✓' : '⧉'}
+      </button>
+      {failed && (
+        <span className="copy-fallback" role="status">
+          <span className="small">Не удалось скопировать автоматически — выделите и скопируйте вручную:</span>
+          <input
+            className="mono copy-fallback__input"
+            readOnly
+            value={value}
+            aria-label="Полное значение для ручного копирования"
+            ref={(el) => el?.select()}
+            onFocus={(e) => e.currentTarget.select()}
+          />
+        </span>
+      )}
+    </>
   );
 }
 

@@ -194,7 +194,9 @@ a.kpi:hover { border-color: var(--accent-line); text-decoration: none; }
 .tag { display: inline-flex; align-items: center; font-size: 12px; padding: 2px 8px; border-radius: 6px; background: var(--surface-2); border: 1px solid var(--border); color: var(--text-2); }
 .tag--treated { color: var(--accent); border-color: var(--accent-line); }
 .tag--synthetic { color: var(--warn); border-color: var(--warn-line); font-weight: 600; }
-.id { display: inline-flex; align-items: center; gap: 2px; }
+.id { display: inline-flex; align-items: center; gap: 2px; flex-wrap: wrap; max-width: 100%; }
+.copy-fallback { display: flex; flex-direction: column; gap: 4px; width: 100%; }
+.copy-fallback__input { width: 100%; max-width: 100%; font-size: 12.5px; }
 
 /* ---------- таблицы ---------- */
 .table-wrap { overflow-x: auto; position: relative; }
