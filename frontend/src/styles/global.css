@@ -796,3 +796,20 @@ a.brand:hover { text-decoration: none; }
 .overview-col { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; }
 .tech-details { margin-top: var(--s2); font-size: 13px; color: var(--muted); }
 .tech-details summary { cursor: pointer; }
+
+/* ---------- узкие экраны (320 px): страница не скроллится по горизонтали ---------- */
+/* Длинные ключи настроек, коды и идентификаторы переносятся; горизонтальный скролл — только внутри .table-wrap. */
+.kv dt, .kv dd, .kv code, .tech-details code, code, .mono, .page-header h1, .page-header__sub { overflow-wrap: anywhere; min-width: 0; }
+.kv__row > * { min-width: 0; }
+.stats-grid { grid-template-columns: repeat(auto-fill, minmax(min(190px, 100%), 1fr)); }
+pre { max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }
+.card, .card__body, .param-row > *, .toggle { min-width: 0; max-width: 100%; }
+.toggle { flex-wrap: wrap; }
+.param-row select, .param-row input { max-width: 100%; min-width: 0; }
+@media (max-width: 480px) {
+  .kv__row { grid-template-columns: minmax(0, 1fr); gap: 2px; align-items: start; }
+  .kv dd { text-align: left; }
+  .param-row { grid-template-columns: 24px minmax(0, 1fr); row-gap: 4px; padding: 8px 0; }
+  .param-row > select, .param-row > input, .param-row > .toggle, .param-row > :nth-child(3) { grid-column: 1 / -1; }
+  .toolbar > * { max-width: 100%; }
+}
