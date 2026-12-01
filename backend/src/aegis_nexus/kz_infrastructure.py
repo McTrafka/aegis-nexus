@@ -32,10 +32,15 @@ import sys
 import tempfile
 from typing import Any
 import zipfile
+import zlib
 
 CONVERTER = "kz-infra-converter-1.0"
 MANIFEST_FORMAT = "aegis-kz-conversion-manifest/1"
 RULES_FILE = Path(__file__).with_name("kz_infrastructure_rules_1_0.json")
+MAX_ENTRY_BYTES = 50 * 1024 * 1024  # per input file
+MAX_TOTAL_BYTES = 200 * 1024 * 1024  # all input files together
+CHUNK = 1024 * 1024
+INTEGER = re.compile(r"[0-9]+")  # ASCII digits only; no sign, space or underscore
 KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")  # CanonicalKey of the import validator
 PRIMARY_KEY = {
     "infrastructure_profiles_kz.csv": "profile_id",
@@ -48,12 +53,13 @@ PRIMARY_KEY = {
 
 
 class KzConversionError(Exception):
-    """A refusal. The message names a code, a file, a line and a field - never a value of the archive."""
+    """A refusal. The message names a code, a file, a line (CSV) or record (JSON) and a field - never a value of the archive."""
 
     def __init__(self, code: str, file: str | None = None, line: int | None = None, field: str | None = None,
-                 detail: str | None = None) -> None:
-        self.code, self.file, self.line, self.field = code, file, line, field
-        parts = [code] + [f"{k} {v}" for k, v in (("file", file), ("line", line), ("field", field)) if v is not None]
+                 detail: str | None = None, record: int | None = None) -> None:
+        self.code, self.file, self.line, self.record, self.field = code, file, line, record, field
+        parts = [code] + [f"{k} {v}" for k, v in (("file", file), ("line", line), ("record", record), ("field", field))
+                          if v is not None]
         if detail:
             parts.append(detail)
         super().__init__("; ".join(parts))
@@ -65,33 +71,82 @@ def load_rules() -> tuple[dict[str, Any], str]:
 
 
 # ------------------------------------------------------------------------------------------------- input
+def _read_limited(stream: Any, name: str) -> bytes:
+    data = stream.read(MAX_ENTRY_BYTES + 1)
+    if len(data) > MAX_ENTRY_BYTES:
+        raise KzConversionError("input.too_large", file=name)
+    return data
+
+
+def _file_sha256(path: Path) -> str:
+    digest = sha256()
+    with path.open("rb") as handle:
+        while chunk := handle.read(CHUNK):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def read_input(source: Path, rules: dict[str, Any]) -> tuple[dict[str, bytes], dict[str, Any]]:
     """The six CSV files and the JSON file as bytes, plus the archive description for the manifest."""
     wanted = [*rules["input"]["csv_files"], rules["input"]["json_file"]]
     files: dict[str, bytes] = {}
     if not source.exists():
         raise KzConversionError("input.not_found")
+    total = 0
     if source.is_dir():
         for name in wanted:
             path = source / name
             if not path.is_file():
                 raise KzConversionError("input.file_missing", file=name)
-            files[name] = path.read_bytes()
+            try:
+                size = path.stat().st_size
+                if size > MAX_ENTRY_BYTES:
+                    raise KzConversionError("input.too_large", file=name)
+                total += size
+                if total > MAX_TOTAL_BYTES:
+                    raise KzConversionError("input.too_large", file=name)
+                with path.open("rb") as handle:
+                    files[name] = _read_limited(handle, name)
+            except OSError as exc:
+                raise KzConversionError("input.unreadable", file=name) from exc
         archive = None
     else:
         try:
             with zipfile.ZipFile(source) as archive_file:
-                names = {info.filename: info for info in archive_file.infolist()}
+                names: dict[str, zipfile.ZipInfo] = {}
+                for info in archive_file.infolist():
+                    if info.filename in names and info.filename in wanted:
+                        raise KzConversionError("input.duplicate_entry", file=info.filename)
+                    names[info.filename] = info
                 for name in wanted:
                     if name not in names:
                         raise KzConversionError("input.file_missing", file=name)
-                    files[name] = archive_file.read(names[name])
-            archive = {"name": source.name, "sha256": sha256(source.read_bytes()).hexdigest()}
+                    info = names[name]
+                    total += info.file_size
+                    if info.file_size > MAX_ENTRY_BYTES or total > MAX_TOTAL_BYTES:
+                        raise KzConversionError("input.too_large", file=name)
+                    try:
+                        with archive_file.open(info) as stream:
+                            files[name] = _read_limited(stream, name)
+                    except (zlib.error, NotImplementedError, RuntimeError, EOFError, zipfile.BadZipFile) as exc:
+                        raise KzConversionError("input.unreadable", file=name) from exc
+            archive = {"name": source.name, "sha256": _file_sha256(source)}
         except zipfile.BadZipFile as exc:
             raise KzConversionError("input.not_an_archive") from exc
         except OSError as exc:
             raise KzConversionError("input.unreadable") from exc
     return files, {"archive": archive, "files": {name: sha256(files[name]).hexdigest() for name in sorted(files)}}
+
+
+class Row(dict):
+    """A CSV row that remembers the physical line (reader.line_num) it ended on."""
+
+    line: int = 0
+
+
+def _lines(rows: list[dict[str, str]]):
+    for index, row in enumerate(rows, start=2):
+        yield getattr(row, "line", index), row
 
 
 def parse_csv(name: str, content: bytes, header: list[str]) -> list[dict[str, str]]:
@@ -100,27 +155,36 @@ def parse_csv(name: str, content: bytes, header: list[str]) -> list[dict[str, st
     except UnicodeDecodeError as exc:
         raise KzConversionError("csv.not_utf8", file=name) from exc
     reader = csv.DictReader(io.StringIO(text, newline=""))
-    if reader.fieldnames != header:
-        actual = reader.fieldnames or []
-        missing = sorted(set(header) - set(actual))
-        raise KzConversionError("csv.header_mismatch", file=name,
-                                detail=f"missing columns {missing}; unexpected columns {len(set(actual) - set(header))}")
-    rows = []
-    for line, row in enumerate(reader, start=2):
-        if None in row or any(value is None for value in row.values()):
-            raise KzConversionError("csv.column_count", file=name, line=line)
-        rows.append(row)
+    rows: list[dict[str, str]] = []
+    try:
+        if reader.fieldnames != header:
+            actual = reader.fieldnames or []
+            missing = sorted(set(header) - set(actual))
+            raise KzConversionError("csv.header_mismatch", file=name,
+                                    detail=f"missing columns {missing}; unexpected columns {len(set(actual) - set(header))}")
+        for row in reader:
+            line = reader.line_num
+            if None in row or any(value is None for value in row.values()):
+                raise KzConversionError("csv.column_count", file=name, line=line)
+            tracked = Row(row)
+            tracked.line = line
+            rows.append(tracked)
+    except csv.Error as exc:
+        raise KzConversionError("csv.malformed", file=name, line=reader.line_num) from exc
     return rows
 
 
 # ---------------------------------------------------------------------------------------------- checks
-def _require(condition: bool, code: str, file: str, line: int | None = None, field: str | None = None) -> None:
+def _require(condition: bool, code: str, file: str, line: int | None = None, field: str | None = None,
+             record: int | None = None) -> None:
     if not condition:
-        raise KzConversionError(code, file=file, line=line, field=field)
+        raise KzConversionError(code, file=file, line=line, field=field, record=record)
 
 
 def _integer(value: str, file: str, line: int, field: str, low: int = 0, high: int = 525600) -> int:
     try:
+        if INTEGER.fullmatch(value) is None:
+            raise ValueError
         number = int(value)
     except ValueError as exc:
         raise KzConversionError("value.not_integer", file=file, line=line, field=field) from exc
@@ -133,10 +197,12 @@ def check_tables(tables: dict[str, list[dict[str, str]]], rules: dict[str, Any])
     for name, rows in tables.items():
         key = PRIMARY_KEY[name]
         seen: set[str] = set()
-        for line, row in enumerate(rows, start=2):
+        for line, row in _lines(rows):
             _require(row[key].strip() != "", "id.empty", name, line, key)
             _require(row[key] not in seen, "id.duplicate", name, line, key)
             seen.add(row[key])
+            if key == "profile_id":
+                _require(KEY.fullmatch(row[key]) is not None, "value.id_format", name, line, "profile_id")
             if "source_type" in row:
                 _require(row["source_type"] == rules["input"]["source_type"], "source.not_synthetic", name, line, "source_type")
 
@@ -144,7 +210,7 @@ def check_tables(tables: dict[str, list[dict[str, str]]], rules: dict[str, Any])
     assets_file, deps_file = "infrastructure_assets_kz.csv", "infrastructure_dependencies_kz.csv"
     svc_file, link_file = "infrastructure_services_kz.csv", "infrastructure_service_assets_kz.csv"
     asset_profile: dict[str, str] = {}
-    for line, a in enumerate(tables[assets_file], start=2):
+    for line, a in _lines(tables[assets_file]):
         _require(a["profile_id"] in profiles, "relation.unknown_profile", assets_file, line, "profile_id")
         _require(a["criticality"] in vocab["criticality"], "vocabulary.criticality", assets_file, line, "criticality")
         _require(vocab["criticality"][a["criticality"]] == a["criticality_ru"], "vocabulary.criticality_contradiction",
@@ -162,7 +228,7 @@ def check_tables(tables: dict[str, list[dict[str, str]]], rules: dict[str, Any])
     edges: dict[str, list[str]] = {}
     pairs: set[tuple[str, str]] = set()
     dep_types = vocab["dependency_type_ru"]
-    for line, d in enumerate(tables[deps_file], start=2):
+    for line, d in _lines(tables[deps_file]):
         provider, dependent = d["provider_asset_id"], d["dependent_asset_id"]
         _require(provider in asset_profile, "relation.unknown_asset", deps_file, line, "provider_asset_id")
         _require(dependent in asset_profile, "relation.unknown_asset", deps_file, line, "dependent_asset_id")
@@ -175,12 +241,12 @@ def check_tables(tables: dict[str, list[dict[str, str]]], rules: dict[str, Any])
         edges.setdefault(provider, []).append(dependent)
         incoming[dependent] = incoming.get(dependent, 0) + 1
     _require(not _has_cycle(edges), "relation.cycle", deps_file)
-    for line, a in enumerate(tables[assets_file], start=2):
+    for line, a in _lines(tables[assets_file]):
         _require(int(a["incoming_dependency_count"]) == incoming.get(a["asset_id"], 0), "count.incoming_dependencies",
                  assets_file, line, "incoming_dependency_count")
 
     service_profile: dict[str, str] = {}
-    for line, s in enumerate(tables[svc_file], start=2):
+    for line, s in _lines(tables[svc_file]):
         _require(s["profile_id"] in profiles, "relation.unknown_profile", svc_file, line, "profile_id")
         _require(s["criticality_ru"] in vocab["criticality"].values(), "vocabulary.criticality", svc_file, line, "criticality_ru")
         _require(s["service_name_ru"].strip() != "" and len(s["service_name_ru"]) <= 200, "value.name", svc_file, line, "service_name_ru")
@@ -190,7 +256,7 @@ def check_tables(tables: dict[str, list[dict[str, str]]], rules: dict[str, Any])
         service_profile[s["service_id"]] = s["profile_id"]
     linked: set[str] = set()
     link_pairs: set[tuple[str, str]] = set()
-    for line, link in enumerate(tables[link_file], start=2):
+    for line, link in _lines(tables[link_file]):
         _require(link["service_id"] in service_profile, "relation.unknown_service", link_file, line, "service_id")
         _require(link["asset_id"] in asset_profile, "relation.unknown_asset", link_file, line, "asset_id")
         _require(service_profile[link["service_id"]] == link["profile_id"] == asset_profile[link["asset_id"]],
@@ -199,7 +265,7 @@ def check_tables(tables: dict[str, list[dict[str, str]]], rules: dict[str, Any])
         _require(link["required_flag"] in vocab["boolean"], "vocabulary.boolean", link_file, line, "required_flag")
         link_pairs.add((link["service_id"], link["asset_id"]))
         linked.add(link["service_id"])
-    for line, s in enumerate(tables[svc_file], start=2):
+    for line, s in _lines(tables[svc_file]):
         _require(s["service_id"] in linked, "relation.service_without_asset", svc_file, line, "service_id")
 
     counts = {
@@ -213,7 +279,7 @@ def check_tables(tables: dict[str, list[dict[str, str]]], rules: dict[str, Any])
         actual: dict[str, int] = {}
         for profile in values:
             actual[profile] = actual.get(profile, 0) + 1
-        for line, p in enumerate(tables[profiles_file], start=2):
+        for line, p in _lines(tables[profiles_file]):
             declared = _integer(p[field], profiles_file, line, field, 0, 1000000)
             _require(declared == actual.get(p["profile_id"], 0), "count.profile_total", profiles_file, line, field)
 
@@ -263,13 +329,17 @@ def cross_check_json(content: bytes, tables: dict[str, list[dict[str, str]]], ru
         key = PRIMARY_KEY[csv_name]
         csv_rows = {row[key]: row for row in tables[csv_name]}
         _require(len(records) == len(csv_rows), "json.csv_mismatch", json_file, field=table)
+        seen_keys: set[str] = set()
         for index, record in enumerate(records):
             _require(isinstance(record, dict) and set(record) == set(rules["input"]["csv_files"][csv_name]),
-                     "json.csv_mismatch", json_file, index, table)
-            row = csv_rows.get(str(record[key]))
-            _require(row is not None, "json.csv_mismatch", json_file, index, key)
+                     "json.csv_mismatch", json_file, record=index, field=table)
+            record_key = str(record[key])
+            _require(record_key not in seen_keys, "json.duplicate_record", json_file, record=index, field=key)
+            seen_keys.add(record_key)
+            row = csv_rows.get(record_key)
+            _require(row is not None, "json.csv_mismatch", json_file, record=index, field=key)
             for field, value in record.items():
-                _require(_same(value, row[field]), "json.csv_mismatch", json_file, index, f"{table}.{field}")
+                _require(_same(value, row[field]), "json.csv_mismatch", json_file, record=index, field=f"{table}.{field}")
 
 
 # ---------------------------------------------------------------------------------------------- output
@@ -308,8 +378,8 @@ def records_csv(profile_id: str, tables: dict[str, list[dict[str, str]]], rules:
                      "weight": a["dependency_weight"][kind], "delay_steps": str(a["dependency_delay_steps"])})
     for svc in sorted((r for r in tables["infrastructure_services_kz.csv"] if r["profile_id"] == profile_id), key=lambda r: r["service_id"]):
         rows.append({**blank, "record_type": "business_service", "external_key": svc["service_id"], "name": svc["service_name_ru"],
-                     "criticality": crit_of[svc["criticality_ru"]], "rto_target_minutes": svc["rto_target_minutes"],
-                     "rpo_target_minutes": svc["rpo_target_minutes"]})
+                     "criticality": crit_of[svc["criticality_ru"]], "rto_target_minutes": str(int(svc["rto_target_minutes"])),
+                     "rpo_target_minutes": str(int(svc["rpo_target_minutes"]))})
     for link in sorted((r for r in tables["infrastructure_service_assets_kz.csv"] if r["profile_id"] == profile_id),
                        key=lambda r: (r["service_id"], r["asset_id"])):
         rows.append({**blank, "record_type": "service_component", "service_id": link["service_id"], "component_id": link["asset_id"],
@@ -392,6 +462,8 @@ def convert(source: Path, out_dir: Path) -> dict[str, Any]:
 
 def _write_all(out_dir: Path, outputs: dict[str, bytes]) -> None:
     """All or nothing: the files appear only after every one was written."""
+    if out_dir.exists() and not out_dir.is_dir():
+        raise KzConversionError("output.not_a_directory")
     if out_dir.exists() and any(out_dir.iterdir()):
         raise KzConversionError("output.directory_not_empty")
     out_dir.parent.mkdir(parents=True, exist_ok=True)

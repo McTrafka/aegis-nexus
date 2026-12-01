@@ -162,6 +162,11 @@ NEGATIVE = {
     "duplicate asset id": (lambda t: t["infrastructure_assets_kz.csv"].append(dict(_asset(t))), "id.duplicate"),
     "id format": (lambda t: _asset(t, 0).update(asset_id=f"{MARKER} id"), "value.id_format"),
     "not an integer": (lambda t: t["infrastructure_services_kz.csv"][0].update(rto_target_minutes=MARKER), "value.not_integer"),
+    "integer with underscore": (lambda t: t["infrastructure_services_kz.csv"][0].update(rto_target_minutes="1_000"), "value.not_integer"),
+    "integer with plus": (lambda t: t["infrastructure_services_kz.csv"][0].update(rpo_target_minutes="+5"), "value.not_integer"),
+    "integer with space": (lambda t: t["infrastructure_services_kz.csv"][0].update(rpo_target_minutes=" 5"), "value.not_integer"),
+    "integer non-ascii digits": (lambda t: t["infrastructure_services_kz.csv"][0].update(rpo_target_minutes="\u0665"), "value.not_integer"),
+    "profile id escapes": (lambda t: t["infrastructure_profiles_kz.csv"][0].update(profile_id=f"../{MARKER}"), "value.id_format"),
 }
 
 
@@ -265,3 +270,128 @@ def test_rules_file_is_versioned_and_complete() -> None:
         assert set(unused) <= set(rules["input"]["csv_files"][name]), name
     assert parse_records  # the output format is the server's infrastructure-records-1.0
     assert copy.deepcopy(rules) == rules
+
+
+def _zip_with(path: Path, entries: list[tuple[str, bytes]], **kwargs) -> Path:
+    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as z:
+        for name, data in entries:
+            z.writestr(name, data, **kwargs)
+    return path
+
+
+def _base_entries() -> list[tuple[str, bytes]]:
+    t = syn.tables()
+    entries = [(name, syn.csv_bytes(name, t[name])) for name in syn.HEADERS]
+    entries.append(("infrastructure_kz.json", json.dumps(syn.json_document(t)).encode("utf-8")))
+    return entries
+
+
+def _refused(archive: Path, out: Path, code: str) -> kz.KzConversionError:
+    with pytest.raises(kz.KzConversionError) as refusal:
+        kz.convert(archive, out)
+    assert refusal.value.code == code, str(refusal.value)
+    assert not out.exists()
+    return refusal.value
+
+
+def test_profile_id_refusal_names_no_value(tmp_path) -> None:
+    t = _mutated(lambda t: t["infrastructure_profiles_kz.csv"][1].update(profile_id=f"../{MARKER}"))
+    with pytest.raises(kz.KzConversionError) as refusal:
+        convert(tmp_path, t)
+    err = refusal.value
+    assert (err.code, err.field, err.line) == ("value.id_format", "profile_id", 3) and MARKER not in str(err)
+    assert not list(tmp_path.glob("**/kz-*")) and not (tmp_path.parent / "ESC").exists()
+
+
+def test_oversized_entry_and_total_refuse(tmp_path, monkeypatch) -> None:
+    archive = _zip_with(tmp_path / "a.zip", _base_entries())
+    monkeypatch.setattr(kz, "MAX_ENTRY_BYTES", 100)
+    assert _refused(archive, tmp_path / "out", "input.too_large").file is not None
+    monkeypatch.setattr(kz, "MAX_ENTRY_BYTES", 50 * 1024 * 1024)
+    monkeypatch.setattr(kz, "MAX_TOTAL_BYTES", 1000)
+    _refused(archive, tmp_path / "out2", "input.too_large")
+
+
+def test_oversized_directory_file_refuses(tmp_path, monkeypatch) -> None:
+    src = tmp_path / "dir"
+    src.mkdir()
+    for name, data in _base_entries():
+        (src / name).write_bytes(data)
+    monkeypatch.setattr(kz, "MAX_ENTRY_BYTES", 100)
+    _refused(src, tmp_path / "out", "input.too_large")
+
+
+def test_duplicate_entry_refuses(tmp_path) -> None:
+    entries = _base_entries()
+    with pytest.warns(UserWarning):
+        archive = _zip_with(tmp_path / "dup.zip", entries + [entries[0]])
+    assert _refused(archive, tmp_path / "out", "input.duplicate_entry").file == entries[0][0]
+
+
+def test_corrupted_and_unsupported_entries_refuse_without_traceback(tmp_path, capsys) -> None:
+    entries = _base_entries()
+    archive = _zip_with(tmp_path / "ok.zip", entries)
+    raw = bytearray(archive.read_bytes())
+    marker = entries[0][0].encode()
+    offset = raw.index(marker) + len(marker)  # start of the first deflate stream
+    for i in range(offset, offset + 12):
+        raw[i] ^= 0xFF
+    bad = tmp_path / "bad.zip"
+    bad.write_bytes(bytes(raw))
+    assert _refused(bad, tmp_path / "out", "input.unreadable").file == entries[0][0]
+    assert kz.main([str(bad), str(tmp_path / "out-cli")]) == 1
+    assert capsys.readouterr().err.startswith("refused: input.unreadable")
+    # unsupported compression method (BZIP2 header on a stored-looking payload) and an encrypted flag
+    odd = tmp_path / "odd.zip"
+    _zip_with(odd, entries)
+    data = bytearray(odd.read_bytes())
+    data[data.index(b"PK\x01\x02") + 8] |= 1  # encrypted flag in the central directory
+    odd.write_bytes(bytes(data))
+    _refused(odd, tmp_path / "out2", "input.unreadable")
+
+
+def test_json_duplicate_record_refuses(tmp_path) -> None:
+    t = syn.tables()
+    document = syn.json_document(t)
+    document["tables"]["assets"][1] = dict(document["tables"]["assets"][0])
+    with pytest.raises(kz.KzConversionError) as refusal:
+        convert(tmp_path, t, document=document)
+    err = refusal.value
+    assert (err.code, err.record, err.field, err.line) == ("json.duplicate_record", 1, "asset_id", None)
+    assert "record 1" in str(err) and "line" not in str(err)
+
+
+def test_csv_lines_are_physical(tmp_path) -> None:
+    t = syn.tables()
+    t["infrastructure_assets_kz.csv"][2]["criticality"] = MARKER
+    data = syn.csv_bytes("infrastructure_assets_kz.csv", t["infrastructure_assets_kz.csv"]).decode("utf-8").split("\n")
+    data.insert(2, "")  # a blank line is skipped by DictReader but counts as a physical line
+    entries = [(n, d) for n, d in _base_entries() if n != "infrastructure_assets_kz.csv"]
+    entries.append(("infrastructure_assets_kz.csv", "\n".join(data).encode("utf-8")))
+    archive = _zip_with(tmp_path / "a.zip", entries)
+    err = _refused(archive, tmp_path / "out", "vocabulary.criticality")
+    assert err.line == 5  # header 1, row 2, blank 3, row 4, bad row 5
+    # a quoted newline before the bad row
+    t2 = syn.tables()
+    t2["infrastructure_assets_kz.csv"][0]["asset_name_ru"] = "two\nlines"
+    t2["infrastructure_assets_kz.csv"][1]["criticality"] = MARKER
+    with pytest.raises(kz.KzConversionError) as refusal:
+        convert(tmp_path / "x", t2, document=syn.json_document(syn.tables()))
+    assert refusal.value.line == 4 and MARKER not in str(refusal.value)
+
+
+def test_malformed_csv_refuses(tmp_path) -> None:
+    entries = [(n, d) for n, d in _base_entries() if n != "infrastructure_assets_kz.csv"]
+    good = syn.csv_bytes("infrastructure_assets_kz.csv", syn.tables()["infrastructure_assets_kz.csv"]).decode("utf-8").split("\n")
+    entries.append(("infrastructure_assets_kz.csv", ("\n".join(good[:2]) + "\n" + "x" * 200000 + "\n").encode("utf-8")))
+    archive = _zip_with(tmp_path / "m.zip", entries)
+    with pytest.raises(kz.KzConversionError) as refusal:
+        kz.convert(archive, tmp_path / "out")
+    assert refusal.value.code == "csv.malformed" and refusal.value.line is not None and refusal.value.file == "infrastructure_assets_kz.csv"
+
+
+def test_output_path_that_is_a_file_refuses(tmp_path) -> None:
+    (tmp_path / "out").write_text("x")
+    with pytest.raises(kz.KzConversionError) as refusal:
+        convert(tmp_path)
+    assert refusal.value.code == "output.not_a_directory" and (tmp_path / "out").read_text() == "x"
