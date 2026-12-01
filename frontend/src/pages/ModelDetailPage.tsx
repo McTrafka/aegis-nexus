@@ -408,7 +408,7 @@ export function ModelDetailPage() {
               ['Статус', <StatusBadge status={model.status} />],
               ['ID', <Id value={model.id} />],
               ['Версия', `v${model.version_no}`],
-              ['Checksum', <Checksum value={model.checksum} />],
+              ['Контрольная сумма', <Checksum value={model.checksum} />],
               ['ETag', etag ? <code className="mono">{etag}</code> : <span className="muted">не передан</span>],
               ['Создана', <DateTime value={model.created_at} />],
               ['Изменена', <DateTime value={model.updated_at} />],

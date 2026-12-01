@@ -55,7 +55,7 @@ function ChartFrame({ height = 260, children, label }: { height?: number; childr
 }
 
 export function DistributionChart({ bins, quantiles }: { bins: HistogramBin[]; quantiles: Quantiles | null }) {
-  if (!bins.length) return <EmptyState>Распределение не передано backend (доступно для режима monte_carlo).</EmptyState>;
+  if (!bins.length) return <EmptyState>Распределение не передано сервером (доступно для режима метода Монте-Карло).</EmptyState>;
   const data = bins.map((b) => ({ ...b, mid: (b.from + b.to) / 2 }));
   const nearest = (v: number | null | undefined) => {
     if (v === null || v === undefined) return null;

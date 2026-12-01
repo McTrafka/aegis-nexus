@@ -29,7 +29,7 @@ function render(frontendOpenapi = OPENAPI_VERSION) {
 }
 
 describe('Настройки → Система', () => {
-  it('контракт backend 1.0 · frozen и OpenAPI frontend 0.22.0-working: без «Обновите frontend»', () => {
+  it('контракт backend 1.0 · заморожено и OpenAPI frontend 0.22.0-working: без «Обновите frontend»', () => {
     expect(OPENAPI_VERSION).toBe('0.22.0-working');
     const html = render();
     expect(html).not.toContain('Обновите frontend');
@@ -38,7 +38,7 @@ describe('Настройки → Система', () => {
 
   it('обе версии видимы как информационные значения', () => {
     const html = render();
-    expect(html).toContain('1.0 · frozen');
+    expect(html).toContain('1.0 · заморожено');
     expect(html).toContain('0.22.0-working');
     expect(html).toContain('Контракт API backend');
     expect(html).toContain('OpenAPI сборки frontend');
@@ -47,6 +47,6 @@ describe('Настройки → Система', () => {
   it('ready + available отображается как ok, БД — зелёный бейдж', () => {
     const html = render();
     expect(html).toContain('health-value--ok');
-    expect(html).toContain('badge--ok">available<');
+    expect(html).toContain('badge--ok" title="available">доступно<');
   });
 });

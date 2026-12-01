@@ -65,13 +65,13 @@ describe('rbac (зеркало backend)', () => {
 describe('readyState (/health/ready)', () => {
   const ok = (data: { status: string; database: string }) => readyState({ isLoading: false, error: null, data });
   it('официальный ответ backend ready + available → ok', () => {
-    expect(ok({ status: 'ready', database: 'available' })).toEqual({ tone: 'ok', text: 'ready' });
+    expect(ok({ status: 'ready', database: 'available' })).toEqual({ tone: 'ok', text: 'готово' });
   });
   it('401 — предупреждение о сессии, а не падение API', () => {
     expect(readyState({ isLoading: false, error: new ApiError(401, {}) })).toEqual({ tone: 'warn', text: 'нет сессии' });
   });
   it('503 (БД недоступна) → error', () => {
-    expect(readyState({ isLoading: false, error: new ApiError(503, { code: 'service.not_ready' }) })).toEqual({ tone: 'error', text: 'down' });
+    expect(readyState({ isLoading: false, error: new ApiError(503, { code: 'service.not_ready' }) })).toEqual({ tone: 'error', text: 'недоступно' });
   });
   it('сетевая ошибка → error', () => {
     expect(readyState({ isLoading: false, error: new TypeError('Failed to fetch') }).tone).toBe('error');

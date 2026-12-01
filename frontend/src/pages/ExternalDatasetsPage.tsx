@@ -394,9 +394,9 @@ function VersionDetail({ versionId }: { versionId: string }) {
 const ruleCols: Column<ExternalDatasetDetectorRuleRead>[] = [
   { key: 'code', header: 'Код', render: (r) => <code>{r.code}</code> },
   { key: 'title', header: 'Правило', render: (r) => r.title },
-  { key: 'type', header: 'Тип', render: (r) => r.finding_type },
+  { key: 'type', header: 'Тип', render: (r) => (FINDING_LABEL as Record<string, string>)[r.finding_type] ?? r.finding_type },
   { key: 'sev', header: 'Уровень', render: (r) => <StatusBadge status={r.severity} /> },
-  { key: 'acc', header: 'Можно принять', render: (r) => (r.acceptable ? 'да' : 'только false positive') },
+  { key: 'acc', header: 'Можно принять', render: (r) => (r.acceptable ? 'да' : 'только ложное срабатывание') },
 ];
 
 function RulesCard() {
@@ -440,7 +440,7 @@ export function ExternalDatasetsPage() {
         actions={assetId ? <Link className="btn" to="/console/risks/datasets">Все датасеты</Link> : undefined}
       />
       <Notice tone="info">
-        Здесь только внешние датасеты. Встроенные ML-модели обучены на синтетике (synthetic-only), они в разделе «Риски → Synthetic ML».
+        Здесь только внешние датасеты. Встроенные ML-модели обучены только на синтетических данных, они в разделе «Риски → Синтетическая ML-модель».
         Утверждение датасета обучение не запускает.
       </Notice>
       {assetId ? (

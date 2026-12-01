@@ -55,7 +55,7 @@ const buildColumns = (onOpen: (assetId: string) => void): Column<Asset>[] => [
   { key: 'at', header: 'Дата', render: (a) => <DateTime value={a.created_at} /> },
   { key: 'ver', header: 'Последняя версия', render: (a) => <LatestVersionCell asset={a} /> },
   { key: 'blk', header: 'Блокеры', align: 'right', render: (a) => <BlockersCell asset={a} /> },
-  { key: 'appr', header: 'Approval', render: (a) => <ApprovalCell asset={a} /> },
+  { key: 'appr', header: 'Утверждение', render: (a) => <ApprovalCell asset={a} /> },
 ];
 
 export function DatasetRegistry({ onOpen }: { onOpen: (assetId: string) => void }) {

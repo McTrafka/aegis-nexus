@@ -61,9 +61,9 @@ export function ResultView({
     <>
       <div className="result-head">
         <div className="result-head__marks">
-          {r.synthetic !== false && <span className="tag tag--synthetic">SYNTHETIC</span>}
+          {r.synthetic !== false && <span className="tag tag--synthetic">СИНТЕТИЧЕСКИЕ ДАННЫЕ</span>}
           {r.publicationStatus && <StatusBadge status={r.publicationStatus} />}
-          {isTreated ? <span className="tag tag--treated">Treated</span> : <span className="tag">Baseline</span>}
+          {isTreated ? <span className="tag tag--treated">С мерами защиты</span> : <span className="tag">Базовый сценарий</span>}
         </div>
         <div className="result-head__actions">{exportSlot}</div>
       </div>
@@ -73,7 +73,7 @@ export function ResultView({
       )}
 
       <div className="stats-grid">
-        <Stat label="Impact score" value={formatNumber(r.impactScore)} tone="accent" hint={r.mean !== null && r.impactScore !== r.mean ? `mean ${formatNumber(r.mean)}` : undefined} />
+        <Stat label="Показатель последствий (impact score)" value={formatNumber(r.impactScore)} tone="accent" hint={r.mean !== null && r.impactScore !== r.mean ? `среднее ${formatNumber(r.mean)}` : undefined} />
         {shape.filter((row) => row.key !== 'zero_impact').map((row) => (
           <Stat key={row.key} label={row.key} value={row.text} hint={row.hasData ? undefined : row.hint} tone={row.hasData ? undefined : 'warn'} />
         ))}
@@ -91,7 +91,7 @@ export function ResultView({
         ))}
         <Stat label="Целевое RTO" value={formatDuration(r.rto, r.timeUnit)} />
         <Stat label="Целевое RPO" value={formatDuration(r.rpo, r.timeUnit)} />
-        <Stat label="Trace events" value={formatNumber(r.traceEventCount, 0)} />
+        <Stat label="События каскада" value={formatNumber(r.traceEventCount, 0)} />
       </div>
 
       {r.warnings.length > 0 && (
@@ -102,7 +102,7 @@ export function ResultView({
       )}
 
       <div className="grid-2">
-        <Card title="Распределение Monte Carlo">
+        <Card title="Распределение (метод Монте-Карло)">
           <DistributionChart bins={r.distribution} quantiles={r.quantiles} />
         </Card>
         <Card title="Вклад компонентов в риск">
@@ -127,11 +127,11 @@ export function ResultView({
         <Card title="Допущения">
           {r.assumptions.length ? <ul className="plain-list">{r.assumptions.map((a, i) => <li key={i}>{a}</li>)}</ul> : <span className="muted">Не переданы</span>}
         </Card>
-        <Card title="Provenance">
+        <Card title="Происхождение результата">
           <KeyValue
             items={[
-              ['Checksum результата', <Checksum value={r.checksum} />],
-              ['Master seed', <span className="mono">{r.seed ?? '—'}</span>],
+              ['Контрольная сумма результата', <Checksum value={r.checksum} />],
+              ['Главный seed', <span className="mono">{r.seed ?? '—'}</span>],
               ['Итерации', formatNumber(r.iterations, 0)],
               ...flatten(r.provenance ?? {})
                 .filter(([k]) => !['master_seed', 'seed', 'iterations', 'checksum'].includes(k))
