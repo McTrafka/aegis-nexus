@@ -47,19 +47,22 @@ export function checkPairing(base: RunRead, treat: RunRead): { pairing: PairingC
   if (base.control_set_id) issues.push({ level: 'error', message: 'Baseline-запуск выполнен с Control Set. Для baseline выберите запуск без контролей.' });
   if (!treat.control_set_id) issues.push({ level: 'error', message: 'Treated-запуск выполнен без Control Set.' });
   if (base.id === treat.id) issues.push({ level: 'error', message: 'Выбран один и тот же запуск.' });
-  if (base.status !== 'completed' || treat.status !== 'completed') issues.push({ level: 'error', message: 'Оба запуска должны быть в статусе completed.' });
+  if (base.status !== 'completed' || treat.status !== 'completed') issues.push({ level: 'error', message: 'Оба запуска должны быть завершены.' });
 
   const rows: Array<Omit<PairingCheck, 'match'>> = [
     { key: 'model_id', label: 'Инфраструктурная модель', baseline: base.model_id, treated: treat.model_id },
     { key: 'scenario_version_id', label: 'Версия сценария', baseline: base.scenario_version_id, treated: treat.scenario_version_id },
-    { key: 'parameter_set_version_id', label: 'Версия parameter set', baseline: base.parameter_set_version_id, treated: treat.parameter_set_version_id },
+    { key: 'parameter_set_version_id', label: 'Версия набора параметров', baseline: base.parameter_set_version_id, treated: treat.parameter_set_version_id },
     { key: 'mode', label: 'Режим', baseline: base.mode, treated: treat.mode },
-    { key: 'master_seed', label: 'Master seed', baseline: s(base.master_seed), treated: s(treat.master_seed) },
+    { key: 'master_seed', label: 'Главный seed', baseline: s(base.master_seed), treated: s(treat.master_seed) },
     { key: 'iteration_count', label: 'Итерации', baseline: s(base.iteration_count), treated: s(treat.iteration_count) },
     { key: 'simulator_version', label: 'Версия симулятора', baseline: base.simulator_version, treated: treat.simulator_version },
-    { key: 'impact_method_version', label: 'Версия метода impact', baseline: base.impact_method_version, treated: treat.impact_method_version },
+    { key: 'impact_method_version', label: 'Версия метода оценки последствий', baseline: base.impact_method_version, treated: treat.impact_method_version },
   ];
-  const pairing = rows.map((r) => ({ ...r, match: r.baseline === r.treated }));
+  // совпадение — по исходным кодам; показывается режим по-русски
+  const MODE_LABEL: Record<string, string> = { deterministic: 'детерминированный', monte_carlo: 'метод Монте-Карло' };
+  const shown = (key: string, v: string | null): string | null => (key === 'mode' && v ? MODE_LABEL[v] ?? v : v);
+  const pairing = rows.map((r) => ({ ...r, match: r.baseline === r.treated, baseline: shown(r.key, r.baseline), treated: shown(r.key, r.treated) }));
 
   const critical = new Set(['model_id', 'scenario_version_id', 'parameter_set_version_id']);
   const incompatible = pairing.filter((p) => critical.has(p.key) && !p.match);

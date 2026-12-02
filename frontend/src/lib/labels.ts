@@ -111,3 +111,12 @@ export function labelCap(map: Record<string, string>, value: string | null | und
   const t = label(map, value);
   return t.charAt(0).toLocaleUpperCase('ru-RU') + t.slice(1);
 }
+
+/** Возможности ML-сервиса (ml-capabilities): ключ API остаётся в подсказке. */
+export const ML_CAPABILITY_LABEL: Record<string, string> = {
+  synthetic_only: 'Только синтетические данные',
+  local_execution: 'Локальный расчёт',
+};
+
+/** Подпись возможности; неизвестный ключ возвращается как есть. */
+export const capabilityLabel = (key: string): string => ML_CAPABILITY_LABEL[key] ?? key;

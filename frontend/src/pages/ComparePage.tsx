@@ -153,9 +153,9 @@ export function ComparePage() {
 
           {view.items && (
             <div className="grid-2">
-              <Card title="Impact и квантили">
+              <Card title="Показатель последствий и квантили">
                 <ReductionChart
-                  title="Impact и квантили"
+                  title="Показатель последствий и квантили"
                   items={[
                     { name: 'Impact', baseline: impact?.baseline ?? null, treated: impact?.treated ?? null },
                     { name: 'p50', baseline: view.items.p50.baseline, treated: view.items.p50.treated },
