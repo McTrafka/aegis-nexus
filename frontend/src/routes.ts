@@ -13,6 +13,7 @@ import { matchPath } from 'react-router';
 export const ROUTES = {
   workspace: '/workspace',
   workspaceInfrastructure: '/workspace/infrastructure',
+  workspaceDependencies: '/workspace/infrastructure/dependencies',
   workspaceNewRun: '/workspace/simulations/new',
   workspaceRun: '/workspace/simulations/:runId',
   workspaceRisks: '/workspace/risks',
@@ -38,6 +39,7 @@ export const ROUTES = {
 export const WORKSPACE_ROUTES: readonly string[] = [
   ROUTES.workspace,
   ROUTES.workspaceInfrastructure,
+  ROUTES.workspaceDependencies,
   ROUTES.workspaceNewRun,
   ROUTES.workspaceRun,
   ROUTES.workspaceRisks,
@@ -49,6 +51,13 @@ export const workspaceUrl = {
   infrastructure: (model?: string | null) => (model ? `${ROUTES.workspaceInfrastructure}?${new URLSearchParams({ model })}` : ROUTES.workspaceInfrastructure),
   /** Актив на карте модели: откроется паспорт актива. */
   asset: (model: string, asset: string) => `${ROUTES.workspaceInfrastructure}?${new URLSearchParams({ model, asset })}`,
+  /** Обозреватель зависимостей критичных активов; model/asset сохраняют выбор в адресе. */
+  dependencies: (model?: string | null, asset?: string | null) => {
+    const q = new URLSearchParams();
+    if (model) q.set('model', model);
+    if (model && asset) q.set('asset', asset);
+    return q.size ? `${ROUTES.workspaceDependencies}?${q}` : ROUTES.workspaceDependencies;
+  },
   newRun: (params?: URLSearchParams) => (params && [...params.keys()].length ? `${ROUTES.workspaceNewRun}?${params}` : ROUTES.workspaceNewRun),
   run: (id: string) => `/workspace/simulations/${encodeURIComponent(id)}`,
   risks: (view?: string) => (view ? `${ROUTES.workspaceRisks}?${new URLSearchParams({ view })}` : ROUTES.workspaceRisks),

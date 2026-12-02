@@ -8,6 +8,7 @@ import { Link, useSearchParams } from 'react-router';
 import { useAllComponents, useBusinessServices, useDependencies, useModelScenarioDetails, useModels, useRisks } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { canReadAnyModel, canReadModelContent, rolesAllowed } from '../auth/rbac';
+import { InfraViewSwitch } from '../components/InfraViewSwitch';
 import { AssetPassport, InfraKpis, MAP_HINT, Topology } from '../components/InfrastructureView';
 import { ErrorPanel } from '../components/ErrorPanel';
 import { Icon } from '../components/Icon';
@@ -87,6 +88,7 @@ export function WorkspaceInfrastructurePage() {
   return (
     <>
       {header}
+      {published.length > 0 && <InfraViewSwitch active="map" model={model?.id} asset={params.get('asset')} />}
 
       {models.error ? (
         <ErrorPanel error={models.error} onRetry={() => models.refetch()} />
