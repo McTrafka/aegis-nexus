@@ -11,6 +11,7 @@ import { ToastProvider } from './components/Toast';
 import { LoginPage } from './pages/LoginPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { WorkspaceInfrastructurePage } from './pages/WorkspaceInfrastructurePage';
+import { WorkspaceDependenciesPage } from './pages/WorkspaceDependenciesPage';
 import { NewSimulationPage } from './pages/NewSimulationPage';
 import { SimulationRunPage } from './pages/SimulationRunPage';
 import { WorkspaceRisksPage } from './pages/WorkspaceRisksPage';
@@ -94,6 +95,7 @@ const router = createBrowserRouter([
             children: [
               { path: ROUTES.workspace, element: <OverviewPage /> },
               { path: ROUTES.workspaceInfrastructure, element: <WorkspaceInfrastructurePage /> },
+              { path: ROUTES.workspaceDependencies, element: <WorkspaceDependenciesPage /> },
               { path: ROUTES.workspaceNewRun, element: <NewSimulationPage /> },
               { path: ROUTES.workspaceRun, element: <SimulationRunPage /> },
               { path: ROUTES.workspaceRisks, element: <WorkspaceRisksPage /> },
