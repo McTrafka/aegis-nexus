@@ -219,6 +219,13 @@ describe('overview: уровни рисков и склонения', () => {
     expect(rows.map((r) => [r.band, r.count])).toEqual([['critical', 1], ['high', 0], ['medium', 0], ['low', 2], ['unassessed', 2]]);
   });
 
+  it('строки ландшафта в сумме дают общее число рисков', () => {
+    for (const d of [dashboard({ total: 5, by_band: { critical: 1, high: 1, low: 2 } }), dashboard({ total: 0, by_band: {} }), dashboard({ total: 3, by_band: { critical: 3 } })]) {
+      expect(bandBreakdown(d).reduce((a, r) => a + r.count, 0)).toBe(d.total);
+    }
+    expect(bandBreakdown(dashboard({ total: 5, by_band: { critical: 1, high: 1, low: 2 } })).find((r) => r.band === 'unassessed')).toMatchObject({ label: 'не оценены', count: 1 });
+  });
+
   it('склоняет существительные', () => {
     expect(count(1, 'риск', 'риска', 'рисков')).toBe('1 риск');
     expect(count(3, 'риск', 'риска', 'рисков')).toBe('3 риска');

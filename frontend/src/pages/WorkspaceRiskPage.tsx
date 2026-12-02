@@ -245,9 +245,12 @@ function Assessment({ risk, q, sorted }: { risk: RiskRead; q: ReturnType<typeof 
           empty={risk.latest_inherent_score === null ? 'Риск пока не оценён' : 'После мер ещё не оценено'}
         />
       </div>
-      <p className={`risk-trend risk-trend--${trend.tone}`} data-testid="risk-trend">
-        {trend.text}
-      </p>
+      {/* «После мер ещё не оценено» уже показано в карточке «После мер» — не дублируем строкой */}
+      {trend.trend !== 'no-residual' && (
+        <p className={`risk-trend risk-trend--${trend.tone}`} data-testid="risk-trend">
+          {trend.text}
+        </p>
+      )}
       <p className="small muted">Балл риска = вероятность × влияние, каждая — по шкале 1–5; итог от 1 до 25. Вероятность и влияние — по последней оценке.</p>
 
       <h3 className="risk-subtitle">История оценок</h3>

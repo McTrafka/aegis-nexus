@@ -15,6 +15,7 @@ import { useToast } from '../components/Toast';
 import { flatten } from '../lib/csv';
 import { formatNumber } from '../lib/format';
 import { num } from '../lib/result';
+import { capabilityLabel } from '../lib/labels';
 
 /** metrics в MlModelRead — object без схемы; читаем известные ключи. */
 const metric = (m: MlModelRead, ...keys: string[]) => {
@@ -242,7 +243,7 @@ export function MlSection() {
             <KeyValue
               items={[
                 ['Алгоритм', algorithm ? <code>{algorithm}</code> : '—'],
-                ...capRows.map(([k, v]) => [<code key={k}>{k}</code>, v === null || v === undefined ? '—' : statusText(String(v))] as [ReactNode, ReactNode]),
+                ...capRows.map(([k, v]) => [<span key={k} title={k}>{capabilityLabel(k)}</span>, v === null || v === undefined ? '—' : v === true ? 'да' : v === false ? 'нет' : statusText(String(v))] as [ReactNode, ReactNode]),
               ]}
             />
           )}

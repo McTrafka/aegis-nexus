@@ -101,7 +101,8 @@ test('4. риск без остаточной оценки', async ({ page: pg }
   await expect(pg.getByTestId('score-before')).toContainText('Критический');
   await expect(pg.getByTestId('score-before')).toContainText('Вероятность 4 × влияние 5 = 20');
   await expect(pg.getByTestId('score-after')).toContainText('После мер ещё не оценено');
-  await expect(pg.getByTestId('risk-trend')).toHaveText('После мер ещё не оценено');
+  await expect(pg.getByText('После мер ещё не оценено')).toHaveCount(1);
+  await expect(pg.getByTestId('risk-trend')).toHaveCount(0);
 });
 
 test('5. меры: просроченная, открытая, завершённая и отменённая', async ({ page: pg }) => {
