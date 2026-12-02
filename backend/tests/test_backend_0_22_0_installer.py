@@ -171,10 +171,11 @@ def git(repo: Path, *args: str) -> str:
 def test_installer_parses_is_executable_and_targets_the_0_22_0_contract() -> None:
     assert subprocess.run(["bash", "-n", str(INSTALLER)], capture_output=True, check=False).returncode == 0
     assert os.access(INSTALLER, os.X_OK)
-    mode = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-s", "install_backend_0_22_0.sh"],
-                          capture_output=True, text=True, check=False).stdout
-    if mode:
-        assert mode.startswith("100755"), mode
+    if shutil.which("git") and (ROOT / ".git").exists():  # the API image has no git (in-image test job)
+        mode = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-s", "install_backend_0_22_0.sh"],
+                              capture_output=True, text=True, check=False).stdout
+        if mode:
+            assert mode.startswith("100755"), mode
     text = installer()
     assert text.startswith("#!/usr/bin/env bash\nset -Eeuo pipefail")
     for constant in ('EXPECTED_API_VERSION="0.16.2-working"', f'EXPECTED_API_IMAGE="{API_IMAGE}"',
