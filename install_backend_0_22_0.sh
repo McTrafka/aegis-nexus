@@ -258,9 +258,9 @@ grep -q "image: ${EXPECTED_API_IMAGE}\$" <<<"$RELEASE_COMPOSE" \
     || fail "compose.backend.yaml in the release commit does not pin ${EXPECTED_API_IMAGE}"
 grep -q "AEGIS_APP_VERSION: ${EXPECTED_API_VERSION}\$" <<<"$RELEASE_COMPOSE" \
     || fail "compose.backend.yaml in the release commit does not set AEGIS_APP_VERSION ${EXPECTED_API_VERSION}"
-git show "${RELEASE}:backend/src/aegis_nexus/simulation_engine.py" | grep -q "^SIMULATOR_VERSION = \"${EXPECTED_SIMULATOR_VERSION}\"\$" \
+git show "${RELEASE}:backend/src/aegis_nexus/simulation_engine.py" | grep "^SIMULATOR_VERSION = \"${EXPECTED_SIMULATOR_VERSION}\"\$" >/dev/null \
     || fail "the release commit does not define SIMULATOR_VERSION ${EXPECTED_SIMULATOR_VERSION}"
-git show "${RELEASE}:backend/requirements-resolved.txt" | grep -q "^python-multipart==${EXPECTED_MULTIPART_VERSION}\$" \
+git show "${RELEASE}:backend/requirements-resolved.txt" | grep "^python-multipart==${EXPECTED_MULTIPART_VERSION}\$" >/dev/null \
     || fail "backend/requirements-resolved.txt in the release commit does not pin python-multipart==${EXPECTED_MULTIPART_VERSION}"
 CONTRACT_RELEASE_VERSION="$(git show "${RELEASE}:${CONTRACT_FILE}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["info"]["version"])')"
 [[ "$CONTRACT_RELEASE_VERSION" == "$EXPECTED_CONTRACT_VERSION" ]] \

@@ -714,3 +714,12 @@ def test_rerun_on_an_upgraded_api_has_nothing_pending(server) -> None:
 def test_rerun_refuses_an_inconsistent_upgraded_api(server) -> None:
     stale = run(server, "--dry-run", profiles={OLD_ID: {"openapi_file": str(server["new_contract"]), "simulator": "0.10.0", "multipart": "0.0.34"}})
     assert stale.returncode != 0 and "runs simulator 0.10.0, expected 0.11.0" in stale.stderr
+
+
+def test_no_grep_q_at_the_end_of_a_pipeline() -> None:
+    """Under `set -o pipefail`, `producer | grep -q` fails at random: grep exits on the first match and the
+    producer gets SIGPIPE (exit 141) — it failed the release-pin check in CI. The installer reads the whole
+    input instead (`grep ... >/dev/null`)."""
+    text = INSTALLER.read_text(encoding="utf-8")
+    assert "set -Eeuo pipefail" in text
+    assert not re.search(r"\|\s*grep\s+-q", text)
