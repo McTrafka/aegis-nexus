@@ -135,7 +135,7 @@ export function AvailabilityChart({ services }: { services: ServiceImpact[] }) {
       <BarChart data={data} margin={{ top: 12, right: 12, left: 0, bottom: 4 }}>
         <CartesianGrid stroke={PALETTE.grid} vertical={false} />
         <XAxis dataKey="name" {...axisProps} interval={0} height={84} tick={<SlantedTick />} />
-        <YAxis {...axisProps} domain={[min, 100]} width={48} unit="%" />
+        <YAxis {...axisProps} domain={[min, 100]} width={60} unit="%" />
         <Tooltip
           {...tooltipProps(60)}
           formatter={(v: number) => [formatPercent(v, 3), 'доступность']}

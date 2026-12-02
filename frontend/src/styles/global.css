@@ -533,7 +533,7 @@ a.brand:hover { text-decoration: none; }
 .shell--console .sidebar { background: var(--bg-deep); }
 .shell--console .brand__sub { color: var(--steel); }
 .contour-switch { max-width: 100%; min-width: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: var(--r); background: var(--bg-deep); border: 1px solid var(--border); }
-.contour-switch__link { min-width: 0; overflow-wrap: anywhere; display: flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--hit); padding: 4px 8px; border-radius: var(--r-sm); color: var(--text-2); font-size: 13px; line-height: 1.2; text-align: center; }
+.contour-switch__link { min-width: 0; display: flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--hit); padding: 4px 8px; border-radius: var(--r-sm); color: var(--text-2); font-size: 13px; line-height: 1.2; text-align: center; }
 .contour-switch__link:hover { background: var(--surface); color: var(--text); text-decoration: none; }
 .contour-switch__link--current { background: var(--accent-soft); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent-line); }
 .shell--console .contour-switch__link--current { background: var(--steel-soft); color: var(--steel); box-shadow: inset 0 0 0 1px rgba(143, 201, 232, 0.45); }
@@ -809,6 +809,8 @@ pre { max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }
 .toggle { flex-wrap: wrap; }
 .param-row select, .param-row input { max-width: 100%; min-width: 0; }
 @media (max-width: 480px) {
+  /* только на узком экране: длинное название контура может перенестись внутри слова, лишь бы не было прокрутки страницы */
+  .contour-switch__link { overflow-wrap: anywhere; }
   .kv__row { grid-template-columns: minmax(0, 1fr); gap: 2px; align-items: start; }
   .kv dd { text-align: left; }
   .param-row { grid-template-columns: 24px minmax(0, 1fr); row-gap: 4px; padding: 8px 0; }
