@@ -4,7 +4,9 @@ import { flatten } from '../lib/csv';
 import { formatDataLoss, formatDuration, formatMinutes, formatNumber, formatPercent, formatRecovery, shortId } from '../lib/format';
 import { AvailabilityChart, CascadeChart, ContributionChart, DistributionChart } from './Charts';
 import { DataTable, type Column } from './DataTable';
-import { Card, Checksum, KeyValue, Notice, Stat, StatusBadge } from './ui';
+import { Card, Checksum, KeyValue, Notice, Stat, StatusBadge, statusText } from './ui';
+import { serviceLabel } from '../lib/names';
+import { translateAssumption } from '../lib/assumptions';
 import { DETERMINISTIC_NOTE, DETERMINISTIC_TITLE, isDeterministic, isMonteCarlo, monteCarloShape } from '../lib/executionSemantics';
 
 const compCols: Column<ComponentState>[] = [
@@ -109,7 +111,7 @@ export function ResultView({
           <ContributionChart components={r.components} />
         </Card>
         <Card title="Доступность бизнес-сервисов">
-          <AvailabilityChart services={r.services} />
+          <AvailabilityChart services={r.services.map((x) => ({ ...x, name: serviceLabel(x, serviceNames) }))} />
         </Card>
         <Card title="Каскад событий по шагам">
           <CascadeChart steps={steps} />
@@ -125,7 +127,12 @@ export function ResultView({
 
       <div className="grid-2">
         <Card title="Допущения">
-          {r.assumptions.length ? <ul className="plain-list">{r.assumptions.map((a, i) => <li key={i}>{a}</li>)}</ul> : <span className="muted">Не переданы</span>}
+          {r.assumptions.length ? <ul className="plain-list">{r.assumptions.map((a, i) => {
+            const t = translateAssumption(a);
+            return t.known
+              ? <li key={i} title={t.original}>{t.text}</li>
+              : <li key={i}>{t.text} <span className="muted small">(исходный текст)</span></li>;
+          })}</ul> : <span className="muted">Не переданы</span>}
         </Card>
         <Card title="Происхождение результата">
           <KeyValue
@@ -136,7 +143,7 @@ export function ResultView({
               ...flatten(r.provenance ?? {})
                 .filter(([k]) => !['master_seed', 'seed', 'iterations', 'checksum'].includes(k))
                 .slice(0, 40)
-                .map(([k, v]) => [<code key={k}>{k}</code>, <span className="mono break">{v === null || v === undefined ? '—' : String(v)}</span>] as [ReactNode, ReactNode]),
+                .map(([k, v]) => [<code key={k}>{k}</code>, <span className="mono break" title={typeof v === 'string' && statusText(v) !== v ? v : undefined}>{v === null || v === undefined ? '—' : statusText(String(v))}</span>] as [ReactNode, ReactNode]),
             ]}
           />
         </Card>

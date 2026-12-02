@@ -1,7 +1,7 @@
 // Базовые UI-компоненты дизайн-системы. Все данные API выводятся только через
 // JSX-текст (React экранирует), никакого dangerouslySetInnerHTML.
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { copyText } from '../lib/download';
 import { formatDateTime, shortChecksum, shortId } from '../lib/format';
 
@@ -26,12 +26,12 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
   );
 }
 
-export function Card({ title, actions, children, className = '' }: { title?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string }) {
+export function Card({ title, actions, children, className = '', titleRef }: { title?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string; titleRef?: Ref<HTMLHeadingElement> }) {
   return (
     <section className={`card ${className}`}>
       {(title || actions) && (
         <div className="card__head">
-          {title && <h2 className="card__title">{title}</h2>}
+          {title && <h2 className="card__title" ref={titleRef} tabIndex={titleRef ? -1 : undefined}>{title}</h2>}
           {actions && <div className="card__actions">{actions}</div>}
         </div>
       )}
@@ -93,6 +93,9 @@ const STATUS_TONE: Record<string, string> = {
   personal: 'warn',
   secret: 'error',
   restricted: 'error',
+  not_approved: 'warn',
+  synthetic_only: 'info',
+  operational: 'ok',
 };
 
 /** Русские подписи кодов статуса по умолчанию; код сервера остаётся в подсказке (title). */
@@ -155,6 +158,14 @@ const STATUS_TEXT: Record<string, string> = {
   local: 'локально',
   backend: 'серверная часть',
   frontend: 'клиентская часть',
+  // этапы запуска (RunRead.phase), признаки результата и состояния компонентов
+  cascade: 'расчёт каскада',
+  recovery: 'восстановление',
+  finalizing: 'завершение',
+  terminal: 'завершён',
+  synthetic_only: 'только синтетические данные',
+  not_approved: 'не утверждено',
+  operational: 'работает',
 };
 
 /** Русская подпись кода статуса; неизвестный код возвращается как есть. */

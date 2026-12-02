@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { useComparison, useExportComparison, useRun, useRunResult, useRuns } from '../api/queries';
+import { useBusinessServices, useComparison, useComponents, useExportComparison, useRun, useRunResult, useRuns } from '../api/queries';
 import { useLabels } from '../api/useLabels';
 import { useAuth } from '../auth/AuthProvider';
 import { ReductionChart } from '../components/Charts';
@@ -12,14 +12,22 @@ import { checkPairing, itemDeltas, normalizeComparison, type Delta, type ItemDel
 import { flatten } from '../lib/csv';
 import { formatNumber, formatPercent, shortId } from '../lib/format';
 import { normalizeResult } from '../lib/result';
+import { ASSET_NAME_UNAVAILABLE, withComponentNames } from '../lib/runOutcome';
+import { chartLabels, idHint, withServiceNames } from '../lib/names';
 
 function tone(d: Delta) {
   if (d.absolute === null) return undefined;
   return d.absolute > 0 ? 'ok' : d.absolute < 0 ? 'error' : undefined;
 }
 
+/** Название с коротким id рядом; полный id — только в подсказке. */
+function ItemName({ id, name }: { id: string; name: string }) {
+  const hint = idHint(id, name);
+  return <span title={id}>{name}{hint && <> <span className="muted mono small">{hint}</span></>}</span>;
+}
+
 const deltaCols = (digits = 3, pct = false): Column<ItemDelta>[] => [
-  { key: 'name', header: 'Объект', render: (x) => x.name },
+  { key: 'name', header: 'Объект', render: (x) => <ItemName id={x.id} name={x.name} /> },
   { key: 'b', header: 'Без мер', align: 'right', render: (x) => (pct ? formatPercent(x.baseline, 3, true) : formatNumber(x.baseline, digits)) },
   { key: 't', header: 'С мерами', align: 'right', render: (x) => (pct ? formatPercent(x.treated, 3, true) : formatNumber(x.treated, digits)) },
   {
@@ -59,17 +67,23 @@ export function ComparePage() {
   const bRes = useRunResult(baselineId || null);
   const tRes = useRunResult(treatedId || null);
   const server = useComparison(baselineId, treatedId);
+  // названия активов и бизнес-сервисов — из модели сравниваемых запусков (как на карточке запуска)
+  const modelId = bRun.data?.model_id ?? tRun.data?.model_id ?? '';
+  const comps = useComponents(modelId);
+  const svcs = useBusinessServices(modelId);
   const exporter = useExportComparison({ baseline_run_id: baselineId, treated_run_id: treatedId });
 
   const view = useMemo(() => {
     if (!bRun.data || !tRun.data) return null;
     const pair = checkPairing(bRun.data, tRun.data);
-    const b = bRes.data ? normalizeResult(bRes.data) : null;
-    const t = tRes.data ? normalizeResult(tRes.data) : null;
+    const serviceNames = new Map((svcs.data?.items ?? []).map((x) => [x.id, x.name] as const));
+    const named = (r: unknown) => withServiceNames(withComponentNames(normalizeResult(r), comps.data?.items), serviceNames);
+    const b = bRes.data ? named(bRes.data) : null;
+    const t = tRes.data ? named(tRes.data) : null;
     const items = b && t ? itemDeltas(b, t) : null;
     const summary = server.data ? normalizeComparison(server.data, b, t) : null;
     return { pair, items, summary };
-  }, [bRun.data, tRun.data, bRes.data, tRes.data, server.data]);
+  }, [bRun.data, tRun.data, bRes.data, tRes.data, server.data, comps.data, svcs.data]);
 
   const set = (key: 'baseline' | 'treated', v: string) => {
     const next = new URLSearchParams(params);
@@ -150,13 +164,13 @@ export function ComparePage() {
                   ]}
                 />
               </Card>
-              <Card title="Вклад компонентов: baseline vs treated">
-                <ReductionChart title="Вклад компонентов" items={view.items.components} />
+              <Card title="Вклад компонентов: без мер и с мерами защиты">
+                <ReductionChart title="Вклад компонентов" items={chartLabels(view.items.components, ASSET_NAME_UNAVAILABLE)} />
               </Card>
             </div>
           )}
 
-          <Card title="Совпадение seed и входных параметров (RunRead)">
+          <Card title="Совпадение seed и входных параметров: данные запуска">
             <DataTable columns={pairCols} rows={view.pair.pairing} rowKey={(p) => p.key} />
           </Card>
           {view.items && (
@@ -173,16 +187,19 @@ export function ComparePage() {
             </>
           )}
           {serverScalars.length > 0 && (
-            <Card title="Ответ /simulation-comparisons">
-              <dl className="kv">
-                {serverScalars.map(([k, v]) => (
-                  <div className="kv__row" key={k}><dt><code>{k}</code></dt><dd className="mono break">{String(v)}</dd></div>
-                ))}
-              </dl>
+            <Card title="Технические значения">
+              <details>
+                <summary>Показать ответ /simulation-comparisons</summary>
+                <dl className="kv">
+                  {serverScalars.map(([k, v]) => (
+                    <div className="kv__row" key={k}><dt><code>{k}</code></dt><dd className="mono break">{String(v)}</dd></div>
+                  ))}
+                </dl>
+              </details>
             </Card>
           )}
           <p className="small muted">
-            Открыть запуски: <Link to={`/console/simulation/runs/${baselineId}`}>baseline</Link> · <Link to={`/console/simulation/runs/${treatedId}`}>treated</Link>
+            Открыть запуски: <Link to={`/console/simulation/runs/${baselineId}`}>запуск без мер</Link> · <Link to={`/console/simulation/runs/${treatedId}`}>запуск с мерами защиты</Link>
           </p>
         </>
       )}

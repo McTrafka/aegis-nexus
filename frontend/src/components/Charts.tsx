@@ -17,7 +17,8 @@ import {
 import type { ReactElement } from 'react';
 import type { CascadeStep, ComponentState, HistogramBin, Quantiles, ServiceImpact } from '../lib/result';
 import type { ItemDelta } from '../lib/compare';
-import { formatNumber, formatPercent } from '../lib/format';
+import { formatNumber, formatPercent, shortId } from '../lib/format';
+import { truncateLabel } from '../lib/names';
 import { EmptyState } from './ui';
 
 export const PALETTE = {
@@ -111,19 +112,40 @@ function availabilityColor(a: number) {
   return PALETTE.critical;
 }
 
+/** Подпись оси X: длинное название сокращается и наклоняется, полное — в подсказке (title). */
+function SlantedTick({ x = 0, y = 0, payload }: { x?: number; y?: number; payload?: { value: string } }) {
+  const full = String(payload?.value ?? '');
+  return (
+    <g transform={`translate(${x},${y})`}>
+      <text className="chart__tick" transform="rotate(-30)" textAnchor="end" dy={8} fill={PALETTE.axis} fontSize={12}>
+        <title>{full}</title>
+        {truncateLabel(full, 16)}
+      </text>
+    </g>
+  );
+}
+
+/** Названия сервисов приходят уже разрешёнными (см. withServiceNames); id — только в подсказке. */
 export function AvailabilityChart({ services }: { services: ServiceImpact[] }) {
-  const data = services.filter((s) => s.availability !== null).map((s) => ({ name: s.name, pct: (s.availability ?? 0) * 100, raw: s.availability ?? 0 }));
+  const data = services.filter((s) => s.availability !== null).map((s) => ({ id: s.id, name: s.name, pct: (s.availability ?? 0) * 100, raw: s.availability ?? 0 }));
   if (!data.length) return <EmptyState>Доступность бизнес-сервисов не передана.</EmptyState>;
   const min = Math.max(0, Math.floor(Math.min(...data.map((d) => d.pct)) - 2));
   return (
-    <ChartFrame label="Доступность бизнес-сервисов">
+    <ChartFrame height={300} label="Доступность бизнес-сервисов">
       <BarChart data={data} margin={{ top: 12, right: 12, left: 0, bottom: 4 }}>
         <CartesianGrid stroke={PALETTE.grid} vertical={false} />
-        <XAxis dataKey="name" {...axisProps} interval={0} />
+        <XAxis dataKey="name" {...axisProps} interval={0} height={84} tick={<SlantedTick />} />
         <YAxis {...axisProps} domain={[min, 100]} width={48} unit="%" />
-        <Tooltip {...tooltipProps(60)} formatter={(v: number) => [formatPercent(v, 3), 'доступность']} />
+        <Tooltip
+          {...tooltipProps(60)}
+          formatter={(v: number) => [formatPercent(v, 3), 'доступность']}
+          labelFormatter={(l, payload) => {
+            const id = (payload?.[0]?.payload as { id?: string } | undefined)?.id;
+            return id && id !== l ? `${String(l)} (${id})` : String(l);
+          }}
+        />
         <Bar dataKey="pct" radius={[3, 3, 0, 0]} isAnimationActive={false}>
-          {data.map((d) => <Cell key={d.name} fill={availabilityColor(d.raw)} />)}
+          {data.map((d) => <Cell key={d.id} fill={availabilityColor(d.raw)} />)}
         </Bar>
       </BarChart>
     </ChartFrame>
@@ -147,7 +169,7 @@ export function CascadeChart({ steps }: { steps: CascadeStep[] }) {
   );
 }
 
-export function ReductionChart({ items, title }: { items: Array<Pick<ItemDelta, 'name' | 'baseline' | 'treated'>>; title: string }) {
+export function ReductionChart({ items, title }: { items: Array<Pick<ItemDelta, 'name' | 'baseline' | 'treated'> & { id?: string }>; title: string }) {
   const data = items.filter((i) => i.baseline !== null || i.treated !== null).slice(0, 20);
   if (!data.length) return <EmptyState>Нет данных для сравнения.</EmptyState>;
   return (
@@ -156,7 +178,14 @@ export function ReductionChart({ items, title }: { items: Array<Pick<ItemDelta, 
         <CartesianGrid stroke={PALETTE.grid} horizontal={false} />
         <XAxis type="number" {...axisProps} />
         <YAxis type="category" dataKey="name" {...axisProps} width={150} />
-        <Tooltip {...tooltipProps(182)} formatter={(v: number) => formatNumber(v, 3)} />
+        <Tooltip
+          {...tooltipProps(182)}
+          formatter={(v: number) => formatNumber(v, 3)}
+          labelFormatter={(l, payload) => {
+            const id = (payload?.[0]?.payload as { id?: string } | undefined)?.id;
+            return id && id !== l ? `${String(l)} · ${shortId(id)}` : String(l);
+          }}
+        />
         <Legend wrapperStyle={{ color: PALETTE.axis, fontSize: 12 }} />
         <Bar dataKey="baseline" name="Без мер" fill={PALETTE.baseline} radius={[0, 3, 3, 0]} isAnimationActive={false} />
         <Bar dataKey="treated" name="С мерами" fill={PALETTE.treated} radius={[0, 3, 3, 0]} isAnimationActive={false} />

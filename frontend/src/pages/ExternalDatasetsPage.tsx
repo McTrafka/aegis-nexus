@@ -4,7 +4,7 @@
 // Только операции /api/v1/ml/external-datasets из OpenAPI 0.17.0-working.
 // Состояние страницы в адресе: ?asset=<id>&version=<id> (реестр: ?status=&sort=&limit=&offset=).
 
-import { useState, type ChangeEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type Ref } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { ApiError } from '../api/problem';
 import {
@@ -63,11 +63,11 @@ function UploadCard({ onUploaded }: { onUploaded: (id: string) => void }) {
 }
 
 // ---------- карантин ----------
-function QuarantineCard({ assetId }: { assetId: string }) {
+function QuarantineCard({ assetId, titleRef }: { assetId: string; titleRef?: Ref<HTMLHeadingElement> }) {
   const asset = useExternalAsset(assetId);
   const a = asset.data;
   return (
-    <Card title="Карантин" actions={a && <StatusBadge status={a.status} />}>
+    <Card title="Карантин" titleRef={titleRef} actions={a && <StatusBadge status={a.status} />}>
       {asset.isLoading && <Spinner />}
       <ErrorPanel error={asset.error} onRetry={() => asset.refetch()} />
       {a && (
@@ -409,7 +409,12 @@ function RulesCard() {
 }
 
 // ---------- страница ----------
-function AssetView({ assetId, versionId, onVersion }: { assetId: string; versionId: string; onVersion: (id: string) => void }) {
+function AssetView({ assetId, versionId, onVersion, focusHeading }: { assetId: string; versionId: string; onVersion: (id: string) => void; focusHeading: boolean }) {
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  // карточка открыта действием пользователя (клавиатура или мышь) — фокус на её заголовок, а не в body
+  useEffect(() => {
+    if (focusHeading) headingRef.current?.focus();
+  }, [assetId, focusHeading]);
   const asset = useExternalAsset(assetId);
   const jobs = useExternalJobs(assetId);
   const doneJobs = jobs.data?.filter((j) => j.status === 'completed' || j.status === 'error').length ?? 0;
@@ -417,7 +422,7 @@ function AssetView({ assetId, versionId, onVersion }: { assetId: string; version
   return (
     <>
       <div className="grid-2">
-        <QuarantineCard assetId={assetId} />
+        <QuarantineCard assetId={assetId} titleRef={headingRef} />
         {asset.data ? <ValidationCard key={assetId} assetId={assetId} defaultName={defaultName} /> : <Card title="Проверка и профилирование"><Spinner /></Card>}
       </div>
       <VersionsCard assetId={assetId} doneJobs={doneJobs} selected={versionId} onSelect={onVersion} />
@@ -430,7 +435,19 @@ export function ExternalDatasetsPage() {
   const [params, setParams] = useSearchParams();
   const assetId = params.get('asset') ?? '';
   const versionId = params.get('version') ?? '';
-  const open = (asset: string, version = '') => setParams(Object.fromEntries(Object.entries({ asset, version }).filter(([, v]) => v)));
+  // фокус: открытие карточки → её заголовок; закрытие → кнопка строки, с которой открывали
+  const [restoreId, setRestoreId] = useState('');
+  const prevAsset = useRef(assetId);
+  const userOpened = useRef(false);
+  const open = (asset: string, version = '') => {
+    userOpened.current = true;
+    setParams(Object.fromEntries(Object.entries({ asset, version }).filter(([, v]) => v)));
+  };
+  // карточка закрыта («Все датасеты», «Назад») — запоминаем, какую строку вернуть в фокус
+  useEffect(() => {
+    if (prevAsset.current && !assetId && userOpened.current) setRestoreId(prevAsset.current);
+    prevAsset.current = assetId;
+  }, [assetId]);
 
   return (
     <>
@@ -444,10 +461,10 @@ export function ExternalDatasetsPage() {
         Утверждение датасета обучение не запускает.
       </Notice>
       {assetId ? (
-        <AssetView assetId={assetId} versionId={versionId} onVersion={(v) => open(assetId, v)} />
+        <AssetView assetId={assetId} versionId={versionId} onVersion={(v) => open(assetId, v)} focusHeading={userOpened.current} />
       ) : (
         <>
-          <DatasetRegistry onOpen={(id) => open(id)} />
+          <DatasetRegistry onOpen={(id) => open(id)} restoreFocusId={restoreId} onFocusRestored={() => setRestoreId('')} />
           <div className="grid-2">
             <UploadCard onUploaded={(id) => open(id)} />
             <RulesCard />

@@ -15,6 +15,7 @@ import { canReadAnyModel, canReadModelContent, rolesAllowed } from '../auth/rbac
 import { CascadeChart } from '../components/Charts';
 import { ErrorPanel } from '../components/ErrorPanel';
 import { Icon } from '../components/Icon';
+import { runTitleDetail, useTitleDetail } from '../lib/titleDetail';
 import { Card, DateTime, EmptyState, KeyValue, Notice, PageHeader, ProgressBar, Spinner, Stat } from '../components/ui';
 import { formatDataLoss, formatMinutes, formatNumber, formatPercent, formatRecovery } from '../lib/format';
 import { COMPONENT_STATE_LABEL, label, roleLabel, RUN_STATUS_LABEL } from '../lib/labels';
@@ -66,6 +67,7 @@ export function SimulationRunPage() {
 }
 
 function RunView({ runId }: { runId: string }) {
+  useTitleDetail(runTitleDetail(runId));
   const { can, user } = useAuth();
   const canResult = can('GET /api/v1/simulation-runs/{run_id}/result');
   const canCreate = can('POST /api/v1/simulation-runs');

@@ -3,7 +3,7 @@
 // approval берутся из существующих операций profiles и review-history по строке. Поля uploader
 // в ExternalDatasetAssetRead нет — колонки «Загрузил» нет.
 
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { useSearchParams } from 'react-router';
 import { useExternalProfiles, useExternalUploads, useReviewHistory } from '../api/queries';
 import type { ExternalDatasetAssetRead, ExternalDatasetAssetStatus, ExternalDatasetVersionRead } from '../api/types';
@@ -48,7 +48,7 @@ function ApprovalCell({ asset }: { asset: Asset }) {
 }
 
 const buildColumns = (onOpen: (assetId: string) => void): Column<Asset>[] => [
-  { key: 'file', header: 'Файл', render: (a) => <button type="button" className="linklike" onClick={() => onOpen(a.id)} aria-label={`Открыть датасет ${a.original_filename}`}><strong>{a.original_filename}</strong></button> },
+  { key: 'file', header: 'Файл', render: (a) => <button type="button" className="linklike" data-asset-id={a.id} onClick={() => onOpen(a.id)} aria-label={`Открыть датасет ${a.original_filename}`}><strong>{a.original_filename}</strong></button> },
   { key: 'fmt', header: 'Формат', render: (a) => a.asset_format.toUpperCase() },
   { key: 'size', header: 'Размер', align: 'right', render: (a) => formatBytes(a.byte_size) },
   { key: 'status', header: 'Статус', render: (a) => <StatusBadge status={a.status} /> },
@@ -58,7 +58,7 @@ const buildColumns = (onOpen: (assetId: string) => void): Column<Asset>[] => [
   { key: 'appr', header: 'Утверждение', render: (a) => <ApprovalCell asset={a} /> },
 ];
 
-export function DatasetRegistry({ onOpen }: { onOpen: (assetId: string) => void }) {
+export function DatasetRegistry({ onOpen, restoreFocusId = '', onFocusRestored }: { onOpen: (assetId: string) => void; restoreFocusId?: string; onFocusRestored?: () => void }) {
   const [params, setParams] = useSearchParams();
   const status = (ASSET_STATUSES as string[]).includes(params.get('status') ?? '') ? (params.get('status') as ExternalDatasetAssetStatus) : null;
   const sort = params.get('sort') === 'oldest' ? 'oldest' : 'newest';
@@ -67,6 +67,16 @@ export function DatasetRegistry({ onOpen }: { onOpen: (assetId: string) => void 
   const offset = Math.max(0, Number(params.get('offset')) || 0);
   const q = useExternalUploads({ status, sort, limit, offset });
   const columns = useMemo(() => buildColumns(onOpen), [onOpen]);
+  const rows = q.data?.items;
+  // возврат фокуса на кнопку строки после закрытия карточки (строки могут загрузиться позже)
+  useEffect(() => {
+    if (!restoreFocusId || !rows) return;
+    const btn = Array.from(document.querySelectorAll<HTMLElement>('button[data-asset-id]')).find((b) => b.dataset.assetId === restoreFocusId);
+    if (btn) {
+      btn.focus();
+      onFocusRestored?.();
+    }
+  }, [restoreFocusId, rows, onFocusRestored]);
 
   const set = (patch: Record<string, string>) => {
     const next = new URLSearchParams(params);
