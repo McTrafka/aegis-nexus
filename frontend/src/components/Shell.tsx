@@ -9,6 +9,7 @@ import { readyState } from '../lib/health';
 import { roleLabel } from '../lib/labels';
 import { breadcrumbs, consoleAvailable, CONTOUR, pageTitle, visibleSections, type NavSection } from '../navigation';
 import type { Contour } from '../routes';
+import { useTitleDetailValue } from '../lib/titleDetail';
 import { Icon } from './Icon';
 
 /** Состояние сервера понятными словами; технические детали — в подсказке. */
@@ -137,8 +138,11 @@ export function Shell({ contour, nav, navLabel }: { contour: Contour; nav: NavSe
   const { pathname } = useLocation();
   const firstRender = useRef(true);
   // Заголовок вкладки по маршруту; после смены маршрута фокус — на главный заголовок страницы.
+  const detail = useTitleDetailValue();
   useEffect(() => {
-    document.title = pageTitle(pathname);
+    document.title = pageTitle(pathname, detail);
+  }, [pathname, detail]);
+  useEffect(() => {
     if (firstRender.current) {
       firstRender.current = false;
       return;
