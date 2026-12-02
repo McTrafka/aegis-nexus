@@ -206,11 +206,11 @@ export function MlSection() {
     { key: 'val', header: 'Валидация', render: (d) => <StatusBadge status={d.validation_status} /> },
     { key: 'checksum', header: 'Контрольная сумма', render: (d) => <Checksum value={d.checksum} /> },
     { key: 'created', header: 'Создан', render: (d) => <DateTime value={d.created_at} /> },
-    { key: 'syn', header: '', render: () => <span className="tag tag--synthetic">СИНТЕТИЧЕСКИЕ ДАННЫЕ</span> },
+    { key: 'syn', header: '', render: () => <span className="tag tag--synthetic nowrap">СИНТЕТИЧЕСКИЕ ДАННЫЕ</span> },
   ];
   const mCols: Column<MlModelRead>[] = [
     { key: 'name', header: 'Модель', render: (m) => `${m.name} · v${m.version_no}` },
-    { key: 'alg', header: 'Алгоритм', render: (m) => <code>{m.algorithm}</code> },
+    { key: 'alg', header: 'Алгоритм', render: (m) => <code className="nowrap">{m.algorithm}</code> },
     { key: 'status', header: 'Статус', render: (m) => <StatusBadge status={m.status} /> },
     { key: 'mae', header: 'MAE', align: 'right', render: (m) => formatNumber(metric(m, 'mae', 'MAE'), 4) },
     { key: 'rmse', header: 'RMSE', align: 'right', render: (m) => formatNumber(metric(m, 'rmse', 'RMSE'), 4) },
