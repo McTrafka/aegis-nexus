@@ -43,6 +43,19 @@ test('язык интерфейса переключается и запомин
   await expect(pg.getByText('Сервер: доступен')).toBeVisible();
 });
 
+test('язык выбирается на экране входа и сохраняется после входа', async ({ page: pg }) => {
+  await mockApi(pg);
+  await pg.goto('/workspace');
+  await expect(pg).toHaveURL(/\/login\?next=/);
+  await pg.getByRole('group', { name: 'Язык интерфейса' }).getByRole('button', { name: 'EN' }).click();
+  await expect(pg.locator('html')).toHaveAttribute('lang', 'en');
+  await pg.getByLabel('Username').fill('a.kim');
+  await pg.getByLabel('Password').fill('secret');
+  await pg.getByRole('button', { name: 'Sign in' }).click();
+  await expect(pg.getByText('Server: available')).toBeVisible();
+  await expect(pg.getByRole('group', { name: 'Interface language' }).getByRole('button', { name: 'EN' })).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('подписи подразделов консоли следуют за языком без перезагрузки', async ({ page: pg }) => {
   await mockApi(pg);
   await login(pg);
