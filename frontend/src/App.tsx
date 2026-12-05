@@ -31,7 +31,7 @@ import { RISK_NAV, RisksPage } from './pages/RisksPage';
 import { ExternalDatasetsPage } from './pages/ExternalDatasetsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { NotFoundPage } from './pages/NotFoundPage';
-import { t, useLang } from './i18n/core';
+import { t, useLang, type MsgKey } from './i18n/core';
 
 function RequireAuth() {
   const { state } = useAuth();
@@ -65,17 +65,17 @@ function Root() {
 }
 
 /** Подстраница раздела: подразделы сверху, затем содержимое. */
-function Section({ nav, label, children }: { nav: NavItem[]; label: string; children: ReactNode }) {
+function Section({ nav, labelKey, children }: { nav: NavItem[]; labelKey: MsgKey; children: ReactNode }) {
   return (
     <>
-      <SubNav items={nav} label={label} />
+      <SubNav items={nav} label={t(labelKey)} />
       {children}
     </>
   );
 }
-const infra = (el: ReactNode) => <Section nav={INFRA_NAV} label={t('shell.subnavInfra')}>{el}</Section>;
-const risk = (el: ReactNode) => <Section nav={RISK_NAV} label={t('shell.subnavRisk')}>{el}</Section>;
-const sim = (el: ReactNode) => <Section nav={SIM_NAV} label={t('shell.subnavSim')}>{el}</Section>;
+const infra = (el: ReactNode) => <Section nav={INFRA_NAV} labelKey="shell.subnavInfra">{el}</Section>;
+const risk = (el: ReactNode) => <Section nav={RISK_NAV} labelKey="shell.subnavRisk">{el}</Section>;
+const sim = (el: ReactNode) => <Section nav={SIM_NAV} labelKey="shell.subnavSim">{el}</Section>;
 
 /** Старые адреса (до разделения на контуры) → консоль; ID, вложенный путь, query и hash сохраняются. */
 function LegacyRedirect() {

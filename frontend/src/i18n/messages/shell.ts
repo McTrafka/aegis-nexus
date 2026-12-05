@@ -4,7 +4,7 @@ import { defineMessages, pluralEn, pluralRu } from '../define';
 
 export const shell = defineMessages(
   {
-    serverOk: 'доступен',
+    ok: 'доступен',
     serverWarn: 'требует внимания',
     serverError: 'недоступен',
     serverChecking: 'проверка…',
@@ -32,7 +32,7 @@ export const shell = defineMessages(
     assets: ({ n }) => `${n} ${pluralRu(Number(n), 'актив', 'актива', 'активов')}`,
   },
   {
-    serverOk: 'available',
+    ok: 'available',
     serverWarn: 'needs attention',
     serverError: 'unavailable',
     serverChecking: 'checking…',
@@ -60,7 +60,7 @@ export const shell = defineMessages(
     assets: ({ n }) => `${n} ${pluralEn(Number(n), 'asset', 'assets')}`,
   },
   {
-    serverOk: 'қолжетімді',
+    ok: 'қолжетімді',
     serverWarn: 'назар аударуды қажет етеді',
     serverError: 'қолжетімсіз',
     serverChecking: 'тексерілуде…',

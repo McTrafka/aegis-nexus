@@ -12,7 +12,7 @@ export const ROLE_LABEL: Record<RoleName, string> = lazyRecord<RoleName>({
 });
 
 export const BAND_LABEL: Record<string, string> = lazyRecord<string>({
-  critical: () => t('common.stCritical'),
+  critical: () => t('common.critical'),
   high: () => t('common.stHigh'),
   medium: () => t('common.stMedium'),
   low: () => t('common.stLow'),
@@ -31,8 +31,8 @@ export const RUN_STATUS_LABEL: Record<string, string> = lazyRecord<string>({
 export const COMPONENT_STATE_LABEL: Record<string, string> = lazyRecord<string>({
   failed: () => t('common.lblFailedState'),
   recovered: () => t('common.stRecovered'),
-  recovering: () => t('common.stRecovering'),
-  degraded: () => t('common.stDegraded'),
+  recovering: () => t('common.recovering'),
+  degraded: () => t('common.degraded'),
 });
 
 /** Окружение сервера (VersionResponse.environment). */

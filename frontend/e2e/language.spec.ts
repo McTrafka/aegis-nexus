@@ -42,3 +42,12 @@ test('язык интерфейса переключается и запомин
   await pg.getByRole('group', { name: 'Интерфейс тілі' }).getByRole('button', { name: 'RU' }).click();
   await expect(pg.getByText('Сервер: доступен')).toBeVisible();
 });
+
+test('подписи подразделов консоли следуют за языком без перезагрузки', async ({ page: pg }) => {
+  await mockApi(pg);
+  await login(pg);
+  await pg.goto('/console/infrastructure/models');
+  await expect(pg.getByRole('navigation', { name: 'Подразделы: активы и модели' })).toBeVisible();
+  await pg.getByRole('group', { name: 'Язык интерфейса' }).getByRole('button', { name: 'EN' }).click();
+  await expect(pg.getByRole('navigation', { name: 'Subsections: assets and models' })).toBeVisible();
+});

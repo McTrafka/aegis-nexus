@@ -16,7 +16,7 @@ import { t } from '../i18n/core';
 
 /** Состояние сервера понятными словами; технические детали — в подсказке. */
 const SERVER_TEXT = {
-  ok: () => t('shell.serverOk'),
+  ok: () => t('shell.ok'),
   warn: () => t('shell.serverWarn'),
   error: () => t('shell.serverError'),
   muted: () => t('shell.serverChecking'),
