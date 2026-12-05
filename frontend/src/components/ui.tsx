@@ -2,10 +2,11 @@
 // JSX-текст (React экранирует), никакого dangerouslySetInnerHTML.
 
 import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
+import { t, lazyRecord } from '../i18n/core';
 import { copyText } from '../lib/download';
 import { formatDateTime, shortChecksum, shortId } from '../lib/format';
 
-export function Spinner({ label = 'Загрузка…', inline = false }: { label?: string; inline?: boolean }) {
+export function Spinner({ label = t('common.uiLoading'), inline = false }: { label?: string; inline?: boolean }) {
   return (
     <span className={inline ? 'spinner spinner--inline' : 'spinner'} role="status" aria-live="polite">
       <span className="spinner__ring" aria-hidden="true" />
@@ -98,77 +99,77 @@ const STATUS_TONE: Record<string, string> = {
   operational: 'ok',
 };
 
-/** Русские подписи кодов статуса по умолчанию; код сервера остаётся в подсказке (title). */
-const STATUS_TEXT: Record<string, string> = {
-  quarantined: 'в карантине',
-  validating: 'проверяется',
-  profiled: 'профилирован',
-  review_required: 'на рассмотрении',
-  approved: 'утверждён',
-  rejected: 'отклонён',
-  revoked: 'отозван',
-  expired: 'истёк',
-  superseded: 'заменён',
-  queued: 'в очереди',
-  running: 'выполняется',
-  succeeded: 'готово',
-  completed: 'завершён',
-  failed: 'ошибка',
-  cancelled: 'отменён',
-  draft: 'черновик',
-  submitted: 'отправлен',
-  published: 'опубликован',
-  archived: 'в архиве',
-  open: 'открыта',
-  accepted: 'принята',
-  resolved: 'устранена',
-  false_positive: 'ложное срабатывание',
-  cancel_requested: 'отменяется',
-  critical: 'критический',
-  high: 'высокий',
-  medium: 'средний',
-  low: 'низкий',
-  identified: 'выявлен',
-  assessed: 'оценён',
-  treatment_planned: 'запланировано реагирование',
-  closed: 'закрыт',
-  planned: 'запланирована',
-  in_progress: 'выполняется',
-  finished: 'завершён',
-  valid: 'проверено',
-  recovered: 'восстановлен',
-  recovering: 'восстанавливается',
-  degraded: 'работает с ограничениями',
-  ready: 'готово',
-  live: 'работает',
-  alive: 'работает',
-  available: 'доступно',
-  working: 'работает',
-  true: 'да',
-  false: 'нет',
-  warning: 'предупреждение',
-  duplicate: 'дубликат',
-  secret: 'секрет',
-  personal: 'персональные данные',
-  restricted: 'ограничено',
-  frozen: 'заморожено',
-  preview: 'предпросмотр',
-  deterministic: 'пошаговый расчёт',
-  monte_carlo: 'метод Монте-Карло',
-  local: 'локально',
-  backend: 'серверная часть',
-  frontend: 'клиентская часть',
+/** Подписи кодов статуса по умолчанию на языке интерфейса; код сервера остаётся в подсказке (title). */
+const STATUS_TEXT: Record<string, string> = lazyRecord<string>({
+  quarantined: () => t('common.stQuarantined'),
+  validating: () => t('common.stValidating'),
+  profiled: () => t('common.stProfiled'),
+  review_required: () => t('common.stReviewRequired'),
+  approved: () => t('common.stApproved'),
+  rejected: () => t('common.stRejected'),
+  revoked: () => t('common.stRevoked'),
+  expired: () => t('common.stExpired'),
+  superseded: () => t('common.stSuperseded'),
+  queued: () => t('common.stQueued'),
+  running: () => t('common.stRunning'),
+  succeeded: () => t('common.stReady'),
+  completed: () => t('common.stCompleted'),
+  failed: () => t('common.stFailed'),
+  cancelled: () => t('common.stCancelled'),
+  draft: () => t('common.stDraft'),
+  submitted: () => t('common.stSubmitted'),
+  published: () => t('common.stPublished'),
+  archived: () => t('common.stArchived'),
+  open: () => t('common.stOpen'),
+  accepted: () => t('common.stAccepted'),
+  resolved: () => t('common.stResolved'),
+  false_positive: () => t('common.stFalsePositive'),
+  cancel_requested: () => t('common.stCancelRequested'),
+  critical: () => t('common.critical'),
+  high: () => t('common.stHigh'),
+  medium: () => t('common.stMedium'),
+  low: () => t('common.stLow'),
+  identified: () => t('common.stIdentified'),
+  assessed: () => t('common.stAssessed'),
+  treatment_planned: () => t('common.stTreatmentPlanned'),
+  closed: () => t('common.stClosed'),
+  planned: () => t('common.stPlanned'),
+  in_progress: () => t('common.stRunning'),
+  finished: () => t('common.stCompleted'),
+  valid: () => t('common.stValid'),
+  recovered: () => t('common.stRecovered'),
+  recovering: () => t('common.recovering'),
+  degraded: () => t('common.degraded'),
+  ready: () => t('common.stReady'),
+  live: () => t('common.stWorking'),
+  alive: () => t('common.stWorking'),
+  available: () => t('common.stAvailable'),
+  working: () => t('common.stWorking'),
+  true: () => t('common.stTrue'),
+  false: () => t('common.stFalse'),
+  warning: () => t('common.stWarning'),
+  duplicate: () => t('common.stDuplicate'),
+  secret: () => t('common.stSecret'),
+  personal: () => t('common.stPersonal'),
+  restricted: () => t('common.stRestricted'),
+  frozen: () => t('common.stFrozen'),
+  preview: () => t('common.stPreview'),
+  deterministic: () => t('common.stDeterministic'),
+  monte_carlo: () => t('common.stMonteCarlo'),
+  local: () => t('common.stLocal'),
+  backend: () => t('common.stBackend'),
+  frontend: () => t('common.stFrontend'),
   // этапы запуска (RunRead.phase), признаки результата и состояния компонентов
-  cascade: 'расчёт каскада',
-  recovery: 'восстановление',
-  finalizing: 'завершение',
-  terminal: 'завершён',
-  synthetic_only: 'только синтетические данные',
-  not_approved: 'не утверждено',
-  operational: 'работает',
-};
+  cascade: () => t('common.stCascade'),
+  recovery: () => t('common.stRecovery'),
+  finalizing: () => t('common.stFinalizing'),
+  terminal: () => t('common.stCompleted'),
+  synthetic_only: () => t('common.stSyntheticOnly'),
+  not_approved: () => t('common.stNotApproved'),
+  operational: () => t('common.stWorking'),
+});
 
-/** Русская подпись кода статуса; неизвестный код возвращается как есть. */
+/** Подпись кода статуса на языке интерфейса; неизвестный код возвращается как есть. */
 export const statusText = (code: string): string => STATUS_TEXT[code] ?? code;
 
 export function StatusBadge({ status, label }: { status: string | null | undefined; label?: string }) {
@@ -177,7 +178,7 @@ export function StatusBadge({ status, label }: { status: string | null | undefin
   return <span className={`badge badge--${STATUS_TONE[s] ?? 'neutral'}`} title={!label && text ? s : undefined}>{text ?? s}</span>;
 }
 
-export function CopyButton({ value, label = 'Копировать' }: { value: string; label?: string }) {
+export function CopyButton({ value, label = t('common.uiCopy') }: { value: string; label?: string }) {
   const [done, setDone] = useState(false);
   const [failed, setFailed] = useState(false);
   return (
@@ -199,15 +200,15 @@ export function CopyButton({ value, label = 'Копировать' }: { value: s
       >
         {done ? '✓' : '⧉'}
       </button>
-      <span className="copy-done small" aria-live="polite" role="status">{done ? 'Скопировано' : ''}</span>
+      <span className="copy-done small" aria-live="polite" role="status">{done ? t('common.uiCopied') : ''}</span>
       {failed && (
         <span className="copy-fallback" role="status">
-          <span className="small">Не удалось скопировать автоматически — выделите и скопируйте вручную:</span>
+          <span className="small">{t('common.uiCopyFailed')}</span>
           <input
             className="mono copy-fallback__input"
             readOnly
             value={value}
-            aria-label="Полное значение для ручного копирования"
+            aria-label={t('common.uiCopyFullAria')}
             ref={(el) => el?.select()}
             onFocus={(e) => e.currentTarget.select()}
           />
@@ -223,7 +224,7 @@ export function Id({ value, head }: { value: string | null | undefined; head?: n
   return (
     <span className="mono id">
       <span title={value}>{shortId(value, head)}</span>
-      <CopyButton value={value} label="Копировать ID" />
+      <CopyButton value={value} label={t('common.uiCopyId')} />
     </span>
   );
 }
@@ -233,7 +234,7 @@ export function Checksum({ value }: { value: string | null | undefined }) {
   return (
     <span className="mono id">
       <span title={value}>{shortChecksum(value)}</span>
-      <CopyButton value={value} label="Копировать контрольную сумму" />
+      <CopyButton value={value} label={t('common.uiCopyChecksum')} />
     </span>
   );
 }
@@ -263,24 +264,24 @@ export function KeyValue({ items }: { items: Array<[ReactNode, ReactNode]> }) {
 export function ProgressBar({ value, label }: { value: number | null; label?: string }) {
   const pct = value === null ? null : Math.max(0, Math.min(100, value));
   return (
-    <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct ?? undefined} aria-label={label ?? 'Прогресс'}>
+    <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct ?? undefined} aria-label={label ?? t('common.uiProgress')}>
       <progress className={pct === null ? 'progress__bar progress__bar--indeterminate' : 'progress__bar'} max={100} value={pct ?? undefined} />
-      <span className="progress__label">{pct === null ? 'выполняется…' : `${pct.toFixed(0)} %`}</span>
+      <span className="progress__label">{pct === null ? t('common.uiInProgress') : `${pct.toFixed(0)} %`}</span>
     </div>
   );
 }
 
 export function SyntheticBanner({ compact = false }: { compact?: boolean }) {
   return (
-    <div className={`synthetic-banner ${compact ? 'synthetic-banner--compact' : ''}`} role="note" aria-label="Ограничения ML">
-      <strong>ТОЛЬКО СИНТЕТИЧЕСКИЕ ДАННЫЕ</strong>
+    <div className={`synthetic-banner ${compact ? 'synthetic-banner--compact' : ''}`} role="note" aria-label={t('common.uiMlLimits')}>
+      <strong>{t('common.uiSynOnly')}</strong>
       <span aria-hidden="true">•</span>
-      <strong>ЛОКАЛЬНЫЙ РАСЧЁТ</strong>
+      <strong>{t('common.uiLocalCalc')}</strong>
       <span aria-hidden="true">•</span>
-      <strong>НЕ ДЛЯ РАБОЧИХ РЕШЕНИЙ</strong>
+      <strong>{t('common.uiNotForWork')}</strong>
       {!compact && (
         <span className="synthetic-banner__note">
-          Модели обучаются только на синтетических данных, полученных моделированием в AEGIS NEXUS. Реальные банковские данные не используются.
+          {t('common.uiSynNote')}
         </span>
       )}
     </div>
@@ -292,7 +293,7 @@ export function ConfirmDialog({
   open,
   title,
   children,
-  confirmLabel = 'Подтвердить',
+  confirmLabel = t('common.uiConfirm'),
   danger = false,
   busy = false,
   confirmDisabled = false,
@@ -322,9 +323,9 @@ export function ConfirmDialog({
       <h2 id="dlg-title" className="dialog__title">{title}</h2>
       <div className="dialog__body">{children}</div>
       <div className="dialog__actions">
-        <button type="button" className="btn" onClick={onCancel} disabled={busy}>Отмена</button>
+        <button type="button" className="btn" onClick={onCancel} disabled={busy}>{t('common.uiCancel')}</button>
         <button type="button" className={`btn ${danger ? 'btn--danger' : 'btn--primary'}`} onClick={onConfirm} disabled={busy || confirmDisabled} autoFocus>
-          {busy ? <Spinner inline label="Выполняется…" /> : confirmLabel}
+          {busy ? <Spinner inline label={t('common.uiBusy')} /> : confirmLabel}
         </button>
       </div>
     </dialog>
@@ -344,7 +345,7 @@ export function Modal({ open, title, onClose, children }: { open: boolean; title
     <dialog ref={ref} className="dialog dialog--wide" onCancel={(e) => { e.preventDefault(); onClose(); }} aria-labelledby="modal-title">
       <div className="dialog__head">
         <h2 id="modal-title" className="dialog__title">{title}</h2>
-        <button type="button" className="icon-btn" aria-label="Закрыть" onClick={onClose}>✕</button>
+        <button type="button" className="icon-btn" aria-label={t('common.uiClose')} onClick={onClose}>✕</button>
       </div>
       {open && children}
     </dialog>
@@ -372,10 +373,10 @@ export function Pager({ offset, limit, total, onChange }: { offset: number; limi
   const from = total === 0 ? 0 : offset + 1;
   const to = Math.min(offset + limit, total);
   return (
-    <nav className="pager" aria-label="Страницы">
-      <button type="button" className="btn btn--sm" disabled={offset === 0} onClick={() => onChange(Math.max(0, offset - limit))}>← Назад</button>
-      <span className="muted small">{from}–{to} из {total}</span>
-      <button type="button" className="btn btn--sm" disabled={to >= total} onClick={() => onChange(offset + limit)}>Вперёд →</button>
+    <nav className="pager" aria-label={t('common.uiPages')}>
+      <button type="button" className="btn btn--sm" disabled={offset === 0} onClick={() => onChange(Math.max(0, offset - limit))}>{t('common.uiBack')}</button>
+      <span className="muted small">{t('common.uiPagerRange', { from, to, total })}</span>
+      <button type="button" className="btn btn--sm" disabled={to >= total} onClick={() => onChange(offset + limit)}>{t('common.uiForward')}</button>
     </nav>
   );
 }

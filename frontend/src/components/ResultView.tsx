@@ -7,14 +7,15 @@ import { DataTable, type Column } from './DataTable';
 import { Card, Checksum, KeyValue, Notice, Stat, StatusBadge, statusText } from './ui';
 import { serviceLabel } from '../lib/names';
 import { translateAssumption } from '../lib/assumptions';
-import { DETERMINISTIC_NOTE, DETERMINISTIC_TITLE, isDeterministic, isMonteCarlo, monteCarloShape } from '../lib/executionSemantics';
+import { deterministicNote, deterministicTitle, isDeterministic, isMonteCarlo, monteCarloShape } from '../lib/executionSemantics';
+import { t } from '../i18n/core';
 
-const compCols: Column<ComponentState>[] = [
-  { key: 'name', header: 'Компонент', render: (c) => <>{c.name} {c.id !== c.name && <span className="muted mono small" title={c.id}>{shortId(c.id)}</span>}</> },
-  { key: 'state', header: 'Состояние', render: (c) => <StatusBadge status={c.state} /> },
-  { key: 'pf', header: 'P(отказ)', align: 'right', render: (c) => formatPercent(c.failureProbability, 2, true) },
-  { key: 'contrib', header: 'Вклад в риск', align: 'right', render: (c) => formatNumber(c.contribution, 3) },
-  { key: 'down', header: 'Простой', align: 'right', render: (c) => formatDuration(c.downtime) },
+const compCols = (): Column<ComponentState>[] => [
+  { key: 'name', header: t('sim.rvColComponent'), render: (c) => <>{c.name} {c.id !== c.name && <span className="muted mono small" title={c.id}>{shortId(c.id)}</span>}</> },
+  { key: 'state', header: t('sim.rvColState'), render: (c) => <StatusBadge status={c.state} /> },
+  { key: 'pf', header: t('sim.rvColPfail'), align: 'right', render: (c) => formatPercent(c.failureProbability, 2, true) },
+  { key: 'contrib', header: t('sim.rvColContribution'), align: 'right', render: (c) => formatNumber(c.contribution, 3) },
+  { key: 'down', header: t('sim.rvColDowntime'), align: 'right', render: (c) => formatDuration(c.downtime) },
 ];
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -23,18 +24,18 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export function serviceDisplayName(s: Pick<ServiceImpact, 'id' | 'name'>, names?: ReadonlyMap<string, string>): string {
   const known = names?.get(s.id);
   if (known) return known;
-  return s.name && s.name !== s.id && !UUID_RE.test(s.name) ? s.name : 'Бизнес-сервис';
+  return s.name && s.name !== s.id && !UUID_RE.test(s.name) ? s.name : t('sim.rvService');
 }
 
 const svcCols = (names?: ReadonlyMap<string, string>): Column<ServiceImpact>[] => [
-  { key: 'name', header: 'Бизнес-сервис', render: (s) => <span title={s.id}>{serviceDisplayName(s, names)}</span> },
-  { key: 'avail', header: 'Доступность', align: 'right', render: (s) => formatPercent(s.availability, 3, true) },
-  { key: 'impact', header: 'Влияние', align: 'right', render: (s) => formatNumber(s.impact) },
-  { key: 'rto', header: 'Целевое RTO', align: 'right', render: (s) => formatMinutes(s.rto) },
-  { key: 'rpo', header: 'Целевое RPO', align: 'right', render: (s) => formatMinutes(s.rpo) },
-  { key: 'rec', header: 'Расчётное время восстановления', align: 'right', render: (s) => formatRecovery(s.recoveryMinutes, s.hadImpact) },
-  { key: 'loss', header: 'Расчётная потеря данных', align: 'right', render: (s) => formatDataLoss(s.dataLossMinutes) },
-  { key: 'first', header: 'Первое влияние, шаг', align: 'right', render: (s) => (s.firstImpactStep === null ? '—' : formatNumber(s.firstImpactStep, 0)) },
+  { key: 'name', header: t('sim.rvService'), render: (s) => <span title={s.id}>{serviceDisplayName(s, names)}</span> },
+  { key: 'avail', header: t('sim.rvColAvail'), align: 'right', render: (s) => formatPercent(s.availability, 3, true) },
+  { key: 'impact', header: t('sim.rvColImpact'), align: 'right', render: (s) => formatNumber(s.impact) },
+  { key: 'rto', header: t('sim.rvColRto'), align: 'right', render: (s) => formatMinutes(s.rto) },
+  { key: 'rpo', header: t('sim.rvColRpo'), align: 'right', render: (s) => formatMinutes(s.rpo) },
+  { key: 'rec', header: t('sim.rvColRecovery'), align: 'right', render: (s) => formatRecovery(s.recoveryMinutes, s.hadImpact) },
+  { key: 'loss', header: t('sim.rvColDataLoss'), align: 'right', render: (s) => formatDataLoss(s.dataLossMinutes) },
+  { key: 'first', header: t('sim.rvColFirst'), align: 'right', render: (s) => (s.firstImpactStep === null ? '—' : formatNumber(s.firstImpactStep, 0)) },
 ];
 
 export function ResultView({
@@ -63,19 +64,19 @@ export function ResultView({
     <>
       <div className="result-head">
         <div className="result-head__marks">
-          {r.synthetic !== false && <span className="tag tag--synthetic">СИНТЕТИЧЕСКИЕ ДАННЫЕ</span>}
+          {r.synthetic !== false && <span className="tag tag--synthetic">{t('sim.rvSynthetic')}</span>}
           {r.publicationStatus && <StatusBadge status={r.publicationStatus} />}
-          {isTreated ? <span className="tag tag--treated">С мерами защиты</span> : <span className="tag">Базовый сценарий</span>}
+          {isTreated ? <span className="tag tag--treated">{t('sim.rvTreated')}</span> : <span className="tag">{t('sim.rvBaseline')}</span>}
         </div>
         <div className="result-head__actions">{exportSlot}</div>
       </div>
 
       {deterministic && (
-        <div data-testid="deterministic-semantics"><Notice tone="info"><strong>{DETERMINISTIC_TITLE}.</strong> {DETERMINISTIC_NOTE}</Notice></div>
+        <div data-testid="deterministic-semantics"><Notice tone="info"><strong>{deterministicTitle()}.</strong> {deterministicNote()}</Notice></div>
       )}
 
       <div className="stats-grid">
-        <Stat label="Показатель последствий (impact score)" value={formatNumber(r.impactScore)} tone="accent" hint={r.mean !== null && r.impactScore !== r.mean ? `среднее ${formatNumber(r.mean)}` : undefined} />
+        <Stat label={t('sim.rvImpactScore')} value={formatNumber(r.impactScore)} tone="accent" hint={r.mean !== null && r.impactScore !== r.mean ? t('sim.rvMean', { v: formatNumber(r.mean) }) : undefined} />
         {shape.filter((row) => row.key !== 'zero_impact').map((row) => (
           <Stat key={row.key} label={row.key} value={row.text} hint={row.hasData ? undefined : row.hint} tone={row.hasData ? undefined : 'warn'} />
         ))}
@@ -84,62 +85,62 @@ export function ResultView({
         {isMc && <Stat label="p95" value={formatNumber(r.quantiles?.p95)} tone="error" />}
         {isMc && (
           <Stat
-            label={`Доверительный интервал${ci?.level ? ` ${formatPercent(ci.level, 0, true)}` : ''}`}
+            label={t('sim.rvCi') + (ci?.level ? ` ${formatPercent(ci.level, 0, true)}` : '')}
             value={ci ? `${formatNumber(ci.lower)} – ${formatNumber(ci.upper)}` : '—'}
           />
         )}
         {shape.filter((row) => row.key === 'zero_impact').map((row) => (
           <Stat key={row.key} label={row.label} value={row.text} hint={row.hint} tone={row.hasData ? undefined : 'warn'} />
         ))}
-        <Stat label="Целевое RTO" value={formatDuration(r.rto, r.timeUnit)} />
-        <Stat label="Целевое RPO" value={formatDuration(r.rpo, r.timeUnit)} />
-        <Stat label="События каскада" value={formatNumber(r.traceEventCount, 0)} />
+        <Stat label={t('sim.rvColRto')} value={formatDuration(r.rto, r.timeUnit)} />
+        <Stat label={t('sim.rvColRpo')} value={formatDuration(r.rpo, r.timeUnit)} />
+        <Stat label={t('sim.rvCascadeEvents')} value={formatNumber(r.traceEventCount, 0)} />
       </div>
 
       {r.warnings.length > 0 && (
         <Notice tone="warn">
-          <strong>Предупреждения ({r.warnings.length})</strong>
+          <strong>{t('sim.rvWarnings', { n: r.warnings.length })}</strong>
           <ul>{r.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>
         </Notice>
       )}
 
       <div className="grid-2">
-        <Card title="Распределение (метод Монте-Карло)">
+        <Card title={t('sim.rvDistTitle')}>
           <DistributionChart bins={r.distribution} quantiles={r.quantiles} />
         </Card>
-        <Card title="Вклад компонентов в риск">
+        <Card title={t('sim.chContribLabel')}>
           <ContributionChart components={r.components} />
         </Card>
-        <Card title="Доступность бизнес-сервисов">
+        <Card title={t('sim.chAvailLabel')}>
           <AvailabilityChart services={r.services.map((x) => ({ ...x, name: serviceLabel(x, serviceNames) }))} />
         </Card>
-        <Card title="Каскад событий по шагам">
+        <Card title={t('sim.chCascadeLabel')}>
           <CascadeChart steps={steps} />
         </Card>
       </div>
 
-      <Card title="Влияние на бизнес-сервисы">
-        <DataTable columns={svcCols(serviceNames)} rows={r.services} rowKey={(s) => s.id} empty="Нет данных о бизнес-сервисах" />
+      <Card title={t('sim.rvServicesImpact')}>
+        <DataTable columns={svcCols(serviceNames)} rows={r.services} rowKey={(s) => s.id} empty={t('sim.rvNoServices')} />
       </Card>
-      <Card title="Состояние компонентов">
-        <DataTable columns={compCols} rows={r.components} rowKey={(c) => c.id} empty="Нет данных о компонентах" />
+      <Card title={t('sim.rvComponentsState')}>
+        <DataTable columns={compCols()} rows={r.components} rowKey={(c) => c.id} empty={t('sim.rvNoComponents')} />
       </Card>
 
       <div className="grid-2">
-        <Card title="Допущения">
+        <Card title={t('sim.rvAssumptions')}>
           {r.assumptions.length ? <ul className="plain-list">{r.assumptions.map((a, i) => {
-            const t = translateAssumption(a);
-            return t.known
-              ? <li key={i} title={t.original}>{t.text}</li>
-              : <li key={i}>{t.text} <span className="muted small">(исходный текст)</span></li>;
-          })}</ul> : <span className="muted">Не переданы</span>}
+            const tr = translateAssumption(a);
+            return tr.known
+              ? <li key={i} title={tr.original}>{tr.text}</li>
+              : <li key={i}>{tr.text} <span className="muted small">{t('sim.rvOriginalText')}</span></li>;
+          })}</ul> : <span className="muted">{t('sim.rvNotProvided')}</span>}
         </Card>
-        <Card title="Происхождение результата">
+        <Card title={t('sim.rvProvenance')}>
           <KeyValue
             items={[
-              ['Контрольная сумма результата', <Checksum value={r.checksum} />],
-              ['Главный seed', <span className="mono">{r.seed ?? '—'}</span>],
-              ['Итерации', formatNumber(r.iterations, 0)],
+              [t('sim.rvChecksum'), <Checksum value={r.checksum} />],
+              [t('sim.rvSeed'), <span className="mono">{r.seed ?? '—'}</span>],
+              [t('sim.rvIterations'), formatNumber(r.iterations, 0)],
               ...flatten(r.provenance ?? {})
                 .filter(([k]) => !['master_seed', 'seed', 'iterations', 'checksum'].includes(k))
                 .slice(0, 40)

@@ -1,6 +1,7 @@
 import type { UseMutationResult } from '@tanstack/react-query';
 import type { DownloadedFile, ExportFormat } from '../api/client';
 import { downloadBlob } from '../lib/download';
+import { t } from '../i18n/core';
 import { ErrorPanel } from './ErrorPanel';
 import { Spinner } from './ui';
 
@@ -20,10 +21,10 @@ export function ServerExport({
   return (
     <div className="export-actions">
       <button type="button" className="btn btn--sm" disabled={mutation.isPending} onClick={() => run('json')}>
-        {busy === 'json' ? <Spinner inline label="JSON…" /> : 'Экспорт JSON'}
+        {busy === 'json' ? <Spinner inline label="JSON…" /> : t('common.exportJson')}
       </button>
       <button type="button" className="btn btn--sm" disabled={mutation.isPending} onClick={() => run('csv')}>
-        {busy === 'csv' ? <Spinner inline label="CSV…" /> : 'Экспорт CSV'}
+        {busy === 'csv' ? <Spinner inline label="CSV…" /> : t('common.exportCsv')}
       </button>
       {mutation.error && <ErrorPanel error={mutation.error} compact />}
     </div>

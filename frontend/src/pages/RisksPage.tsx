@@ -8,15 +8,16 @@ import { Card, PageHeader, StatusBadge } from '../components/ui';
 import { MlSection } from './MlPage';
 import { label, RISK_CATEGORY_LABEL } from '../lib/labels';
 import { bandBreakdown } from '../lib/overview';
+import { t } from '../i18n/core';
 
-const columns: Column<RiskRead>[] = [
-  { key: 'code', header: 'Код', render: (r) => <span className="mono nowrap" data-testid="risk-code">{r.code}</span> },
-  { key: 'title', header: 'Риск', render: (r) => r.title },
-  { key: 'category', header: 'Категория', render: (r) => label(RISK_CATEGORY_LABEL, r.category) },
-  { key: 'inherent', header: 'До мер', render: (r) => r.latest_inherent_score === null ? '—' : <><strong>{r.latest_inherent_score}</strong> <StatusBadge status={r.latest_inherent_band} /></> },
-  { key: 'residual', header: 'После мер', render: (r) => r.latest_residual_score === null ? '—' : <><strong>{r.latest_residual_score}</strong> <StatusBadge status={r.latest_residual_band} /></> },
-  { key: 'status', header: 'Статус', render: (r) => <StatusBadge status={r.status} /> },
-  { key: 'actions', header: 'Меры', render: (r) => `${r.open_action_count} / ${r.action_count}` },
+const columns = (): Column<RiskRead>[] => [
+  { key: 'code', header: t('infra.rgColCode'), render: (r) => <span className="mono nowrap" data-testid="risk-code">{r.code}</span> },
+  { key: 'title', header: t('infra.rgColRisk'), render: (r) => r.title },
+  { key: 'category', header: t('infra.rgColCategory'), render: (r) => label(RISK_CATEGORY_LABEL, r.category) },
+  { key: 'inherent', header: t('infra.rpBefore'), render: (r) => r.latest_inherent_score === null ? '—' : <><strong>{r.latest_inherent_score}</strong> <StatusBadge status={r.latest_inherent_band} /></> },
+  { key: 'residual', header: t('infra.rpAfter'), render: (r) => r.latest_residual_score === null ? '—' : <><strong>{r.latest_residual_score}</strong> <StatusBadge status={r.latest_residual_band} /></> },
+  { key: 'status', header: t('infra.mpStatus'), render: (r) => <StatusBadge status={r.status} /> },
+  { key: 'actions', header: t('infra.rgColActions'), render: (r) => `${r.open_action_count} / ${r.action_count}` },
 ];
 
 /** Подразделы «Риски и реагирование» — из общей навигации (src/navigation.ts). */
@@ -30,29 +31,29 @@ export function RisksPage() {
 
   return (
     <>
-      <PageHeader title="Риски и реагирование" subtitle="Оценка последствий и выбор мер защиты" />
+      <PageHeader title={t('infra.rgTitle')} subtitle={t('infra.rgSubtitle')} />
 
       <div className="kpis">
-        <Kpi icon="alert" label="Критические риски" tone="coral" value={critical} loading={dashboard.isLoading} />
-        <Kpi icon="shield" label="Открытые меры" value={dashboard.data?.open_actions} loading={dashboard.isLoading} />
-        <Kpi icon="clock" label="Просрочено" tone="amber" value={dashboard.data?.overdue_actions} loading={dashboard.isLoading} />
-        <Kpi icon="chart" label="Всего рисков" tone="steel" value={dashboard.data?.total} loading={dashboard.isLoading} />
+        <Kpi icon="alert" label={t('infra.rgKpiCritical')} tone="coral" value={critical} loading={dashboard.isLoading} />
+        <Kpi icon="shield" label={t('infra.rgKpiOpenActions')} value={dashboard.data?.open_actions} loading={dashboard.isLoading} />
+        <Kpi icon="clock" label={t('infra.rgKpiOverdue')} tone="amber" value={dashboard.data?.overdue_actions} loading={dashboard.isLoading} />
+        <Kpi icon="chart" label={t('infra.rgKpiTotal')} tone="steel" value={dashboard.data?.total} loading={dashboard.isLoading} />
       </div>
 
       {(dashboard.error || risks.error) && <ErrorPanel error={dashboard.error ?? risks.error} onRetry={() => { dashboard.refetch(); risks.refetch(); }} />}
 
-      <Card title="Реестр информационных рисков">
+      <Card title={t('infra.rgRegisterTitle')}>
         <DataTable
-          columns={columns}
+          columns={columns()}
           rows={risks.data?.items}
           rowKey={(r) => r.id}
           loading={risks.isLoading}
-          empty="Риски пока не зарегистрированы"
+          empty={t('infra.rgRegisterEmpty')}
         />
       </Card>
 
       <div className="grid-2">
-        <Card title="Ландшафт информационных рисков">
+        <Card title={t('infra.rgLandscapeTitle')}>
           <div className="kv kv--counts" data-testid="risk-landscape">
             {landscape.map((row) => (
               <div className="kv__row" key={row.band}>
@@ -61,11 +62,9 @@ export function RisksPage() {
               </div>
             ))}
           </div>
-          <p className="small muted">
-            Считаются все риски реестра, включая принятые и закрытые, как в карточке «Всего рисков». Уровень — по последней оценке; риски без оценки вынесены в отдельную строку.
-          </p>
+          <p className="small muted">{t('infra.rgLandscapeNote')}</p>
         </Card>
-        <Card title="Состояние реестра">
+        <Card title={t('infra.rgRegisterState')}>
           <div className="kv kv--counts">
             {Object.entries(dashboard.data?.by_status ?? {}).map(([status, count]) => (
               <div className="kv__row" key={status}><span><StatusBadge status={status} /></span><strong>{count}</strong></div>
@@ -74,9 +73,9 @@ export function RisksPage() {
         </Card>
         {/* Блок «Моделирование информационных рисков» скрыт: в контракте 0.22.0 нет серверного расчёта «до/после»
             без сохранения и отдельного подтверждения применения (RSK 04). Вернуть, когда появятся. */}
-        <Card title="План реагирования">
-          <p>Меры связаны с рисками, имеют тип ответа, владельца, срок, статус и доказательство выполнения.</p>
-          <p className="muted">Открыто: {dashboard.data?.open_actions ?? '—'} · просрочено: {dashboard.data?.overdue_actions ?? '—'}</p>
+        <Card title={t('infra.rgPlanTitle')}>
+          <p>{t('infra.rgPlanText')}</p>
+          <p className="muted">{t('infra.rgPlanCounts', { open: dashboard.data?.open_actions ?? '—', overdue: dashboard.data?.overdue_actions ?? '—' })}</p>
         </Card>
       </div>
 

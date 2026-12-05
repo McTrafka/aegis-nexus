@@ -5,6 +5,7 @@
 // по типизированным RunRead обоих запусков; разбивка по компонентам и сервисам — по результатам.
 
 import type { RunRead } from '../api/types';
+import { t } from '../i18n/core';
 import { num, pick, type NormalizedResult } from './result';
 
 export interface Delta {
@@ -44,36 +45,36 @@ const s = (v: unknown) => (v === null || v === undefined ? null : String(v));
 /** Проверка совместимости и paired по полям RunRead. */
 export function checkPairing(base: RunRead, treat: RunRead): { pairing: PairingCheck[]; paired: boolean; issues: ComparisonIssue[] } {
   const issues: ComparisonIssue[] = [];
-  if (base.control_set_id) issues.push({ level: 'error', message: 'Baseline-запуск выполнен с Control Set. Для baseline выберите запуск без контролей.' });
-  if (!treat.control_set_id) issues.push({ level: 'error', message: 'Treated-запуск выполнен без Control Set.' });
-  if (base.id === treat.id) issues.push({ level: 'error', message: 'Выбран один и тот же запуск.' });
-  if (base.status !== 'completed' || treat.status !== 'completed') issues.push({ level: 'error', message: 'Оба запуска должны быть завершены.' });
+  if (base.control_set_id) issues.push({ level: 'error', message: t('sim.cmBaseWithCs') });
+  if (!treat.control_set_id) issues.push({ level: 'error', message: t('sim.cmTreatNoCs') });
+  if (base.id === treat.id) issues.push({ level: 'error', message: t('sim.cmSameRun') });
+  if (base.status !== 'completed' || treat.status !== 'completed') issues.push({ level: 'error', message: t('sim.cmNotCompleted') });
 
   const rows: Array<Omit<PairingCheck, 'match'>> = [
-    { key: 'model_id', label: 'Инфраструктурная модель', baseline: base.model_id, treated: treat.model_id },
-    { key: 'scenario_version_id', label: 'Версия сценария', baseline: base.scenario_version_id, treated: treat.scenario_version_id },
-    { key: 'parameter_set_version_id', label: 'Версия набора параметров', baseline: base.parameter_set_version_id, treated: treat.parameter_set_version_id },
-    { key: 'mode', label: 'Режим', baseline: base.mode, treated: treat.mode },
-    { key: 'master_seed', label: 'Главный seed', baseline: s(base.master_seed), treated: s(treat.master_seed) },
-    { key: 'iteration_count', label: 'Итерации', baseline: s(base.iteration_count), treated: s(treat.iteration_count) },
-    { key: 'simulator_version', label: 'Версия симулятора', baseline: base.simulator_version, treated: treat.simulator_version },
-    { key: 'impact_method_version', label: 'Версия метода оценки последствий', baseline: base.impact_method_version, treated: treat.impact_method_version },
+    { key: 'model_id', label: t('sim.cmRowModel'), baseline: base.model_id, treated: treat.model_id },
+    { key: 'scenario_version_id', label: t('sim.cmRowScenario'), baseline: base.scenario_version_id, treated: treat.scenario_version_id },
+    { key: 'parameter_set_version_id', label: t('sim.cmRowParams'), baseline: base.parameter_set_version_id, treated: treat.parameter_set_version_id },
+    { key: 'mode', label: t('sim.cmRowMode'), baseline: base.mode, treated: treat.mode },
+    { key: 'master_seed', label: t('sim.cmRowSeed'), baseline: s(base.master_seed), treated: s(treat.master_seed) },
+    { key: 'iteration_count', label: t('sim.cmRowIter'), baseline: s(base.iteration_count), treated: s(treat.iteration_count) },
+    { key: 'simulator_version', label: t('sim.cmRowSim'), baseline: base.simulator_version, treated: treat.simulator_version },
+    { key: 'impact_method_version', label: t('sim.cmRowImpactMethod'), baseline: base.impact_method_version, treated: treat.impact_method_version },
   ];
-  // совпадение — по исходным кодам; показывается режим по-русски
-  const MODE_LABEL: Record<string, string> = { deterministic: 'детерминированный', monte_carlo: 'метод Монте-Карло' };
+  // совпадение — по исходным кодам; режим показывается на языке интерфейса
+  const MODE_LABEL: Record<string, string> = { deterministic: t('sim.cmModeDet'), monte_carlo: t('sim.cmModeMc') };
   const shown = (key: string, v: string | null): string | null => (key === 'mode' && v ? MODE_LABEL[v] ?? v : v);
   const pairing = rows.map((r) => ({ ...r, match: r.baseline === r.treated, baseline: shown(r.key, r.baseline), treated: shown(r.key, r.treated) }));
 
   const critical = new Set(['model_id', 'scenario_version_id', 'parameter_set_version_id']);
   const incompatible = pairing.filter((p) => critical.has(p.key) && !p.match);
   if (incompatible.length) {
-    issues.push({ level: 'error', message: `Запуски несовместимы: различаются ${incompatible.map((p) => p.label.toLowerCase()).join(', ')}.` });
+    issues.push({ level: 'error', message: t('sim.cmIncompatible', { list: incompatible.map((p) => p.label.toLowerCase()).join(', ') }) });
   }
   const paired = pairing.every((p) => p.match);
   if (!paired) {
     issues.push({
       level: 'warning',
-      message: 'Сравнение не является paired: seed или входные параметры не совпадают. Разница может отражать случайную вариацию, а не эффект контролей.',
+      message: t('sim.cmNotPaired'),
     });
   }
   return { pairing, paired, issues };

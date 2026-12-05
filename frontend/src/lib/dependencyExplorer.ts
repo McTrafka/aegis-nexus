@@ -2,6 +2,7 @@
 // Семантика связи (DependencyRead): dependent_id зависит от provider_id — отказ поставщика
 // распространяется на потребителя. Всё считается по связям модели, без вероятностей и сценария.
 
+import { compareText, t } from '../i18n/core';
 import type { BusinessServiceRead, ComponentRead, DependencyRead } from '../api/types';
 
 type Edge = Pick<DependencyRead, 'provider_id' | 'dependent_id'>;
@@ -104,14 +105,7 @@ function hasCycle<E extends Edge>(root: string, reachable: ReadonlySet<string>, 
   return false;
 }
 
-export const levelTitle = (level: number): string => {
-  if (level <= 1) return 'Напрямую';
-  const n = level - 1;
-  const m10 = n % 10;
-  const m100 = n % 100;
-  const word = m10 === 1 && m100 !== 11 ? 'звено' : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? 'звена' : 'звеньев';
-  return `Через ${n} ${word}`;
-};
+export const levelTitle = (level: number): string => (level <= 1 ? t('infra.depDirect') : t('infra.depViaLinks', { n: level - 1 }));
 
 // --- список активов ---------------------------------------------------------------------
 
@@ -125,12 +119,12 @@ export type CriticalityFilter = 'critical_high' | 'critical' | 'high' | 'medium'
 export const DEFAULT_FILTER: CriticalityFilter = 'critical_high';
 
 export const FILTERS: ReadonlyArray<{ id: CriticalityFilter; label: string }> = [
-  { id: 'critical_high', label: 'Критичные' },
-  { id: 'critical', label: 'Критический' },
-  { id: 'high', label: 'Высокий' },
-  { id: 'medium', label: 'Средний' },
-  { id: 'low', label: 'Низкий' },
-  { id: 'all', label: 'Все' },
+  { id: 'critical_high', get label() { return t('infra.depFilterCriticalHigh'); } },
+  { id: 'critical', get label() { return t('infra.depFilterCritical'); } },
+  { id: 'high', get label() { return t('infra.depFilterHigh'); } },
+  { id: 'medium', get label() { return t('infra.depFilterMedium'); } },
+  { id: 'low', get label() { return t('infra.depFilterLow'); } },
+  { id: 'all', get label() { return t('infra.depFilterAll'); } },
 ];
 
 export function matchesFilter(criticality: string, f: CriticalityFilter): boolean {
@@ -172,7 +166,7 @@ export function listAssets(
     .filter((c) => matchesFilter(c.criticality, opts.filter ?? DEFAULT_FILTER))
     .filter((c) => !q || c.name.toLowerCase().includes(q) || c.external_key.toLowerCase().includes(q))
     .map((asset) => ({ asset, counts: counts.get(asset.id)! }))
-    .sort((a, b) => rank(a.asset.criticality) - rank(b.asset.criticality) || b.counts.downstream - a.counts.downstream || a.asset.name.localeCompare(b.asset.name, 'ru'));
+    .sort((a, b) => rank(a.asset.criticality) - rank(b.asset.criticality) || b.counts.downstream - a.counts.downstream || compareText(a.asset.name, b.asset.name));
 }
 
 // --- бизнес-сервисы ----------------------------------------------------------------------
@@ -206,6 +200,6 @@ export function servicesForAsset(
     if (assetIds.length) indirect.push({ service, assetIds });
   }
   const byName = (a: { service: BusinessServiceRead }, b: { service: BusinessServiceRead }) =>
-    rank(a.service.criticality) - rank(b.service.criticality) || a.service.name.localeCompare(b.service.name, 'ru');
+    rank(a.service.criticality) - rank(b.service.criticality) || compareText(a.service.name, b.service.name);
   return { direct: direct.sort(byName), indirect: indirect.sort(byName) };
 }

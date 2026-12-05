@@ -4,6 +4,8 @@
 // Нормализатор принимает несколько правдоподобных форм и сводит их к одной модели
 // для экранов. При известной схеме OpenAPI правьте только этот файл.
 
+import { t } from '../i18n/core';
+
 export interface ComponentState {
   id: string;
   name: string;
@@ -342,7 +344,7 @@ export function normalizeResult(raw: unknown): NormalizedResult {
     stdDev: num(pick(r, 'std', 'std_dev', 'stddev', 'statistics.std', 'statistics.std_dev', 'summary.std')),
     rto: num(pick(r, 'rto', 'rto_hours', 'recovery.rto', 'summary.rto')),
     rpo: num(pick(r, 'rpo', 'rpo_hours', 'recovery.rpo', 'summary.rpo')),
-    timeUnit: str(pick(r, 'time_unit', 'recovery.unit')) ?? 'ч',
+    timeUnit: str(pick(r, 'time_unit', 'recovery.unit')) ?? t('shell.unitHours'),
     components,
     services,
     meanImpactedComponents: num(pick(r, 'aggregates.mean_impacted_component_count')),

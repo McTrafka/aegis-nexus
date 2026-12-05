@@ -19,6 +19,7 @@ import type { CascadeStep, ComponentState, HistogramBin, Quantiles, ServiceImpac
 import type { ItemDelta } from '../lib/compare';
 import { formatNumber, formatPercent, shortId } from '../lib/format';
 import { truncateLabel } from '../lib/names';
+import { t } from '../i18n/core';
 import { EmptyState } from './ui';
 
 export const PALETTE = {
@@ -56,7 +57,7 @@ function ChartFrame({ height = 260, children, label }: { height?: number; childr
 }
 
 export function DistributionChart({ bins, quantiles }: { bins: HistogramBin[]; quantiles: Quantiles | null }) {
-  if (!bins.length) return <EmptyState>Распределение не передано сервером (доступно для режима метода Монте-Карло).</EmptyState>;
+  if (!bins.length) return <EmptyState>{t('sim.chDistEmpty')}</EmptyState>;
   const data = bins.map((b) => ({ ...b, mid: (b.from + b.to) / 2 }));
   const nearest = (v: number | null | undefined) => {
     if (v === null || v === undefined) return null;
@@ -69,12 +70,12 @@ export function DistributionChart({ bins, quantiles }: { bins: HistogramBin[]; q
     ['p95', quantiles?.p95, PALETTE.red],
   ];
   return (
-    <ChartFrame label="Распределение показателя последствий по повторам расчёта">
+    <ChartFrame label={t('sim.chDistLabel')}>
       <BarChart data={data} margin={{ top: 16, right: 12, left: 0, bottom: 4 }}>
         <CartesianGrid stroke={PALETTE.grid} vertical={false} />
         <XAxis dataKey="label" {...axisProps} interval="preserveStartEnd" minTickGap={24} />
         <YAxis {...axisProps} allowDecimals={false} width={44} />
-        <Tooltip {...tooltipProps(56)} formatter={(v: number) => [v, 'итераций']} labelFormatter={(l) => `Impact ${l}`} />
+        <Tooltip {...tooltipProps(56)} formatter={(v: number) => [v, t('sim.chIterations')]} labelFormatter={(l) => t('sim.chImpactLabel', { l: String(l) })} />
         <Bar dataKey="count" fill={PALETTE.teal} radius={[3, 3, 0, 0]} isAnimationActive={false} />
         {marks.map(([name, v, color]) => {
           const x = nearest(v);
@@ -90,14 +91,14 @@ export function ContributionChart({ components }: { components: ComponentState[]
     .filter((c) => c.contribution !== null)
     .sort((a, b) => (b.contribution ?? 0) - (a.contribution ?? 0))
     .slice(0, 15);
-  if (!data.length) return <EmptyState>Вклад компонентов в риск не передан.</EmptyState>;
+  if (!data.length) return <EmptyState>{t('sim.chContribEmpty')}</EmptyState>;
   return (
-    <ChartFrame height={Math.max(180, data.length * 28 + 40)} label="Вклад компонентов в риск">
+    <ChartFrame height={Math.max(180, data.length * 28 + 40)} label={t('sim.chContribLabel')}>
       <BarChart data={data} layout="vertical" margin={{ top: 4, right: 24, left: 8, bottom: 4 }}>
         <CartesianGrid stroke={PALETTE.grid} horizontal={false} />
         <XAxis type="number" {...axisProps} />
         <YAxis type="category" dataKey="name" {...axisProps} width={150} />
-        <Tooltip {...tooltipProps(182)} formatter={(v: number) => [formatNumber(v, 3), 'вклад']} />
+        <Tooltip {...tooltipProps(182)} formatter={(v: number) => [formatNumber(v, 3), t('sim.chContribTip')]} />
         <Bar dataKey="contribution" fill={PALETTE.blue} radius={[0, 3, 3, 0]} isAnimationActive={false} />
       </BarChart>
     </ChartFrame>
@@ -128,17 +129,17 @@ function SlantedTick({ x = 0, y = 0, payload }: { x?: number; y?: number; payloa
 /** Названия сервисов приходят уже разрешёнными (см. withServiceNames); id — только в подсказке. */
 export function AvailabilityChart({ services }: { services: ServiceImpact[] }) {
   const data = services.filter((s) => s.availability !== null).map((s) => ({ id: s.id, name: s.name, pct: (s.availability ?? 0) * 100, raw: s.availability ?? 0 }));
-  if (!data.length) return <EmptyState>Доступность бизнес-сервисов не передана.</EmptyState>;
+  if (!data.length) return <EmptyState>{t('sim.chAvailEmpty')}</EmptyState>;
   const min = Math.max(0, Math.floor(Math.min(...data.map((d) => d.pct)) - 2));
   return (
-    <ChartFrame height={300} label="Доступность бизнес-сервисов">
+    <ChartFrame height={300} label={t('sim.chAvailLabel')}>
       <BarChart data={data} margin={{ top: 12, right: 12, left: 0, bottom: 4 }}>
         <CartesianGrid stroke={PALETTE.grid} vertical={false} />
         <XAxis dataKey="name" {...axisProps} interval={0} height={84} tick={<SlantedTick />} />
         <YAxis {...axisProps} domain={[min, 100]} width={60} unit="%" />
         <Tooltip
           {...tooltipProps(60)}
-          formatter={(v: number) => [formatPercent(v, 3), 'доступность']}
+          formatter={(v: number) => [formatPercent(v, 3), t('sim.chAvailTip')]}
           labelFormatter={(l, payload) => {
             const id = (payload?.[0]?.payload as { id?: string } | undefined)?.id;
             return id && id !== l ? `${String(l)} (${id})` : String(l);
@@ -153,17 +154,17 @@ export function AvailabilityChart({ services }: { services: ServiceImpact[] }) {
 }
 
 export function CascadeChart({ steps }: { steps: CascadeStep[] }) {
-  if (!steps.length) return <EmptyState>Каскад событий не передан.</EmptyState>;
+  if (!steps.length) return <EmptyState>{t('sim.chCascadeEmpty')}</EmptyState>;
   return (
-    <ChartFrame label="Каскад событий по шагам">
+    <ChartFrame label={t('sim.chCascadeLabel')}>
       <LineChart data={steps} margin={{ top: 12, right: 12, left: 0, bottom: 4 }}>
         <CartesianGrid stroke={PALETTE.grid} vertical={false} />
-        <XAxis dataKey="step" {...axisProps} label={{ value: 'шаг', fill: PALETTE.axis, fontSize: 11, position: 'insideBottomRight', offset: -2 }} />
+        <XAxis dataKey="step" {...axisProps} label={{ value: t('sim.chStepAxis'), fill: PALETTE.axis, fontSize: 11, position: 'insideBottomRight', offset: -2 }} />
         <YAxis {...axisProps} allowDecimals={false} width={40} />
-        <Tooltip {...tooltipProps(52)} labelFormatter={(l) => `Шаг ${l}`} />
+        <Tooltip {...tooltipProps(52)} labelFormatter={(l) => t('sim.chStep', { l: String(l) })} />
         <Legend wrapperStyle={{ color: PALETTE.axis, fontSize: 12 }} />
-        <Line type="monotone" dataKey="failed" name="отказы" stroke={PALETTE.red} strokeWidth={2} dot={false} isAnimationActive={false} />
-        <Line type="monotone" dataKey="events" name="события" stroke={PALETTE.teal} strokeWidth={2} dot={false} isAnimationActive={false} />
+        <Line type="monotone" dataKey="failed" name={t('sim.chFailures')} stroke={PALETTE.red} strokeWidth={2} dot={false} isAnimationActive={false} />
+        <Line type="monotone" dataKey="events" name={t('sim.chEvents')} stroke={PALETTE.teal} strokeWidth={2} dot={false} isAnimationActive={false} />
       </LineChart>
     </ChartFrame>
   );
@@ -171,7 +172,7 @@ export function CascadeChart({ steps }: { steps: CascadeStep[] }) {
 
 export function ReductionChart({ items, title }: { items: Array<Pick<ItemDelta, 'name' | 'baseline' | 'treated'> & { id?: string }>; title: string }) {
   const data = items.filter((i) => i.baseline !== null || i.treated !== null).slice(0, 20);
-  if (!data.length) return <EmptyState>Нет данных для сравнения.</EmptyState>;
+  if (!data.length) return <EmptyState>{t('sim.chNoCompare')}</EmptyState>;
   return (
     <ChartFrame height={Math.max(220, data.length * 34 + 60)} label={title}>
       <BarChart data={data} layout="vertical" margin={{ top: 4, right: 24, left: 8, bottom: 4 }}>
@@ -187,8 +188,8 @@ export function ReductionChart({ items, title }: { items: Array<Pick<ItemDelta, 
           }}
         />
         <Legend wrapperStyle={{ color: PALETTE.axis, fontSize: 12 }} />
-        <Bar dataKey="baseline" name="Без мер" fill={PALETTE.baseline} radius={[0, 3, 3, 0]} isAnimationActive={false} />
-        <Bar dataKey="treated" name="С мерами" fill={PALETTE.treated} radius={[0, 3, 3, 0]} isAnimationActive={false} />
+        <Bar dataKey="baseline" name={t('sim.chNoControls')} fill={PALETTE.baseline} radius={[0, 3, 3, 0]} isAnimationActive={false} />
+        <Bar dataKey="treated" name={t('sim.chWithControls')} fill={PALETTE.treated} radius={[0, 3, 3, 0]} isAnimationActive={false} />
       </BarChart>
     </ChartFrame>
   );

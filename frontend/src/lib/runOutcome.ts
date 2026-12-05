@@ -8,11 +8,14 @@
 // защиты здесь не утверждается: она определяется только сравнением сопоставимой пары запусков.
 
 import type { RunRead } from '../api/types';
+import { compareText, getLang, t } from '../i18n/core';
 import { formatMinutes } from './format';
 import { isComparablePair } from './overview';
 import type { NormalizedResult } from './result';
 
+/** Русский текст-заглушка; в интерфейсе (и при сравнении названий) используйте assetNameUnavailable(). */
 export const ASSET_NAME_UNAVAILABLE = 'Название актива недоступно';
+export const assetNameUnavailable = () => t('sim.roAssetUnavailable');
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -34,19 +37,14 @@ export function withComponentNames(
     components: result.components.map((component) => {
       const name = readableAssetName(names.get(component.id), component.id)
         ?? readableAssetName(component.name, component.id)
-        ?? ASSET_NAME_UNAVAILABLE;
+        ?? assetNameUnavailable();
       return { ...component, name };
     }),
   };
 }
 
-const plural = (n: number, one: string, few: string, many: string) => {
-  const n10 = n % 10;
-  const n100 = n % 100;
-  if (n10 === 1 && n100 !== 11) return one;
-  if (n10 >= 2 && n10 <= 4 && (n100 < 12 || n100 > 14)) return few;
-  return many;
-};
+/** Десятичный разделитель по языку интерфейса: «8,7» (ru, kk) или «8.7» (en). */
+const decimal = (s: string) => (getLang() === 'en' ? s : s.replace('.', ','));
 
 export type RunStage = 'preparing' | 'running' | 'cancelling' | 'completed' | 'failed' | 'cancelled' | 'unknown';
 
@@ -70,13 +68,13 @@ export function runStage(status: string | null | undefined): RunStage {
 }
 
 export const STAGE_TEXT: Record<RunStage, { title: string; text: string; tone: 'info' | 'ok' | 'warn' | 'error' }> = {
-  preparing: { title: 'Подготовка', text: 'Запуск принят и ожидает начала расчёта.', tone: 'info' },
-  running: { title: 'Выполняется', text: 'Идёт расчёт на цифровой модели инфраструктуры.', tone: 'info' },
-  cancelling: { title: 'Отменяется', text: 'Запрошена отмена — расчёт останавливается.', tone: 'warn' },
-  completed: { title: 'Завершено', text: 'Расчёт завершён, результат готов.', tone: 'ok' },
-  failed: { title: 'Ошибка', text: 'Расчёт завершился ошибкой, результат не сформирован.', tone: 'error' },
-  cancelled: { title: 'Отменено', text: 'Запуск отменён, результат не сформирован.', tone: 'warn' },
-  unknown: { title: 'Состояние неизвестно', text: 'Сервер вернул состояние, которое интерфейс не распознаёт.', tone: 'warn' },
+  preparing: { get title() { return t('sim.roStPreparingTitle'); }, get text() { return t('sim.roStPreparingText'); }, tone: 'info' },
+  running: { get title() { return t('sim.roStRunningTitle'); }, get text() { return t('sim.roStRunningText'); }, tone: 'info' },
+  cancelling: { get title() { return t('sim.roStCancellingTitle'); }, get text() { return t('sim.roStCancellingText'); }, tone: 'warn' },
+  completed: { get title() { return t('sim.roStCompletedTitle'); }, get text() { return t('sim.roStCompletedText'); }, tone: 'ok' },
+  failed: { get title() { return t('sim.roStFailedTitle'); }, get text() { return t('sim.roStFailedText'); }, tone: 'error' },
+  cancelled: { get title() { return t('sim.roStCancelledTitle'); }, get text() { return t('sim.roStCancelledText'); }, tone: 'warn' },
+  unknown: { get title() { return t('sim.roStUnknownTitle'); }, get text() { return t('sim.roStUnknownText'); }, tone: 'warn' },
 };
 
 export const isStageActive = (s: RunStage) => s === 'preparing' || s === 'running' || s === 'cancelling';
@@ -88,7 +86,7 @@ export function runProgress(run: Pick<RunRead, 'progress_percent' | 'iterations_
 } {
   const p = run.progress_percent;
   const percent = typeof p === 'number' && Number.isFinite(p) ? Math.max(0, Math.min(100, p)) : null;
-  const iterations = run.iteration_count !== null && run.iteration_count > 0 ? `${run.iterations_completed ?? 0} из ${run.iteration_count}` : null;
+  const iterations = run.iteration_count !== null && run.iteration_count > 0 ? t('sim.roIterOf', { done: run.iterations_completed ?? 0, total: run.iteration_count }) : null;
   return { percent, iterations };
 }
 
@@ -177,13 +175,13 @@ export function failureFrequencies(r: NormalizedResult): FrequentFailure[] | nul
   return known
     .filter((c) => (c.failureProbability ?? 0) > 0)
     .map((c) => ({ id: c.id, name: c.name, share: c.failureProbability as number }))
-    .sort((a, b) => b.share - a.share || a.name.localeCompare(b.name, 'ru'));
+    .sort((a, b) => b.share - a.share || compareText(a.name, b.name));
 }
 
 /** Доля повторов в процентах: «8,7 %», «12 %». */
 export function shareText(share: number): string {
   const v = share * 100;
-  return `${v >= 10 || v === 0 ? Math.round(v) : v.toFixed(1).replace('.', ',')} %`;
+  return `${v >= 10 || v === 0 ? Math.round(v) : decimal(v.toFixed(1))} %`;
 }
 
 export function assetStatements(r: NormalizedResult): string[] {
@@ -191,28 +189,28 @@ export function assetStatements(r: NormalizedResult): string[] {
   if (st.total === 0) return [];
   const freq = failureFrequencies(r);
   if (freq) {
-    if (!freq.length) return ['Ни в одном из повторов расчёта активы модели не отказали.'];
+    if (!freq.length) return [t('sim.roNoFailuresMc')];
     const lines: string[] = [];
     const mean = r.meanImpactedComponents;
     if (mean !== null && mean !== undefined) {
-      lines.push(`В среднем за один повтор затрагивается ${String(Math.round(mean * 10) / 10).replace('.', ',')} ${plural(Math.max(1, Math.ceil(mean)), 'актив', 'актива', 'активов')} модели.`);
+      lines.push(t('sim.roMeanImpacted', { n: decimal(String(Math.round(mean * 10) / 10)), k: Math.max(1, Math.ceil(mean)) }));
     }
-    const head = freq.slice(0, 3).map((f) => `${f.name} (${shareText(f.share)} повторов)`).join(', ');
-    lines.push(`Хотя бы в одном повторе ${plural(freq.length, 'отказал', 'отказали', 'отказали')} ${freq.length} ${plural(freq.length, 'актив', 'актива', 'активов')}; чаще всего: ${head}.`);
+    const head = freq.slice(0, 3).map((f) => t('sim.roFreqItem', { name: f.name, share: shareText(f.share) })).join(', ');
+    lines.push(t('sim.roFreqLine', { k: freq.length, head }));
     return lines;
   }
-  if (st.unknown === st.total) return ['Сервер не передал состояния активов модели.'];
+  if (st.unknown === st.total) return [t('sim.roNoStates')];
   const lines: string[] = [];
   if (st.affected.length) {
     const head = st.affected.slice(0, 3).map((a) => a.name).join(', ');
     const n = st.affected.length;
-    lines.push(`Затронуто ${n} ${plural(n, 'актив', 'актива', 'активов')} модели: ${head}${n > 3 ? ` и ещё ${n - 3}` : ''}.`);
+    lines.push(t('sim.roAffected', { n, head, more: n > 3 ? t('sim.roAndMore', { n: n - 3 }) : '' }));
   } else if (st.unknown === 0) {
-    lines.push('По данным расчёта ни один актив модели не перешёл в нерабочее состояние.');
+    lines.push(t('sim.roNoneAffected'));
   } else {
-    lines.push('Среди активов с переданным состоянием затронутых нет.');
+    lines.push(t('sim.roNoneAffectedKnown'));
   }
-  if (st.unknown > 0) lines.push(`Состояние ${st.unknown} ${plural(st.unknown, 'актива', 'активов', 'активов')} сервером не передано.`);
+  if (st.unknown > 0) lines.push(t('sim.roUnknownStates', { n: st.unknown }));
   return lines;
 }
 
@@ -237,7 +235,7 @@ export function servicesWithData(r: NormalizedResult, names?: ReadonlyMap<string
     .filter((s) => s.availability !== null || s.impact !== null)
     .map((s) => {
       const known = names?.get(s.id) ?? readableAssetName(s.name, s.id);
-      const name = known ?? (s.rto !== null ? `Бизнес-сервис с целевым RTO ${formatMinutes(s.rto)}` : 'Бизнес-сервис');
+      const name = known ?? (s.rto !== null ? t('sim.roServiceRto', { rto: formatMinutes(s.rto) }) : t('sim.roService'));
       return { id: s.id, name, availability: s.availability, impact: s.impact, rto: s.rto, rpo: s.rpo, recoveryMinutes: s.recoveryMinutes, dataLossMinutes: s.dataLossMinutes, hadImpact: s.hadImpact };
     })
     .sort((a, b) => (a.availability ?? 1) - (b.availability ?? 1));
@@ -248,7 +246,7 @@ export function warningText(w: string): string {
   const m = /^(\d+) control effect\(s\) matched no scenario parameter$/.exec(w.trim());
   if (m) {
     const n = Number(m[1]);
-    return `${n} ${plural(n, 'эффект', 'эффекта', 'эффектов')} из набора мер защиты относятся к активам, которых нет в этом сценарии, — на этот результат они не влияют.`;
+    return t('sim.roWarnNoMatch', { n });
   }
   return w;
 }
@@ -266,12 +264,12 @@ export function availableMetrics(r: NormalizedResult): Metric[] {
   const add = (key: string, label: string, v: number | null | undefined, hint: string) => {
     if (typeof v === 'number' && Number.isFinite(v)) out.push({ key, label, value: v, hint });
   };
-  add('impact', 'Показатель последствий', r.impactScore, 'Расчётная тяжесть последствий атаки для модели: учитывает отказавшие активы, их критичность и бизнес-сервисы. 0 — последствий нет, чем больше — тем тяжелее.');
-  add('p50', 'Типичный исход (p50)', r.quantiles?.p50, 'Половина смоделированных исходов не тяжелее этого значения.');
-  add('p90', 'Неблагоприятный исход (p90)', r.quantiles?.p90, '9 из 10 смоделированных исходов не тяжелее этого значения.');
-  add('p95', 'Тяжёлый исход (p95)', r.quantiles?.p95, '19 из 20 смоделированных исходов не тяжелее этого значения.');
-  add('rto', 'Время восстановления (RTO)', r.rto, 'Время восстановления по результату расчёта.');
-  add('rpo', 'Допустимая потеря данных (RPO)', r.rpo, 'Потеря данных по результату расчёта.');
+  add('impact', t('sim.roMImpact'), r.impactScore, t('sim.roMImpactHint'));
+  add('p50', t('sim.roMP50'), r.quantiles?.p50, t('sim.roMP50Hint'));
+  add('p90', t('sim.roMP90'), r.quantiles?.p90, t('sim.roMP90Hint'));
+  add('p95', t('sim.roMP95'), r.quantiles?.p95, t('sim.roMP95Hint'));
+  add('rto', t('sim.roMRto'), r.rto, t('sim.roMRtoHint'));
+  add('rpo', t('sim.roMRpo'), r.rpo, t('sim.roMRpoHint'));
   return out;
 }
 
@@ -295,18 +293,18 @@ export function outcomeSummary(
 ): OutcomeSummary {
   const lines: string[] = [];
   const services = servicesWithData(r);
-  if (r.impactScore !== null) lines.push(`Сценарий «${names.scenario}» на модели даёт показатель последствий ${fmt(r.impactScore)}.`);
+  if (r.impactScore !== null) lines.push(t('sim.roSumImpact', { name: names.scenario, v: fmt(r.impactScore) }));
   const p50 = r.quantiles?.p50 ?? null;
   const p90 = r.quantiles?.p90 ?? null;
-  if (p50 !== null && p90 !== null) lines.push(`Разброс исходов: типичный ${fmt(p50)}, неблагоприятный (p90) ${fmt(p90)}.`);
+  if (p50 !== null && p90 !== null) lines.push(t('sim.roSumSpread', { p50: fmt(p50), p90: fmt(p90) }));
   lines.push(...assetStatements(r));
-  if (services.length) lines.push(`Последствия рассчитаны для ${services.length} ${plural(services.length, 'бизнес-сервиса', 'бизнес-сервисов', 'бизнес-сервисов')}.`);
-  if (!lines.length) lines.push('Сервер не передал показателей для краткого вывода — подробности доступны в технической консоли.');
+  if (services.length) lines.push(t('sim.roSumServices', { n: services.length }));
+  if (!lines.length) lines.push(t('sim.roSumNoMetrics'));
 
   const measures = run.control_set_id
-    ? `Применялся набор мер защиты «${names.controlSet ?? 'набор мер'}». Насколько меры снижают последствия, показывает только сравнение с сопоставимым запуском без мер.`
-    : 'Меры защиты не применялись: это исходный уровень для сравнения.';
-  const synthetic = 'Это расчёт на цифровой модели инфраструктуры, а не реальный инцидент. Реальные атаки не выполнялись, рабочие системы не затрагивались.';
+    ? t('sim.roMeasuresApplied', { name: names.controlSet ?? t('sim.roControlSetFallback') })
+    : t('sim.roMeasuresNone');
+  const synthetic = t('sim.roSynthetic');
   return { lines, measures, synthetic };
 }
 
@@ -316,8 +314,8 @@ export function outcomeSummary(
 export function counterpartFor(run: RunRead, runs: readonly RunRead[]): { baseline: RunRead; treated: RunRead } | null {
   const others = runs.filter((r) => r.id !== run.id).sort((a, b) => b.created_at.localeCompare(a.created_at));
   if (run.control_set_id === null) {
-    const t = others.find((x) => isComparablePair(run, x));
-    return t ? { baseline: run, treated: t } : null;
+    const tr = others.find((x) => isComparablePair(run, x));
+    return tr ? { baseline: run, treated: tr } : null;
   }
   const b = others.find((x) => isComparablePair(x, run));
   return b ? { baseline: b, treated: run } : null;

@@ -10,6 +10,7 @@ import { Card, ConfirmDialog, DateTime, Field, Id, KeyValue, Notice, PageHeader,
 import { useToast } from '../components/Toast';
 import { normalizeCascade, normalizeResult } from '../lib/result';
 import { withComponentNames } from '../lib/runOutcome';
+import { t } from '../i18n/core';
 
 export function RunDetailPage() {
   const { id = '' } = useParams();
@@ -44,18 +45,18 @@ export function RunDetailPage() {
   return (
     <>
       <PageHeader
-        title={`Запуск ${r.id.slice(0, 8)}`}
-        subtitle={<><Link to="/console/simulation/runs">Запуски</Link> / {r.mode === 'deterministic' ? 'пошаговый расчёт' : 'вероятностный расчёт'} / {r.control_set_id ? 'с мерами защиты' : 'без мер защиты'}</>}
+        title={t('sim.rdTitle', { id: r.id.slice(0, 8) })}
+        subtitle={<><Link to="/console/simulation/runs">{t('sim.rdRuns')}</Link> / {r.mode === 'deterministic' ? t('sim.ovModeDet') : t('sim.ovModeProb')} / {r.control_set_id ? t('sim.ovWithControls') : t('sim.ovNoControls')}</>}
         actions={
           <>
             {completed && (
-              <Link className="btn" to={r.control_set_id ? `/console/simulation/compare?treated=${r.id}` : `/console/simulation/compare?baseline=${r.id}`}>Сравнить</Link>
+              <Link className="btn" to={r.control_set_id ? `/console/simulation/compare?treated=${r.id}` : `/console/simulation/compare?baseline=${r.id}`}>{t('sim.rdCompare')}</Link>
             )}
             {completed && can('POST /api/v1/simulation-runs/{run_id}/publication/approve') && (
-              <button type="button" className="btn" onClick={() => setConfirm('approve')}>Утвердить публикацию</button>
+              <button type="button" className="btn" onClick={() => setConfirm('approve')}>{t('sim.rdApprove')}</button>
             )}
             {canCancel && (
-              <button type="button" className="btn btn--danger-ghost" onClick={() => setConfirm('cancel')} disabled={cancel.isPending}>Отменить запуск</button>
+              <button type="button" className="btn btn--danger-ghost" onClick={() => setConfirm('cancel')} disabled={cancel.isPending}>{t('sim.rdCancel')}</button>
             )}
           </>
         }
@@ -64,37 +65,37 @@ export function RunDetailPage() {
       <Card>
         <div className="run-status">
           <StatusBadge status={r.status} />
-          <span className="muted small" title={r.phase}>этап: {statusText(r.phase)}</span>
-          {active && <ProgressBar value={r.progress_percent} label="Прогресс запуска" />}
-          {active && <span className="muted small">обновляется автоматически</span>}
+          <span className="muted small" title={r.phase}>{t('sim.rdPhase')} {statusText(r.phase)}</span>
+          {active && <ProgressBar value={r.progress_percent} label={t('sim.rdProgress')} />}
+          {active && <span className="muted small">{t('sim.rdAutoUpdate')}</span>}
         </div>
         <ErrorPanel error={cancel.error ?? approve.error} onRetry={() => run.refetch()} compact />
         <KeyValue
           items={[
             ['ID', <Id value={r.id} />],
-            ['Модель', <>{labels.model(r.model_id)} <Id value={r.model_id} /></>],
-            ['Сценарий', <>{labels.scenario(r.scenario_version_id)} <Id value={r.scenario_version_id} /></>],
-            ['Набор параметров', <>{labels.parameterSet(r.parameter_set_version_id)} <Id value={r.parameter_set_version_id} /></>],
-            ['Набор мер', r.control_set_id ? <>{labels.controlSet(r.control_set_id)} <Id value={r.control_set_id} /></> : 'без мер защиты'],
-            ['Число для повтора расчёта (seed)', <span className="mono">{r.master_seed}</span>],
-            ['Итерации', r.iteration_count === null ? '—' : `${r.iterations_completed ?? 0} / ${r.iteration_count}`],
-            ['Текущий шаг', r.current_step ?? '—'],
-            ['Статус проверки', <span title={r.validation_status}>{statusText(r.validation_status)}</span>],
-            ['Версии симулятора и метода оценки последствий', <span className="mono">{r.simulator_version} / {r.impact_method_version}</span>],
-            ['Создан', <DateTime value={r.created_at} />],
-            ['Начат', <DateTime value={r.started_at} />],
-            ['Завершён', <DateTime value={r.finished_at} />],
+            [t('sim.gModel'), <>{labels.model(r.model_id)} <Id value={r.model_id} /></>],
+            [t('sim.gScenario'), <>{labels.scenario(r.scenario_version_id)} <Id value={r.scenario_version_id} /></>],
+            [t('sim.rdParamSet'), <>{labels.parameterSet(r.parameter_set_version_id)} <Id value={r.parameter_set_version_id} /></>],
+            [t('sim.rdControlSet'), r.control_set_id ? <>{labels.controlSet(r.control_set_id)} <Id value={r.control_set_id} /></> : t('sim.ovNoControls')],
+            [t('sim.rdSeed'), <span className="mono">{r.master_seed}</span>],
+            [t('sim.gIterations'), r.iteration_count === null ? '—' : `${r.iterations_completed ?? 0} / ${r.iteration_count}`],
+            [t('sim.rdCurrentStep'), r.current_step ?? '—'],
+            [t('sim.rdValidation'), <span title={r.validation_status}>{statusText(r.validation_status)}</span>],
+            [t('sim.rdVersions'), <span className="mono">{r.simulator_version} / {r.impact_method_version}</span>],
+            [t('sim.gCreated'), <DateTime value={r.created_at} />],
+            [t('sim.rdStarted'), <DateTime value={r.started_at} />],
+            [t('sim.rdFinished'), <DateTime value={r.finished_at} />],
           ]}
         />
       </Card>
 
-      {r.status === 'failed' && <Notice tone="error">Запуск завершился ошибкой{errorText ? `: ${errorText}` : '.'}</Notice>}
-      {r.status === 'cancelled' && <Notice tone="info">Запуск отменён.</Notice>}
-      {r.status === 'cancel_requested' && <Notice tone="warn">Запрошена отмена — ожидаем остановки воркера.</Notice>}
+      {r.status === 'failed' && <Notice tone="error">{errorText ? t('sim.rdFailedWith', { e: errorText }) : t('sim.rdFailedPlain')}</Notice>}
+      {r.status === 'cancelled' && <Notice tone="info">{t('sim.rdCancelled')}</Notice>}
+      {r.status === 'cancel_requested' && <Notice tone="warn">{t('sim.rdCancelRequested')}</Notice>}
 
       {completed &&
         (result.isLoading ? (
-          <Spinner label="Загрузка результата…" />
+          <Spinner label={t('sim.rdLoadingResult')} />
         ) : result.error ? (
           <ErrorPanel error={result.error} onRetry={() => result.refetch()} />
         ) : normalized ? (
@@ -109,30 +110,30 @@ export function RunDetailPage() {
 
       <ConfirmDialog
         open={confirm === 'cancel'}
-        title="Отменить запуск?"
+        title={t('sim.rdCancelTitle')}
         danger
         busy={cancel.isPending}
-        confirmLabel="Отменить запуск"
+        confirmLabel={t('sim.rdCancel')}
         onCancel={() => setConfirm(null)}
-        onConfirm={() => cancel.mutate(undefined, { onSuccess: () => toast('Отмена запрошена', 'info'), onSettled: () => setConfirm(null) })}
+        onConfirm={() => cancel.mutate(undefined, { onSuccess: () => toast(t('sim.rdCancelToast'), 'info'), onSettled: () => setConfirm(null) })}
       >
-        <p>Запуск перейдёт в статус «отменяется», затем — «отменён», когда воркер остановится.</p>
+        <p>{t('sim.rdCancelBody')}</p>
       </ConfirmDialog>
 
       <ConfirmDialog
         open={confirm === 'approve'}
-        title="Утвердить публикацию результата?"
+        title={t('sim.rdApproveTitle')}
         busy={approve.isPending}
-        confirmLabel="Утвердить"
+        confirmLabel={t('sim.rdApproveConfirm')}
         onCancel={() => setConfirm(null)}
         onConfirm={() =>
           approve.mutate(
             { decision_note: note.trim() || null },
-            { onSuccess: () => { toast('Публикация утверждена'); result.refetch(); }, onSettled: () => setConfirm(null) },
+            { onSuccess: () => { toast(t('sim.rdApproveToast')); result.refetch(); }, onSettled: () => setConfirm(null) },
           )
         }
       >
-        <Field label="Комментарий (необязательно, до 2000 символов)" htmlFor="decision-note">
+        <Field label={t('sim.rdNoteLabel')} htmlFor="decision-note">
           <textarea id="decision-note" rows={3} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} />
         </Field>
       </ConfirmDialog>

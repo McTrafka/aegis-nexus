@@ -3,36 +3,39 @@
 // только на train. Результат — агрегаты и checksum; значения датасета не возвращаются.
 
 import type { PrepJobRead, PrepJobStatus, PrepResult } from '../api/types';
+import { lazyRecord, t } from '../i18n/core';
 
-export const PREP_STATUS_LABEL: Record<PrepJobStatus, string> = {
-  queued: 'В очереди',
-  running: 'Выполняется',
-  succeeded: 'Готово',
-  failed: 'Ошибка',
-  cancelled: 'Отменена',
-};
+export const PREP_STATUS_LABEL: Record<PrepJobStatus, string> = lazyRecord<PrepJobStatus>({
+  queued: () => t('ml.psQueued'),
+  running: () => t('ml.psRunning'),
+  succeeded: () => t('ml.psSucceeded'),
+  failed: () => t('ml.psFailed'),
+  cancelled: () => t('ml.psCancelled'),
+});
 
-export const PREP_FAILURE_LABEL: Record<NonNullable<PrepJobRead['failure_code']>, string> = {
-  'checksum_drift.mapping': 'Mapping изменился после постановки задачи',
-  'checksum_drift.profile': 'Профиль датасета изменился',
-  'checksum_drift.policy_snapshot': 'Состояние governance датасета изменилось',
-  'checksum_drift.asset': 'Файл датасета в карантине изменился',
-  'checksum_drift.config': 'Конфигурация подготовки изменилась',
-  'policy.blocked': 'Версия больше не допущена к внешнему обучению',
-  'mapping.not_approved': 'Mapping больше не утверждён',
-  'mapping.unsupported': 'Mapping не поддерживается подготовкой V14.6b',
-  'accounting.row_count_mismatch': 'Число строк не совпало с профилем версии',
-  'accounting.sum_mismatch': 'Строки частей не сходятся с прочитанными',
-  'schema.header_mismatch': 'Заголовок файла не совпадает с профилем',
-  'schema.type_mismatch': 'Значение не соответствует типу колонки',
-  'split.group_overlap': 'Группа попала в несколько частей',
-  'split.min_rows': 'Недостаточно строк в части разбиения',
-  'limits.rows_exceeded': 'Превышен лимит строк',
-  'limits.timeout': 'Превышено время выполнения',
-  'limits.memory': 'Не хватило памяти',
-  lease_expired: 'Worker перестал отвечать (истекла аренда)',
-  internal_error: 'Внутренняя ошибка worker',
-};
+type FailureCode = NonNullable<PrepJobRead['failure_code']>;
+
+export const PREP_FAILURE_LABEL: Record<FailureCode, string> = lazyRecord<FailureCode>({
+  'checksum_drift.mapping': () => t('ml.pfDriftMapping'),
+  'checksum_drift.profile': () => t('ml.pfDriftProfile'),
+  'checksum_drift.policy_snapshot': () => t('ml.pfDriftPolicy'),
+  'checksum_drift.asset': () => t('ml.pfDriftAsset'),
+  'checksum_drift.config': () => t('ml.pfDriftConfig'),
+  'policy.blocked': () => t('ml.pfPolicyBlocked'),
+  'mapping.not_approved': () => t('ml.pfMappingNotApproved'),
+  'mapping.unsupported': () => t('ml.pfMappingUnsupported'),
+  'accounting.row_count_mismatch': () => t('ml.pfRowCountMismatch'),
+  'accounting.sum_mismatch': () => t('ml.pfSumMismatch'),
+  'schema.header_mismatch': () => t('ml.pfHeaderMismatch'),
+  'schema.type_mismatch': () => t('ml.pfTypeMismatch'),
+  'split.group_overlap': () => t('ml.pfGroupOverlap'),
+  'split.min_rows': () => t('ml.pfMinRows'),
+  'limits.rows_exceeded': () => t('ml.pfRowsExceeded'),
+  'limits.timeout': () => t('ml.pfTimeout'),
+  'limits.memory': () => t('ml.pfMemory'),
+  lease_expired: () => t('ml.pfLeaseExpired'),
+  internal_error: () => t('ml.pfInternal'),
+});
 
 export const ACTIVE_PREP_STATUSES: ReadonlySet<PrepJobStatus> = new Set(['queued', 'running']);
 
@@ -50,11 +53,11 @@ export interface PrepareGateInput {
 /** Можно ли поставить задачу подготовки и почему нет (подсказки для Admin). */
 export function prepareGate({ canRun, workerEnabled, approvedMappingId, jobs }: PrepareGateInput): { allowed: boolean; reasons: string[] } {
   const reasons: string[] = [];
-  if (!canRun) reasons.push('Ставить задачи подготовки может только администратор');
-  if (!workerEnabled) reasons.push('Worker подготовки отключён на сервере (AEGIS_ML_WORKER_ENABLED=false)');
-  if (!approvedMappingId) reasons.push('Нужен утверждённый feature mapping этой версии');
+  if (!canRun) reasons.push(t('ml.pgAdminOnly'));
+  if (!workerEnabled) reasons.push(t('ml.pgWorkerOff'));
+  if (!approvedMappingId) reasons.push(t('ml.pgNeedMapping'));
   if (approvedMappingId && jobs?.some((j) => j.mapping_id === approvedMappingId && isActivePrep(j))) {
-    reasons.push('Для этого mapping уже есть активная задача');
+    reasons.push(t('ml.pgActiveJob'));
   }
   return { allowed: reasons.length === 0, reasons };
 }
@@ -64,7 +67,7 @@ export function splitSummary(result: PrepResult | null | undefined): string {
   if (!result) return '—';
   const { train, validation, test } = result.rows;
   const excluded = Object.values(result.excluded ?? {}).reduce((a, b) => a + b, 0);
-  return `train ${train} · validation ${validation} · test ${test}${excluded ? ` · исключено ${excluded}` : ''}`;
+  return t('ml.splitSummary', { train, validation, test, excluded });
 }
 
 /** Строгий учёт строк: части + исключённые = прочитанные, пересечение групп = 0. */

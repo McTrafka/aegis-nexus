@@ -358,13 +358,18 @@ def test_bundle_markers() -> None:
     assert "'Открыть в консоли'" not in text
     # The markers are real strings of the sources (the Playwright check runs them on the real bundle).
     src = ROOT / "frontend" / "src"
+    # Since the RU/EN/KK interface the Russian text lives in the ru dictionaries (frontend/src/i18n/messages);
+    # the code calls t('section.key'). The bundle carries the dictionaries, so the markers are checked there.
+    ru = "\n".join(p.read_text(encoding="utf-8") for p in sorted((src / "i18n" / "messages").glob("*.ts")))
     routes = (src / "routes.ts").read_text(encoding="utf-8")
     card = (src / "pages" / "WorkspaceRiskPage.tsx").read_text(encoding="utf-8")
     logic = (src / "lib" / "riskCard.ts").read_text(encoding="utf-8")
     assert "workspaceRisks: '/workspace/risks'" in routes and "workspaceRisk: '/workspace/risks/:riskId'" in routes
-    assert "Следующее действие" in card and "Затронутые активы" in card and "Открыть в Технической консоли" in card
-    assert "`Назначить меры реагирования: уровень риска ${bandLower(currentBand(risk))}.`" in logic
-    assert "уровень риска высокий." not in logic
+    assert "t('infra.rpNextAction')" in card and "t('infra.rpOpenInConsole')" in card
+    assert "Следующее действие" in ru and "Затронутые активы" in ru and "Открыть в Технической консоли" in ru
+    assert "t('infra.rcNextAssign', { band: bandLower(currentBand(risk)) })" in logic
+    assert "`Назначить меры реагирования: уровень риска ${band}.`" in ru
+    assert "уровень риска высокий." not in logic and "уровень риска высокий." not in ru
     spec = (ROOT / "frontend" / "e2e" / "release-bundle.spec.ts").read_text(encoding="utf-8")
     for name in ("install_frontend_0_6_1.sh", "install_frontend_0_7_0.sh", "install_frontend_0_8_0.sh"):
         assert name in spec, name

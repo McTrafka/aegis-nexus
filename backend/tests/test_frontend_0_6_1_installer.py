@@ -223,10 +223,15 @@ def test_new_and_stale_bundle_markers() -> None:
     shell = (src / "components" / "Shell.tsx").read_text(encoding="utf-8")
     settings = (src / "pages" / "SettingsPage.tsx").read_text(encoding="utf-8")
     health = (src / "lib" / "health.ts").read_text(encoding="utf-8")
-    assert "ok: 'доступен'" in shell and "Сервер: {SERVER_TEXT" in shell
+    # Since the RU/EN/KK interface the Russian text lives in the ru dictionaries (frontend/src/i18n/messages);
+    # the code calls t('section.key'). The bundle carries the dictionaries, so the markers are checked there.
+    ru = "\n".join(p.read_text(encoding="utf-8") for p in sorted((src / "i18n" / "messages").glob("*.ts")))
+    assert "t('shell.ok')" in shell and "t('shell.server', { state: SERVER_TEXT" in shell
+    assert "ok: 'доступен'" in ru and "server: 'Сервер: {state}'" in ru
     assert "READY_DATABASE = 'available'" in health
-    assert "'Контракт API backend'" in settings and "'OpenAPI сборки frontend'" in settings
-    assert "Обновите frontend" not in settings
+    assert "t('common.setBackendContract')" in settings and "t('common.setFrontendOpenapi')" in settings
+    assert "setBackendContract: 'Контракт API backend'" in ru and "setFrontendOpenapi: 'OpenAPI сборки frontend'" in ru
+    assert "Обновите frontend" not in settings and "Обновите frontend" not in ru
     assert (ROOT / "frontend" / "e2e" / "release-bundle.spec.ts").exists()
 
 

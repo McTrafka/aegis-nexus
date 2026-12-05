@@ -6,22 +6,26 @@
 
 import type { ControlSetRead, ModelRead, RiskDashboard, RiskRead, RunRead, ScenarioVersionRead } from '../api/types';
 import { consoleUrl, ROUTES, workspaceUrl } from '../routes';
+import { lazyRecord, pluralRu, t } from '../i18n/core';
 import { BAND_LABEL, label, RISK_STATUS_LABEL } from './labels';
 
-/** Подпись переходов из рабочей панели на технические страницы консоли. */
+/**
+ * Подпись переходов из рабочей панели на технические страницы консоли (русский текст).
+ * Для интерфейса используйте t('sim.ovToConsole'): константа не следует за языком.
+ */
 export const TO_CONSOLE = 'Открыть в консоли';
 
 export type SourceId = 'models' | 'scenarios' | 'controlSets' | 'runs' | 'risks' | 'dashboard';
 
 /** Названия источников для пользователя (ошибки, «проверено», заметка о данных). */
-export const SOURCE_LABEL: Record<SourceId, string> = {
-  risks: 'реестр рисков',
-  dashboard: 'сводка рисков',
-  runs: 'журнал запусков моделирования',
-  models: 'модели инфраструктуры',
-  scenarios: 'сценарии',
-  controlSets: 'наборы мер защиты',
-};
+export const SOURCE_LABEL: Record<SourceId, string> = lazyRecord<SourceId>({
+  risks: () => t('sim.ovSrcRisks'),
+  dashboard: () => t('sim.ovSrcDashboard'),
+  runs: () => t('sim.ovSrcRuns'),
+  models: () => t('sim.ovSrcModels'),
+  scenarios: () => t('sim.ovSrcScenarios'),
+  controlSets: () => t('sim.ovSrcControlSets'),
+});
 
 /** Источник данных: `undefined` — роль не может его читать, он ещё не загружен или не загрузился. */
 export interface OverviewData {
@@ -76,8 +80,8 @@ export function attentionItems(d: OverviewData, scenarioName: (id: string) => st
     out.push({
       key: 'overdue-actions',
       severity: 'high',
-      title: `Просрочены меры реагирования: ${d.dashboard.overdue_actions}`,
-      meta: 'Срок выполнения прошёл, мера не завершена',
+      title: t('sim.ovAttOverdueTitle', { n: d.dashboard.overdue_actions }),
+      meta: t('sim.ovAttOverdueMeta'),
       to: ROUTES.risks,
       console: true,
       at: '9999',
@@ -96,8 +100,8 @@ export function attentionItems(d: OverviewData, scenarioName: (id: string) => st
         severity: band === 'critical' ? 'critical' : 'high',
         title: `${r.code} · ${r.title}`,
         meta: planDone
-          ? `Уровень ${label(BAND_LABEL, band)}: меры завершены или отменены, риск не снижен — нужна переоценка или новые меры`
-          : `Уровень ${label(BAND_LABEL, band)}, открытых мер реагирования нет`,
+          ? t('sim.ovAttPlanDone', { band: label(BAND_LABEL, band) })
+          : t('sim.ovAttNoAction', { band: label(BAND_LABEL, band) }),
         ...riskTo(r.id),
         at: r.updated_at,
       });
@@ -106,7 +110,7 @@ export function attentionItems(d: OverviewData, scenarioName: (id: string) => st
         key: `risk-unassessed-${r.id}`,
         severity: 'medium',
         title: `${r.code} · ${r.title}`,
-        meta: `Риск не оценён · статус: ${label(RISK_STATUS_LABEL, r.status)}`,
+        meta: t('sim.ovAttUnassessed', { status: label(RISK_STATUS_LABEL, r.status) }),
         ...riskTo(r.id),
         at: r.updated_at,
       });
@@ -118,8 +122,8 @@ export function attentionItems(d: OverviewData, scenarioName: (id: string) => st
     out.push({
       key: `run-${r.id}`,
       severity: 'high',
-      title: `Моделирование завершилось ошибкой: ${scenarioName(r.scenario_version_id)}`,
-      meta: r.control_set_id ? 'Запуск с мерами защиты' : 'Запуск без мер защиты',
+      title: t('sim.ovAttRunFailed', { name: scenarioName(r.scenario_version_id) }),
+      meta: r.control_set_id ? t('sim.ovAttRunWithControls') : t('sim.ovAttRunNoControls'),
       to: consoleUrl.run(r.id),
       console: true,
       at: r.updated_at,
@@ -131,8 +135,8 @@ export function attentionItems(d: OverviewData, scenarioName: (id: string) => st
     out.push({
       key: `model-${m.id}`,
       severity: 'medium',
-      title: `Модель ждёт решения о публикации: ${m.name} · v${m.version_no}`,
-      meta: 'Проверка завершена, требуется решение администратора',
+      title: t('sim.ovAttModelTitle', { name: m.name, version: m.version_no }),
+      meta: t('sim.ovAttModelMeta'),
       to: consoleUrl.model(m.id),
       console: true,
       at: m.updated_at,
@@ -169,14 +173,8 @@ export interface StepAccess {
   risk: boolean;
 }
 
-const plural = (n: number, one: string, few: string, many: string) => {
-  const n10 = n % 10;
-  const n100 = n % 100;
-  if (n10 === 1 && n100 !== 11) return one;
-  if (n10 >= 2 && n10 <= 4 && (n100 < 12 || n100 > 14)) return few;
-  return many;
-};
-export const count = (n: number, one: string, few: string, many: string) => `${n} ${plural(n, one, few, many)}`;
+/** Число с русским существительным («3 риска»); формы передаёт вызывающий. */
+export const count = (n: number, one: string, few: string, many: string) => `${n} ${pluralRu(n, one, few, many)}`;
 
 /**
  * Поля, которые backend сравнения требует совпадающими (routers/comparisons.py: model, scenario,
@@ -227,69 +225,66 @@ export function workflowSteps(d: OverviewData, access: StepAccess): WorkflowStep
   const risks = d.dashboard?.total ?? d.risks?.length;
 
   let compareFact: string | null = null;
-  if (pair) compareFact = 'Есть сопоставимая пара запусков: без мер и с мерами защиты';
+  if (pair) compareFact = t('sim.ovFactPair');
   else if (treated !== undefined) {
-    compareFact =
-      treated === 0
-        ? 'Завершённых запусков с мерами защиты нет'
-        : 'Сопоставимой пары нет: нужен запуск без мер с той же моделью, сценарием, параметрами, seed и числом итераций';
-    if (partialRuns) compareFact += ` (проверены последние ${d.runs!.length})`;
+    compareFact = treated === 0 ? t('sim.ovFactNoTreated') : t('sim.ovFactNoPair');
+    if (partialRuns) compareFact += t('sim.ovFactPartial', { n: d.runs!.length });
   }
-  if (compareFact && controlSets !== undefined) compareFact += ` · наборов мер: ${controlSets}`;
+  if (compareFact && controlSets !== undefined) compareFact += t('sim.ovFactControlSets', { n: controlSets });
 
   const steps: Array<Omit<WorkflowStep, 'state' | 'failed'> & { done: boolean | undefined; allowed: boolean; sources: SourceId[] }> = [
     {
       id: 'contour',
-      title: 'Описать контур',
-      purpose: 'Активы, связи между ними и их критичность — цифровая модель инфраструктуры.',
+      title: t('sim.ovStepContourTitle'),
+      purpose: t('sim.ovStepContourPurpose'),
       allowed: access.contour,
       sources: ['models'],
       done: published === undefined ? undefined : published > 0,
-      fact: models === undefined ? null : models.length === 0 ? 'Моделей пока нет' : `Опубликовано: ${published} из ${count(models.length, 'версии', 'версий', 'версий')}`,
+      fact: models === undefined ? null : models.length === 0 ? t('sim.ovFactNoModels') : t('sim.ovFactPublished', { p: published ?? 0, n: models.length }),
       to: ROUTES.models,
-      cta: 'Модели инфраструктуры',
+      cta: t('sim.ovCtaModels'),
       console: true,
     },
     {
       id: 'scenario',
-      title: 'Выбрать сценарий',
-      purpose: 'Какую атаку проверяем: откуда начинается и как распространяется.',
+      title: t('sim.ovStepScenarioTitle'),
+      purpose: t('sim.ovStepScenarioPurpose'),
       allowed: access.scenario,
       sources: ['scenarios'],
       done: scenarios === undefined ? undefined : scenarios > 0,
-      fact: scenarios === undefined ? null : scenarios ? `Готово к запуску: ${count(scenarios, 'сценарий', 'сценария', 'сценариев')}` : 'Опубликованных сценариев нет',
+      fact: scenarios === undefined ? null : scenarios ? t('sim.ovFactScenarios', { n: scenarios }) : t('sim.ovFactNoScenarios'),
       to: ROUTES.scenarios,
-      cta: 'Сценарии',
+      cta: t('sim.ovCtaScenarios'),
       console: true,
     },
     {
       id: 'run',
-      title: 'Запустить моделирование',
-      purpose: 'Расчёт последствий атаки на модели — без воздействия на рабочие системы.',
+      title: t('sim.ovStepRunTitle'),
+      purpose: t('sim.ovStepRunPurpose'),
       allowed: access.run,
       sources: ['runs'],
       done: completed === undefined ? undefined : completed.length > 0,
-      fact: completed === undefined ? null : completed.length ? `Завершено: ${count(completed.length, 'запуск', 'запуска', 'запусков')}` : 'Завершённых запусков нет',
+      fact: completed === undefined ? null : completed.length ? t('sim.ovFactCompleted', { n: completed.length }) : t('sim.ovFactNoCompleted'),
       to: access.runCreate ? ROUTES.workspaceNewRun : ROUTES.runs,
-      cta: access.runCreate ? 'Новый запуск' : 'Запуски',
+      cta: access.runCreate ? t('sim.ovCtaNewRun') : t('sim.ovCtaRuns'),
       console: !access.runCreate,
     },
     {
       id: 'compare',
-      title: 'Сравнить меры защиты',
-      purpose: 'Тот же сценарий без мер и с мерами защиты: насколько снижаются последствия.',
+      title: t('sim.ovStepCompareTitle'),
+      purpose: t('sim.ovStepComparePurpose'),
       allowed: access.compare,
       sources: ['runs', 'controlSets'],
       done: pair === undefined ? undefined : pair !== null,
       fact: compareFact,
       to: consoleUrl.compare(pair ? { baseline: pair.baseline.id, treated: pair.treated.id } : undefined),
-      cta: pair ? 'Открыть сравнение' : 'Выбрать запуски для сравнения',
+      cta: pair ? t('sim.ovCtaCompareOpen') : t('sim.ovCtaComparePick'),
       console: true,
     },
     {
       id: 'risk',
-      title: 'Перевести в риск и план',
-      purpose: 'Оценка риска до и после мер, ответственные и сроки реагирования.',
+      title: t('sim.ovStepRiskTitle'),
+      purpose: t('sim.ovStepRiskPurpose'),
       allowed: access.risk,
       sources: ['dashboard', 'risks'],
       done: risks === undefined ? undefined : risks > 0,
@@ -297,10 +292,10 @@ export function workflowSteps(d: OverviewData, access: StepAccess): WorkflowStep
         risks === undefined
           ? null
           : risks
-            ? `В реестре: ${count(risks, 'риск', 'риска', 'рисков')}${d.dashboard ? ` · открытых мер: ${d.dashboard.open_actions}` : ''}`
-            : 'Реестр рисков пуст',
+            ? t('sim.ovFactRisks', { n: risks }) + (d.dashboard ? t('sim.ovFactOpenActions', { n: d.dashboard.open_actions }) : '')
+            : t('sim.ovFactNoRisks'),
       to: ROUTES.risks,
-      cta: 'Реестр рисков',
+      cta: t('sim.ovCtaRisks'),
       console: true,
     },
   ];
@@ -339,7 +334,7 @@ export function activeBandBreakdown(
   }
   const order = ['critical', 'high', 'medium', 'low'];
   const rows = order.map((b) => ({ band: b, label: label(BAND_LABEL, b), count: counts[b] ?? 0 }));
-  if (counts.unassessed) rows.push({ band: 'unassessed', label: 'не оценены', count: counts.unassessed });
+  if (counts.unassessed) rows.push({ band: 'unassessed', label: t('sim.ovUnassessed'), count: counts.unassessed });
   return { rows, total: active.length };
 }
 
@@ -348,6 +343,6 @@ export function bandBreakdown(dashboard: RiskDashboard): Array<{ band: string; l
   const rows = order.map((b) => ({ band: b, label: label(BAND_LABEL, b), count: dashboard.by_band[b] ?? 0 }));
   for (const [b, n] of Object.entries(dashboard.by_band)) if (!order.includes(b)) rows.push({ band: b, label: b, count: n });
   const assessed = rows.reduce((a, r) => a + r.count, 0);
-  if (dashboard.total > assessed) rows.push({ band: 'unassessed', label: 'не оценены', count: dashboard.total - assessed });
+  if (dashboard.total > assessed) rows.push({ band: 'unassessed', label: t('sim.ovUnassessed'), count: dashboard.total - assessed });
   return rows;
 }

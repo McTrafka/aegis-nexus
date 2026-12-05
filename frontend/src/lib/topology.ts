@@ -2,6 +2,8 @@
 // Слой = длина самого длинного пути от поставщиков (provider → dependent).
 // Зон размещения в модели нет, поэтому группировка — по глубине зависимостей.
 
+import { compareText } from '../i18n/core';
+
 export interface TopoNodeIn {
   id: string;
   label: string;
@@ -68,7 +70,7 @@ export function layoutTopology(nodesIn: TopoNodeIn[], edgesIn: TopoEdgeIn[]): To
   const rows: TopoNodeIn[][] = distinct.map(() => []);
   for (const n of nodesIn) rows[dense.get(layer.get(n.id)!)!].push(n);
   // Внутри слоя: критические первыми, затем по имени — стабильный порядок
-  for (const r of rows) r.sort((a, b) => Number(b.critical) - Number(a.critical) || a.label.localeCompare(b.label, 'ru'));
+  for (const r of rows) r.sort((a, b) => Number(b.critical) - Number(a.critical) || compareText(a.label, b.label));
 
   const maxRow = Math.max(1, ...rows.map((r) => r.length));
   const width = PAD * 2 + maxRow * NODE_W + (maxRow - 1) * GAP_X;

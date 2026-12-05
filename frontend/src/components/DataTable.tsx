@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { t } from '../i18n/core';
 import { ErrorPanel } from './ErrorPanel';
 import { EmptyState, Spinner } from './ui';
 
@@ -18,7 +19,7 @@ export function DataTable<T>({
   loading,
   error,
   onRetry,
-  empty = 'Нет данных',
+  empty = t('common.tblEmpty'),
   caption,
   onRowClick,
 }: {
@@ -68,7 +69,7 @@ export function DataTable<T>({
           ))}
         </tbody>
       </table>
-      {loading && <div className="table-refreshing"><Spinner inline label="Обновление…" /></div>}
+      {loading && <div className="table-refreshing"><Spinner inline label={t('common.tblRefreshing')} /></div>}
     </div>
   );
 }

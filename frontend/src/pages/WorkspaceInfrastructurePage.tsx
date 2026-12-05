@@ -9,7 +9,7 @@ import { useAllComponents, useBusinessServices, useDependencies, useModelScenari
 import { useAuth } from '../auth/AuthProvider';
 import { canReadAnyModel, canReadModelContent, rolesAllowed } from '../auth/rbac';
 import { InfraViewSwitch } from '../components/InfraViewSwitch';
-import { AssetPassport, InfraKpis, MAP_HINT, Topology } from '../components/InfrastructureView';
+import { AssetPassport, InfraKpis, mapHint, Topology } from '../components/InfrastructureView';
 import { ErrorPanel } from '../components/ErrorPanel';
 import { Icon } from '../components/Icon';
 import { Card, EmptyState, PageHeader, Spinner, StatusBadge } from '../components/ui';
@@ -17,6 +17,7 @@ import { isApiError } from '../api/problem';
 import { modelTitle, pickAsset, pickModel, publishedModels } from '../lib/infrastructureView';
 import { roleLabel } from '../lib/labels';
 import { ROUTES, workspaceUrl } from '../routes';
+import { t } from '../i18n/core';
 
 export function WorkspaceInfrastructurePage() {
   const { user, can } = useAuth();
@@ -53,12 +54,12 @@ export function WorkspaceInfrastructurePage() {
     <>
       {canImport && (
         <Link to={ROUTES.import} className="btn btn--ghost" data-testid="infra-import">
-          <Icon name="plus" size={16} /> Загрузить инфраструктуру
+          <Icon name="plus" size={16} /> {t('infra.pgUploadInfra')}
         </Link>
       )}
       {canLaunch && model && contentOk && (
         <Link to={workspaceUrl.newRun(launchParams)} className="btn btn--accent" data-testid="infra-launch">
-          <Icon name="play" size={16} /> Запустить моделирование
+          <Icon name="play" size={16} /> {t('infra.pgLaunchSim')}
         </Link>
       )}
     </>
@@ -66,8 +67,8 @@ export function WorkspaceInfrastructurePage() {
 
   const header = (
     <PageHeader
-      title="Цифровая модель инфраструктуры"
-      subtitle="Активы компании и связи между ними. Выберите актив, чтобы увидеть, что от него зависит и что потенциально затрагивается по связям."
+      title={t('infra.pgWsTitle')}
+      subtitle={t('infra.pgWsSubtitle')}
       actions={actions}
     />
   );
@@ -77,9 +78,7 @@ export function WorkspaceInfrastructurePage() {
       <>
         {header}
         <Card>
-          <EmptyState>
-            Модели инфраструктуры недоступны вашей роли. Их просматривают: {rolesAllowed('GET /api/v1/models').map(roleLabel).join(', ') || '—'} с правом чтения моделей.
-          </EmptyState>
+          <EmptyState>{t('infra.pgNoReadAccess', { roles: rolesAllowed('GET /api/v1/models').map(roleLabel).join(', ') || '—' })}</EmptyState>
         </Card>
       </>
     );
@@ -93,29 +92,29 @@ export function WorkspaceInfrastructurePage() {
       {models.error ? (
         <ErrorPanel error={models.error} onRetry={() => models.refetch()} />
       ) : models.isLoading ? (
-        <Spinner label="Загрузка моделей инфраструктуры…" />
+        <Spinner label={t('infra.pgLoadingModels')} />
       ) : !published.length ? (
         <Card>
           <EmptyState>
             <span data-testid="infra-empty">
-              Опубликованной модели инфраструктуры пока нет.{' '}
-              {canImport ? 'Загрузите инфраструктуру в Технической консоли и опубликуйте модель.' : 'Модель загружает и публикует администратор.'}
+              {t('infra.pgNoPublished')}{' '}
+              {canImport ? t('infra.pgNoPublishedCanImport') : t('infra.pgNoPublishedAdmin')}
             </span>
           </EmptyState>
         </Card>
       ) : (
         <>
           <div className="toolbar ws-infra__toolbar">
-            <label htmlFor="ws-infra-model">Модель</label>
+            <label htmlFor="ws-infra-model">{t('infra.pgModelLabel')}</label>
             <select id="ws-infra-model" value={model?.id ?? ''} onChange={(e) => set('model', e.target.value)}>
               {published.map((m) => <option key={m.id} value={m.id}>{modelTitle(m)}</option>)}
             </select>
-            <StatusBadge status="published" label="Опубликована" />
+            <StatusBadge status="published" label={t('infra.pgPublished')} />
           </div>
 
           {!contentOk ? (
             <Card>
-              <EmptyState>Состав модели недоступен вашей роли.</EmptyState>
+              <EmptyState>{t('infra.pgContentForbidden')}</EmptyState>
             </Card>
           ) : (
             <>
@@ -129,23 +128,23 @@ export function WorkspaceInfrastructurePage() {
               />
 
               {forbidden ? (
-                <Card><EmptyState>Состав модели недоступен вашей роли.</EmptyState></Card>
+                <Card><EmptyState>{t('infra.pgContentForbidden')}</EmptyState></Card>
               ) : comps.error || deps.error ? (
                 <div data-testid="infra-error">
-                  <p className="muted">Не удалось загрузить {comps.error ? 'активы' : 'связи'} модели.</p>
+                  <p className="muted">{comps.error ? t('infra.pgLoadFailAssets') : t('infra.pgLoadFailLinks')}</p>
                   <ErrorPanel error={comps.error ?? deps.error} onRetry={() => { if (comps.error) comps.refetch(); if (deps.error) deps.refetch(); }} />
                 </div>
               ) : comps.isLoading || deps.isLoading ? (
-                <Spinner label="Загрузка активов и связей…" />
+                <Spinner label={t('infra.pgLoadingAssetsLinks')} />
               ) : !components.length ? (
-                <Card><EmptyState>В модели пока нет активов.</EmptyState></Card>
+                <Card><EmptyState>{t('infra.deNoAssets')}</EmptyState></Card>
               ) : (
                 <div className="grid-main ws-infra">
-                  <Card title="Карта зависимостей">
-                    <p className="small muted">{MAP_HINT}</p>
+                  <Card title={t('infra.ivMapTitle')}>
+                    <p className="small muted">{mapHint()}</p>
                     <Topology components={components} deps={dependencies} selected={asset?.id ?? null} onSelect={(id) => set('asset', id)} />
                   </Card>
-                  <Card title="Паспорт актива">
+                  <Card title={t('infra.pgPassportTitle')}>
                     <AssetPassport asset={asset} deps={dependencies} byId={byId} onSelect={(id) => set('asset', id)} services={services.data?.items} risks={risks.data?.items.filter((r) => r.model_id === model?.id)}  scenarios={scenarioDetails.items} canLaunch={can('POST /api/v1/simulation-runs')} />
                   </Card>
                 </div>

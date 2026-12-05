@@ -14,12 +14,13 @@ import { SubNav } from '../components/blocks';
 import { DataTable, type Column } from '../components/DataTable';
 import { ErrorPanel } from '../components/ErrorPanel';
 import { Icon } from '../components/Icon';
-import { AssetPassport, InfraKpis, MAP_HINT, Topology, typeIcon } from '../components/InfrastructureView';
+import { AssetPassport, InfraKpis, mapHint, Topology, typeIcon } from '../components/InfrastructureView';
 import { Card, EmptyState, Modal, PageHeader, Spinner, StatusBadge } from '../components/ui';
 import { useToast } from '../components/Toast';
 import { assetTypeLabel, pickAsset } from '../lib/infrastructureView';
 import { CRITICALITY_LABEL, labelCap, MODEL_STATUS_LABEL } from '../lib/labels';
 import { ComponentEditor } from './ModelDetailPage';
+import { t } from '../i18n/core';
 
 export { typeIcon };
 
@@ -62,41 +63,41 @@ export function InfrastructurePage() {
   };
 
   const critCols: Column<ComponentRead>[] = [
-    { key: 'n', header: 'Актив', render: (c) => <span className="id"><Icon name={typeIcon(c.component_type)} size={18} />&nbsp;{c.name}</span> },
-    { key: 't', header: 'Тип', render: (c) => assetTypeLabel(c.component_type) },
-    { key: 'k', header: 'Ключ импорта', render: (c) => <span className="mono">{c.external_key}</span> },
-    { key: 'c', header: 'Критичность', render: (c) => <StatusBadge status={c.criticality} label={labelCap(CRITICALITY_LABEL, c.criticality)} /> },
+    { key: 'n', header: t('infra.pgColAsset'), render: (c) => <span className="id"><Icon name={typeIcon(c.component_type)} size={18} />&nbsp;{c.name}</span> },
+    { key: 't', header: t('infra.pgColType'), render: (c) => assetTypeLabel(c.component_type) },
+    { key: 'k', header: t('infra.pgColImportKey'), render: (c) => <span className="mono">{c.external_key}</span> },
+    { key: 'c', header: t('infra.ivCriticality'), render: (c) => <StatusBadge status={c.criticality} label={labelCap(CRITICALITY_LABEL, c.criticality)} /> },
   ];
 
   return (
     <>
       <PageHeader
-        title="Инфраструктура компании"
-        subtitle="Активы компании и связи между ними. Выберите актив, чтобы увидеть, что от него зависит и что потенциально затрагивается по связям."
+        title={t('infra.pgConsoleTitle')}
+        subtitle={t('infra.pgWsSubtitle')}
         actions={
           canAdd ? (
             <button type="button" className="btn btn--primary" onClick={() => setAdding(true)}>
-              <Icon name="plus" /> Добавить актив
+              <Icon name="plus" /> {t('infra.pgAddAsset')}
             </button>
           ) : undefined
         }
       />
-      <SubNav items={INFRA_NAV} label="Подразделы: активы и модели" />
+      <SubNav items={INFRA_NAV} label={t('shell.subnavInfra')} />
 
       <div className="toolbar">
-        <label htmlFor="infra-model">Модель</label>
+        <label htmlFor="infra-model">{t('infra.pgModelLabel')}</label>
         <select id="infra-model" value={modelId} onChange={(e) => set('model', e.target.value)} disabled={!list.length}>
-          {models.isLoading && <option>Загрузка…</option>}
+          {models.isLoading && <option>{t('infra.pgLoading')}</option>}
           {list.map((x) => <option key={x.id} value={x.id}>{x.name} · v{x.version_no} · {MODEL_STATUS_LABEL[x.status] ?? x.status}</option>)}
         </select>
         {m && <StatusBadge status={m.status} label={labelCap(MODEL_STATUS_LABEL, m.status)} />}
-        {m && <Link to={`/console/infrastructure/models/${m.id}`} className="btn btn--sm btn--ghost">Управление моделью <Icon name="chevronRight" size={16} /></Link>}
-        {m && m.status !== 'draft' && <span className="muted small">Добавлять активы можно только в черновик модели</span>}
+        {m && <Link to={`/console/infrastructure/models/${m.id}`} className="btn btn--sm btn--ghost">{t('infra.pgManageModel')} <Icon name="chevronRight" size={16} /></Link>}
+        {m && m.status !== 'draft' && <span className="muted small">{t('infra.pgOnlyDraftAdd')}</span>}
       </div>
 
       {models.error && <ErrorPanel error={models.error} onRetry={() => models.refetch()} />}
       {!models.isLoading && !list.length && !models.error && (
-        <EmptyState>Моделей инфраструктуры нет. Создайте черновик в <Link to="/console/infrastructure/models">реестре моделей</Link>.</EmptyState>
+        <EmptyState>{t('infra.pgNoModelsPre')} <Link to="/console/infrastructure/models">{t('infra.pgNoModelsLink')}</Link>{t('infra.pgNoModelsPost')}</EmptyState>
       )}
 
       {modelId && (
@@ -113,29 +114,29 @@ export function InfrastructurePage() {
           {comps.error || deps.error ? (
             <ErrorPanel error={comps.error ?? deps.error} onRetry={() => { comps.refetch(); deps.refetch(); }} />
           ) : comps.isLoading || deps.isLoading ? (
-            <Spinner label="Загрузка активов и связей…" />
+            <Spinner label={t('infra.pgLoadingAssetsLinks')} />
           ) : !components.length ? (
-            <Card><EmptyState>В модели пока нет активов.</EmptyState></Card>
+            <Card><EmptyState>{t('infra.deNoAssets')}</EmptyState></Card>
           ) : (
             <>
               <div className="grid-main ws-infra">
-                <Card title="Карта зависимостей">
-                  <p className="small muted">{MAP_HINT}</p>
+                <Card title={t('infra.ivMapTitle')}>
+                  <p className="small muted">{mapHint()}</p>
                   <Topology components={components} deps={dependencies} selected={asset?.id ?? null} onSelect={(id) => set('asset', id)} />
                 </Card>
-                <Card title="Паспорт актива">
+                <Card title={t('infra.pgPassportTitle')}>
                   <AssetPassport asset={asset} deps={dependencies} byId={byId} onSelect={(id) => set('asset', id)} services={services.data?.items} risks={risks.data?.items.filter((r) => r.model_id === modelId)}  scenarios={scenarioDetails.items} canLaunch={can('POST /api/v1/simulation-runs')} />
                 </Card>
               </div>
 
-              <Card title="Критические активы">
+              <Card title={t('infra.ivKpiCritical')}>
                 <DataTable
                   columns={critCols}
                   rows={critical}
                   rowKey={(c) => c.id}
-                  empty="Критических активов нет"
+                  empty={t('infra.pgNoCritical')}
                   onRowClick={(c) => set('asset', c.id)}
-                  caption="Критические активы"
+                  caption={t('infra.ivKpiCritical')}
                 />
               </Card>
             </>
@@ -143,14 +144,14 @@ export function InfrastructurePage() {
         </>
       )}
 
-      <Modal open={adding} title="Новый актив (компонент модели)" onClose={() => setAdding(false)}>
+      <Modal open={adding} title={t('infra.pgNewAssetTitle')} onClose={() => setAdding(false)}>
         {adding && m && (
           <ComponentEditor
             modelId={m.id}
             etag={model.data?.etag ?? null}
             onDone={() => {
               setAdding(false);
-              toast('Актив добавлен');
+              toast(t('infra.pgAssetAdded'));
             }}
           />
         )}

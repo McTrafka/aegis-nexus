@@ -8,14 +8,15 @@ import type { ExplanationFact, ExplanationJobRead } from '../api/types';
 import { useExplainCreate, useExplanationJob, useSimulationCapabilities } from '../api/queries';
 import { explanationEnabled, explanationErrorText, explanationView, factSummary } from '../lib/explanation';
 import { Card, Notice, Spinner } from './ui';
+import { lazyRecord, t } from '../i18n/core';
 
-const STATUS_TEXT: Record<string, string> = {
-  queued: 'Задача в очереди.',
-  running: 'Локальная модель выбирает главное в результате.',
-};
+const STATUS_TEXT: Record<string, string> = lazyRecord<string>({
+  queued: () => t('sim.xpQueued'),
+  running: () => t('sim.xpRunning'),
+});
 
 function AiBadge() {
-  return <span className="badge badge--warn" title="Выбор пунктов сделан моделью и не проверен человеком">AI · не проверено</span>;
+  return <span className="badge badge--warn" title={t('sim.xpBadgeTitle')}>{t('sim.xpBadge')}</span>;
 }
 
 function FactRef({ id }: { id: string }) {
@@ -31,12 +32,12 @@ function Result({ data }: { data: ExplanationJobRead }) {
       <ol className="summary-list">
         {result.statements.map((s, i) => (
           <li key={i} data-testid="explain-statement">
-            {s.text} <span className="muted small">— факты: {s.fact_ids.map((id, j) => <span key={id}>{j ? ', ' : ''}<FactRef id={id} /></span>)}</span>
+            {s.text} <span className="muted small">{t('sim.xpFactsPrefix')} {s.fact_ids.map((id, j) => <span key={id}>{j ? ', ' : ''}<FactRef id={id} /></span>)}</span>
           </li>
         ))}
       </ol>
       <details className="tech-details" open>
-        <summary>Факты, на которые ссылается объяснение</summary>
+        <summary>{t('sim.xpFactsSummary')}</summary>
         <ul className="plain-list">
           {facts.map((f) => (
             <li key={f.fact_id} id={`fact-${f.fact_id}`} data-testid="fact-row"><span className="mono small">{f.fact_id}</span> {factSummary(f)}</li>
@@ -44,8 +45,7 @@ function Result({ data }: { data: ExplanationJobRead }) {
         </ul>
       </details>
       <p className="small muted">
-        Предложения составил сервер из фактов результата; модель только выбрала, какие факты назвать, и этот выбор не
-        проверен человеком. Модель: {result.llm_model} · {result.prompt_version} · факты sha256 <span className="mono">{result.facts_sha256.slice(0, 12)}</span>.
+        {t('sim.xpNote')} {t('sim.xpModelLine', { model: result.llm_model, prompt: result.prompt_version })} <span className="mono">{result.facts_sha256.slice(0, 12)}</span>.
       </p>
     </div>
   );
@@ -77,23 +77,22 @@ export function ExplanationPanel({ runId }: { runId: string }) {
   };
 
   return (
-    <Card title={<>Объяснение результата <AiBadge /></>}>
+    <Card title={<>{t('sim.xpTitle')} <AiBadge /></>}>
       <div data-testid="explain-panel" data-state={view.kind}>
         <p className="small muted">
-          Экспериментально. Локальная модель (без внешних сервисов) выбирает главные факты этого результата; тексты
-          формирует сервер. Это не анализ причин и не рекомендация.
+          {t('sim.xpIntro')}
         </p>
         {view.kind === 'disabled' ? (
-          <Notice tone="info"><span data-testid="explain-disabled">AI-объяснение выключено на сервере.</span></Notice>
+          <Notice tone="info"><span data-testid="explain-disabled">{t('sim.exErrDisabled')}</span></Notice>
         ) : (
           <button type="button" className="btn" onClick={start} disabled={waiting} data-testid="explain-button">
-            {view.kind === 'idle' ? 'Объяснить результат' : 'Объяснить заново'}
+            {view.kind === 'idle' ? t('sim.xpExplain') : t('sim.xpExplainAgain')}
           </button>
         )}
         {view.kind === 'waiting' && (
           <div role="status" aria-live="polite" data-testid="explain-waiting">
-            <Spinner inline label={view.status === 'queueing' ? 'Постановка в очередь…' : STATUS_TEXT[view.status]} />
-            <span className="small muted"> На CPU это может занять несколько минут; страницу можно не закрывать.</span>
+            <Spinner inline label={view.status === 'queueing' ? t('sim.xpQueueing') : STATUS_TEXT[view.status]} />
+            <span className="small muted"> {t('sim.xpCpuNote')}</span>
           </div>
         )}
         {(view.kind === 'lost' || view.kind === 'timeout') && (

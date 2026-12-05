@@ -10,20 +10,15 @@ import { assetTypeLabel } from '../lib/infrastructureView';
 import { formatMinutes, formatNumber, formatPercent } from '../lib/format';
 import { CRITICALITY_LABEL, DEPENDENCY_TYPE_LABEL, label } from '../lib/labels';
 import { workspaceUrl } from '../routes';
+import { t } from '../i18n/core';
 import { Icon } from './Icon';
 import { Card, EmptyState, Notice, StatusBadge } from './ui';
 
-const UNKNOWN = 'Актив вне загруженной части модели';
+const unknownAsset = () => t('infra.viewAssetOutside');
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const critBadge = (c: string) => <StatusBadge status={c} label={cap(label(CRITICALITY_LABEL, c))} />;
 
-const stepsWord = (n: number) => {
-  const m10 = n % 10;
-  const m100 = n % 100;
-  return m10 === 1 && m100 !== 11 ? 'шаг' : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? 'шага' : 'шагов';
-};
-
-export const DEPENDENCY_NOTE = 'Потенциальные связи по зависимостям модели, без учёта вероятностей и сценария: это не результат моделирования.';
+export const dependencyNote = () => t('infra.deNote');
 
 export interface DependencyExplorerProps {
   components: readonly ComponentRead[];
@@ -45,21 +40,21 @@ export function DependencyExplorer({ components, deps, services, selectedId, onS
 
   return (
     <div className="dep-explorer" data-testid="dep-explorer">
-      <Card title="Активы" className="dep-list">
+      <Card title={t('infra.deAssetsTitle')} className="dep-list">
         <div className="field">
-          <label htmlFor="dep-search">Поиск по названию или ключу</label>
-          <input id="dep-search" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Например, база данных" autoComplete="off" />
+          <label htmlFor="dep-search">{t('infra.deSearchLabel')}</label>
+          <input id="dep-search" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('infra.deSearchPlaceholder')} autoComplete="off" />
         </div>
-        <div className="seg dep-filters" role="group" aria-label="Критичность активов">
+        <div className="seg dep-filters" role="group" aria-label={t('infra.deCriticalityGroup')}>
           {FILTERS.map((f) => (
             <button key={f.id} type="button" className={`seg__btn ${filter === f.id ? 'seg__btn--active' : ''}`} aria-pressed={filter === f.id} onClick={() => setFilter(f.id)} data-testid={`dep-filter-${f.id}`}>
               {f.label}
             </button>
           ))}
         </div>
-        {partial?.components && <p className="small muted" data-testid="dep-partial-assets">Показаны первые {partial.components.shown} активов из {partial.components.total}: списки и счётчики — по загруженной части.</p>}
-        {partial?.links && <p className="small muted" data-testid="dep-partial-links">Загружены первые {partial.links.shown} связей из {partial.links.total}: часть зависимостей может быть не видна.</p>}
-        <p className="small muted" data-testid="dep-list-count" aria-live="polite">{rows.length ? `Найдено активов: ${rows.length}` : ''}</p>
+        {partial?.components && <p className="small muted" data-testid="dep-partial-assets">{t('infra.dePartialAssets', { shown: partial.components.shown, total: partial.components.total })}</p>}
+        {partial?.links && <p className="small muted" data-testid="dep-partial-links">{t('infra.dePartialLinks', { shown: partial.links.shown, total: partial.links.total })}</p>}
+        <p className="small muted" data-testid="dep-list-count" aria-live="polite">{rows.length ? t('infra.deFound', { n: rows.length }) : ''}</p>
         {rows.length ? (
           <ul className="dep-list__items" data-testid="dep-list">
             {rows.map(({ asset: a, counts }) => (
@@ -70,7 +65,7 @@ export function DependencyExplorer({ components, deps, services, selectedId, onS
                     {critBadge(a.criticality)}
                   </span>
                   <span className="dep-row__type muted small">{assetTypeLabel(a.component_type)}</span>
-                  <span className="dep-row__counts small" data-testid="dep-row-counts">зависит от {counts.upstream} · от него зависят {counts.downstream}</span>
+                  <span className="dep-row__counts small" data-testid="dep-row-counts">{t('infra.deRowCounts', { up: counts.upstream, down: counts.downstream })}</span>
                 </button>
               </li>
             ))}
@@ -78,19 +73,19 @@ export function DependencyExplorer({ components, deps, services, selectedId, onS
         ) : (
           <EmptyState>
             {components.length ? (
-              <>Ничего не найдено. {filter !== 'all' && <button type="button" className="linklike" onClick={() => setFilter('all')}>Показать все активы</button>}</>
+              <>{t('infra.deNothingFound')} {filter !== 'all' && <button type="button" className="linklike" onClick={() => setFilter('all')}>{t('infra.deShowAll')}</button>}</>
             ) : (
-              'В модели пока нет активов.'
+              t('infra.deNoAssets')
             )}
           </EmptyState>
         )}
       </Card>
 
-      <section className="dep-detail" aria-label="Зависимости выбранного актива" data-testid="dep-detail">
+      <section className="dep-detail" aria-label={t('infra.deDetailAria')} data-testid="dep-detail">
         {asset ? (
           <AssetDependencies asset={asset} byId={byId} deps={deps} services={services} partialServices={partial?.services} onSelect={onSelect} />
         ) : (
-          <Card><EmptyState>Выберите актив в списке, чтобы увидеть, от чего он зависит и что зависит от него.</EmptyState></Card>
+          <Card><EmptyState>{t('infra.dePickAsset')}</EmptyState></Card>
         )}
       </section>
     </div>
@@ -116,7 +111,7 @@ function AssetDependencies({
   const down = useMemo(() => reach(asset.id, 'downstream', deps), [asset.id, deps]);
   const downIds = useMemo(() => new Set(down.items.map((i) => i.id)), [down]);
   const svc = useMemo(() => (services ? servicesForAsset(services, asset.id, downIds) : null), [services, asset.id, downIds]);
-  const nameOf = (id: string) => byId.get(id)?.name ?? UNKNOWN;
+  const nameOf = (id: string) => byId.get(id)?.name ?? unknownAsset();
 
   return (
     <>
@@ -127,59 +122,59 @@ function AssetDependencies({
             <div className="dep-header__meta small">
               <span className="muted">{assetTypeLabel(asset.component_type)}</span>
               {critBadge(asset.criticality)}
-              {asset.capacity !== null && <span className="muted">Ёмкость: {asset.capacity}</span>}
+              {asset.capacity !== null && <span className="muted">{t('infra.deCapacity', { v: asset.capacity })}</span>}
             </div>
           </div>
           <Link to={workspaceUrl.asset(asset.model_id, asset.id)} className="btn btn--ghost" data-testid="dep-show-on-map">
-            <Icon name="network" size={16} /> Показать на карте
+            <Icon name="network" size={16} /> {t('infra.deShowOnMap')}
           </Link>
         </div>
-        <p className="small muted dep-header__note" data-testid="dep-note">{DEPENDENCY_NOTE}</p>
+        <p className="small muted dep-header__note" data-testid="dep-note">{dependencyNote()}</p>
         {(up.hasCycle || down.hasCycle) && (
-          <Notice tone="warn"><span data-testid="dep-cycle">Есть циклическая зависимость: цепочки связей замыкаются, каждый актив показан один раз.</span></Notice>
+          <Notice tone="warn"><span data-testid="dep-cycle">{t('infra.deCycle')}</span></Notice>
         )}
       </Card>
 
       <div className="dep-columns">
-        <ReachColumn title="От чего зависит" empty="Не зависит от других активов модели." reach={up.levels} nameOf={nameOf} byId={byId} rootName={asset.name} onSelect={onSelect} testid="dep-upstream" />
-        <ReachColumn title="Что зависит от него" empty="Другие активы от него не зависят." reach={down.levels} nameOf={nameOf} byId={byId} rootName={asset.name} onSelect={onSelect} testid="dep-downstream" />
+        <ReachColumn title={t('infra.ivDependsOnH')} empty={t('infra.ivDependsOnEmpty')} reach={up.levels} nameOf={nameOf} byId={byId} rootName={asset.name} onSelect={onSelect} testid="dep-upstream" />
+        <ReachColumn title={t('infra.deDependentsH')} empty={t('infra.ivDependentsEmpty')} reach={down.levels} nameOf={nameOf} byId={byId} rootName={asset.name} onSelect={onSelect} testid="dep-downstream" />
       </div>
 
       {svc ? (
-        <Card title="Бизнес-сервисы, которые используют актив" className="dep-services">
+        <Card title={t('infra.deSvcTitle')} className="dep-services">
           <div data-testid="dep-services" className="dep-services__body">
-          {partialServices && <p className="small muted">Загружены первые {partialServices.shown} бизнес-сервисов из {partialServices.total}.</p>}
-          <h3 className="ws-passport__h">Используют напрямую</h3>
+          {partialServices && <p className="small muted">{t('infra.deSvcPartial', { shown: partialServices.shown, total: partialServices.total })}</p>}
+          <h3 className="ws-passport__h">{t('infra.deSvcDirectH')}</h3>
           {svc.direct.length ? (
             <ul className="dep-svc" data-testid="dep-services-direct">
               {svc.direct.map(({ service, mandatory }) => (
                 <li key={service.id}>
                   <span className="dep-svc__name">{service.name}</span> {critBadge(service.criticality)}
-                  <span className="small muted"> · {mandatory ? 'обязательный' : 'необязательный'} актив · RTO {formatMinutes(service.rto_target_minutes)} · RPO {formatMinutes(service.rpo_target_minutes)}</span>
+                  <span className="small muted"> {t(mandatory ? 'infra.deSvcMandatory' : 'infra.deSvcOptional', { rto: formatMinutes(service.rto_target_minutes), rpo: formatMinutes(service.rpo_target_minutes) })}</span>
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="muted small">Актив напрямую не входит в бизнес-сервисы модели.</p>
+            <p className="muted small">{t('infra.deSvcDirectNone')}</p>
           )}
-          <h3 className="ws-passport__h">Затронуты через зависимости</h3>
+          <h3 className="ws-passport__h">{t('infra.deSvcIndirectH')}</h3>
           {svc.indirect.length ? (
             <ul className="dep-svc" data-testid="dep-services-indirect">
               {svc.indirect.map(({ service, assetIds }) => (
                 <li key={service.id}>
                   <span className="dep-svc__name">{service.name}</span> {critBadge(service.criticality)}
-                  <span className="small muted"> · через {assetIds.map(nameOf).join(', ')} · RTO {formatMinutes(service.rto_target_minutes)} · RPO {formatMinutes(service.rpo_target_minutes)}</span>
+                  <span className="small muted"> {t('infra.deSvcVia', { names: assetIds.map(nameOf).join(', '), rto: formatMinutes(service.rto_target_minutes), rpo: formatMinutes(service.rpo_target_minutes) })}</span>
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="muted small">Через зависимые активы бизнес-сервисы не затрагиваются.</p>
+            <p className="muted small">{t('infra.deSvcIndirectNone')}</p>
           )}
-          <p className="small muted">Сервис затронут, если в его составе есть актив, зависящий от выбранного (по связям модели, без учёта вероятностей и сценария).</p>
+          <p className="small muted">{t('infra.deSvcNote')}</p>
           </div>
         </Card>
       ) : (
-        <Card><p className="muted small">Бизнес-сервисы модели недоступны вашей роли или не загружены.</p></Card>
+        <Card><p className="muted small">{t('infra.deSvcUnavailable')}</p></Card>
       )}
     </>
   );
@@ -237,18 +232,18 @@ function ReachRow({ item, byId, nameOf, rootName, onSelect }: { item: ReachItem;
   return (
     <li className="dep-item" data-testid="dep-item">
       <div className="dep-item__top">
-        {c ? <button type="button" className="linklike dep-item__name" onClick={() => onSelect(c.id)}>{c.name}</button> : <span className="muted">{UNKNOWN}</span>}
+        {c ? <button type="button" className="linklike dep-item__name" onClick={() => onSelect(c.id)}>{c.name}</button> : <span className="muted">{unknownAsset()}</span>}
         {c && critBadge(c.criticality)}
       </div>
       <div className="small muted">{c ? assetTypeLabel(c.component_type) : ''}</div>
       <div className="small dep-item__rel">
         <span>{cap(label(DEPENDENCY_TYPE_LABEL, edge.dependency_type))}</span>
-        <span>вес {Number.isFinite(weight) ? formatNumber(weight, 2) : '—'}</span>
-        <span>вероятность распространения {Number.isFinite(prob) ? formatPercent(prob, 0, true) : '—'}</span>
-        <span>задержка {edge.delay_steps} {stepsWord(edge.delay_steps)}</span>
+        <span>{t('infra.deWeight', { v: Number.isFinite(weight) ? formatNumber(weight, 2) : '—' })}</span>
+        <span>{t('infra.deProb', { v: Number.isFinite(prob) ? formatPercent(prob, 0, true) : '—' })}</span>
+        <span>{t('infra.deDelay', { n: edge.delay_steps })}</span>
       </div>
       <div className="small muted">
-        {item.level === 1 ? `Связь с «${via}»` : `Через «${via}»`}
+        {item.level === 1 ? t('infra.deLinkWith', { via }) : t('infra.deVia', { via })}
       </div>
     </li>
   );

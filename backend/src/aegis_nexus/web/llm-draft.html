@@ -4,57 +4,61 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
-  <title>AEGIS NEXUS — черновик из текста (ИИ)</title>
+  <title data-i18n="title.draft">AEGIS NEXUS — черновик из текста (ИИ)</title>
   <link rel="stylesheet" href="/ui/styles.css">
   <link rel="stylesheet" href="/ui/llm-draft.css">
 </head>
 <body>
   <main class="draft-page">
     <header>
-      <p class="eyebrow">ЭКСПЕРИМЕНТАЛЬНО</p>
-      <h1>Черновик графа зависимостей из текста</h1>
-      <p class="muted">Опишите контур обычным текстом. Локальная модель предложит компоненты и связи.
+      <div class="draft-head">
+        <p class="eyebrow" data-i18n="draft.eyebrow">ЭКСПЕРИМЕНТАЛЬНО</p>
+        <div class="lang-switch" role="group" data-i18n-aria-label="lang.label" aria-label="Язык интерфейса"><button type="button" class="ghost" data-lang="ru" aria-pressed="true">RU</button><button type="button" class="ghost" data-lang="en" aria-pressed="false">EN</button><button type="button" class="ghost" data-lang="kk" aria-pressed="false">KK</button></div>
+      </div>
+      <h1 data-i18n="draft.title">Черновик графа зависимостей из текста</h1>
+      <p class="muted" data-i18n="draft.intro">Опишите контур обычным текстом. Локальная модель предложит компоненты и связи.
         Результат создан ИИ и не загружается автоматически: проверьте его и загрузите через обычный импорт.</p>
-      <p><a href="/ui/">← К основному интерфейсу</a></p>
+      <p><a href="/ui/" data-i18n="draft.back">← К основному интерфейсу</a></p>
     </header>
 
     <section class="panel">
       <form id="draftForm">
-        <label>Название черновика (необязательно)
-          <input id="draftName" maxlength="200" placeholder="Платёжный контур, синтетический пример">
+        <label><span data-i18n="draft.name">Название черновика (необязательно)</span>
+          <input id="draftName" maxlength="200" placeholder="Платёжный контур, синтетический пример" data-i18n-placeholder="draft.namePlaceholder">
         </label>
-        <label>Текст описания
+        <label><span data-i18n="draft.text">Текст описания</span>
           <textarea id="draftText" rows="10" maxlength="50000" required></textarea>
         </label>
         <div class="actions">
-          <button class="primary" id="draftSubmit" type="submit">Создать черновик (ИИ)</button>
-          <button class="ghost" id="draftExample" type="button">Подставить пример</button>
+          <button class="primary" id="draftSubmit" type="submit" data-i18n="draft.submit">Создать черновик (ИИ)</button>
+          <button class="ghost" id="draftExample" type="button" data-i18n="draft.example">Подставить пример</button>
         </div>
       </form>
       <p id="draftError" class="error hidden" role="alert"></p>
-      <p id="draftBusy" class="muted hidden">Модель работает, это может занять до нескольких минут…</p>
+      <p id="draftBusy" class="muted hidden" data-i18n="draft.busy">Модель работает, это может занять до нескольких минут…</p>
     </section>
 
     <section id="draftResult" class="panel hidden">
       <div class="panel-head">
-        <h2>Результат</h2>
-        <span class="chip warning">Создано ИИ — проверьте перед загрузкой</span>
+        <h2 data-i18n="draft.result">Результат</h2>
+        <span class="chip warning" data-i18n="draft.chip">Создано ИИ — проверьте перед загрузкой</span>
       </div>
       <div id="draftSummary" class="result-summary"></div>
-      <h3>Компоненты</h3>
-      <div class="table-wrap"><table><thead><tr><th>Название</th><th>Тип</th><th>Критичность</th></tr></thead><tbody id="componentRows"></tbody></table></div>
-      <h3>Зависимости (поставщик → зависимый)</h3>
-      <div class="table-wrap"><table><thead><tr><th>Поставщик</th><th>Зависимый</th><th>Тип</th></tr></thead><tbody id="dependencyRows"></tbody></table></div>
-      <h3>Предупреждения</h3>
+      <h3 data-i18n="draft.components">Компоненты</h3>
+      <div class="table-wrap"><table><thead><tr><th data-i18n="col.name">Название</th><th data-i18n="col.type">Тип</th><th data-i18n="col.criticality">Критичность</th></tr></thead><tbody id="componentRows"></tbody></table></div>
+      <h3 data-i18n="draft.dependencies">Зависимости (поставщик → зависимый)</h3>
+      <div class="table-wrap"><table><thead><tr><th data-i18n="col.provider">Поставщик</th><th data-i18n="col.dependent">Зависимый</th><th data-i18n="col.type">Тип</th></tr></thead><tbody id="dependencyRows"></tbody></table></div>
+      <h3 data-i18n="draft.warnings">Предупреждения</h3>
       <ul id="warningList"></ul>
-      <h3>Значения по умолчанию, добавленные системой</h3>
+      <h3 data-i18n="draft.defaults">Значения по умолчанию, добавленные системой</h3>
       <ul id="defaultsList"></ul>
       <div class="actions export-actions">
-        <button class="ghost" id="draftDownload" type="button">Скачать JSON</button>
+        <button class="ghost" id="draftDownload" type="button" data-i18n="draft.download">Скачать JSON</button>
       </div>
-      <p class="muted">Все элементы помечены как непроверенные (unverified). Загрузите JSON через стандартный импорт и подтвердите связи вручную.</p>
+      <p class="muted" data-i18n="draft.footnote">Все элементы помечены как непроверенные (unverified). Загрузите JSON через стандартный импорт и подтвердите связи вручную.</p>
     </section>
   </main>
+  <script src="/ui/i18n.js"></script>
   <script src="/ui/llm-draft.js"></script>
 </body>
 </html>

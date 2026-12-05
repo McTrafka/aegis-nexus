@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -7,12 +7,14 @@ import { useAuth } from '../auth/AuthProvider';
 import { isApiError } from '../api/problem';
 import { ErrorPanel } from '../components/ErrorPanel';
 import { Field, Notice, Spinner } from '../components/ui';
+import { t } from '../i18n/core';
 
-const schema = z.object({
-  username: z.string().trim().min(1, 'Введите логин'),
-  password: z.string().min(1, 'Введите пароль'),
+/** Сообщения проверки зависят от языка, поэтому схема строится при рендере. */
+const makeSchema = () => z.object({
+  username: z.string().trim().min(1, t('common.loginNeedUser')),
+  password: z.string().min(1, t('common.loginNeedPass')),
 });
-type Form = z.infer<typeof schema>;
+type Form = z.infer<ReturnType<typeof makeSchema>>;
 
 /** Разрешаем возврат только на внутренний путь (защита от open redirect). */
 function safeNext(raw: string | null): string {
@@ -31,6 +33,7 @@ export function LoginPage() {
   const navigate = useNavigate();
   const [error, setError] = useState<unknown>(null);
   const next = safeNext(params.get('next'));
+  const schema = useMemo(makeSchema, []);
 
   const { register, handleSubmit, formState, setFocus, resetField } = useForm<Form>({
     resolver: zodResolver(schema),
@@ -39,7 +42,7 @@ export function LoginPage() {
 
   useEffect(() => setFocus('username'), [setFocus]);
   useEffect(() => {
-    document.title = 'Вход · AEGIS NEXUS';
+    document.title = t('common.loginDocTitle');
   }, []);
 
   if (state === 'authenticated') return <Navigate to={next} replace />;
@@ -67,22 +70,22 @@ export function LoginPage() {
           <img src="/favicon.svg" alt="" width={40} height={40} />
           <div>
             <div className="brand__name" id="login-title">AEGIS NEXUS</div>
-            <div className="brand__sub">Операторский интерфейс</div>
+            <div className="brand__sub">{t('common.loginSub')}</div>
           </div>
         </div>
 
-        {reason === 'expired' && <Notice tone="warn">Сессия истекла. Войдите снова.</Notice>}
-        {invalidCreds ? <div id="login-error"><Notice tone="error">Неверный логин или пароль.</Notice></div> : error ? <div id="login-error"><ErrorPanel error={error} compact /></div> : null}
+        {reason === 'expired' && <Notice tone="warn">{t('common.loginExpired')}</Notice>}
+        {invalidCreds ? <div id="login-error"><Notice tone="error">{t('common.loginBad')}</Notice></div> : error ? <div id="login-error"><ErrorPanel error={error} compact /></div> : null}
 
-        <Field label="Логин" htmlFor="username" error={formState.errors.username?.message}>
+        <Field label={t('common.loginUser')} htmlFor="username" error={formState.errors.username?.message}>
           <input id="username" autoComplete="username" {...register('username')} aria-invalid={!!formState.errors.username} aria-describedby={describedBy(!!formState.errors.username, 'username-error')} />
         </Field>
-        <Field label="Пароль" htmlFor="password" error={formState.errors.password?.message}>
+        <Field label={t('common.loginPass')} htmlFor="password" error={formState.errors.password?.message}>
           <input id="password" type="password" autoComplete="current-password" {...register('password')} aria-invalid={!!formState.errors.password} aria-describedby={describedBy(!!formState.errors.password, 'password-error')} />
         </Field>
 
         <button type="submit" className="btn btn--primary btn--block" disabled={formState.isSubmitting || state === 'loading'}>
-          {formState.isSubmitting ? <Spinner inline label="Вход…" /> : 'Войти'}
+          {formState.isSubmitting ? <Spinner inline label={t('common.loginBusy')} /> : t('common.signIn')}
         </button>
       </form>
     </div>

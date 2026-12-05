@@ -13,6 +13,7 @@ import type {
   FeatureMappingRead,
   FeatureMappingSplit,
 } from '../api/types';
+import { lazyRecord, t, tIn } from '../i18n/core';
 
 export type Role = FeatureMappingColumn['role'];
 export type FeatureType = NonNullable<FeatureMappingColumn['feature_type']>;
@@ -25,23 +26,23 @@ export const MAX_MISSING_RATIO = 0.5;
 export const REQUIRED_MAPPING_APPROVALS = 2;
 
 /** В API роль называется `ignore`; в интерфейсе — «ignored» (не используется). */
-export const ROLE_LABEL: Record<Role, string> = {
-  feature: 'feature — признак',
-  target: 'target — целевая',
-  identifier: 'identifier — идентификатор',
-  group: 'group — группа для split',
-  time: 'time — время',
-  ignore: 'ignored — не используется',
-};
+export const ROLE_LABEL: Record<Role, string> = lazyRecord<Role>({
+  feature: () => t('ml.roleFeature'),
+  target: () => t('ml.roleTarget'),
+  identifier: () => t('ml.roleIdentifier'),
+  group: () => t('ml.roleGroup'),
+  time: () => t('ml.roleTime'),
+  ignore: () => t('ml.roleIgnore'),
+});
 
-export const STATUS_LABEL: Record<FeatureMappingRead['status'], string> = {
-  draft: 'Черновик',
-  submitted: 'На рассмотрении',
-  approved: 'Утверждён',
-  rejected: 'Отклонён',
-  superseded: 'Заменён новой версией',
-  revoked: 'Отозван',
-};
+export const STATUS_LABEL: Record<FeatureMappingRead['status'], string> = lazyRecord<FeatureMappingRead['status']>({
+  draft: () => t('ml.msDraft'),
+  submitted: () => t('ml.msSubmitted'),
+  approved: () => t('ml.msApproved'),
+  rejected: () => t('ml.msRejected'),
+  superseded: () => t('ml.msSuperseded'),
+  revoked: () => t('ml.msRevoked'),
+});
 
 type Column = Pick<ExternalDatasetColumnRead, 'normalized_name' | 'source_name' | 'inferred_type' | 'missing_ratio' | 'distinct_count_lower_bound' | 'distinct_count_capped' | 'out_of_range_count' | 'sensitivity' | 'ordinal_no'>;
 type Finding = Pick<ExternalDatasetFindingRead, 'column_name' | 'code' | 'finding_type' | 'status'>;
@@ -101,8 +102,9 @@ export function isPostSimulationOutcome(column: Pick<Column, 'normalized_name' |
   return columnNames(column).some((n) => POST_SIMULATION_OUTCOMES.has(n));
 }
 
-export const SEED_REASON = 'технический параметр прогона (seed)';
-export const OUTCOME_REASON = 'возможный post-simulation исход — нужно решение';
+/** Русские эталоны подсказок предложения (для сверки в тестах); в интерфейсе подсказка берётся через t(). */
+export const SEED_REASON = tIn('ru', 'ml.seedReason');
+export const OUTCOME_REASON = tIn('ru', 'ml.outcomeReason');
 const IDENTIFIER_NAME = /(^|_)(id|uuid)$/i;
 const UNUSABLE_QUALITY = new Set(['quality.missing_all', 'quality.constant_column', 'quality.mixed_types']);
 const PRIVACY_TYPES = new Set(['secret', 'personal_data', 'target_leakage']);
@@ -172,24 +174,24 @@ export function suggestRole(column: Column, version: Version, taken: { group: bo
   const cls = columnClass(column, version.findings);
   const quality = qualityCodes(column, version.findings);
   if (isTargetColumn(column, version.target_column)) {
-    return { role: 'target', reason: 'профилированная target-колонка версии' };
+    return { role: 'target', reason: t('ml.reasonTarget') };
   }
-  if (cls === 'secret') return { role: 'ignore', reason: 'секрет — только ignored' };
-  if (isSeedColumn(column)) return { role: 'ignore', reason: SEED_REASON };
-  if (isPostSimulationOutcome(column)) return { role: 'ignore', reason: OUTCOME_REASON };
-  if (GROUP_NAME.test(name) && !taken.group) return { role: 'group', reason: 'группа для split по имени' };
-  if (IDENTIFIER_NAME.test(name)) return { role: 'identifier', reason: 'идентификатор по имени' };
-  if (IGNORE_NAME.some((re) => re.test(name))) return { role: 'ignore', reason: name.toLowerCase().endsWith('_ru') ? 'перевод (*_ru)' : 'техническое поле' };
-  if (cls !== 'none') return { role: 'ignore', reason: cls === 'leakage' ? 'находка leakage' : 'персональные данные' };
-  if ([...quality].some((c) => UNUSABLE_QUALITY.has(c))) return { role: 'ignore', reason: 'колонка непригодна по качеству' };
-  if (column.missing_ratio > MAX_MISSING_RATIO) return { role: 'ignore', reason: `пропусков больше ${MAX_MISSING_RATIO * 100}%` };
-  if ((column.inferred_type === 'date' || column.inferred_type === 'datetime') && !taken.time) return { role: 'time', reason: 'дата/время' };
+  if (cls === 'secret') return { role: 'ignore', reason: t('ml.reasonSecret') };
+  if (isSeedColumn(column)) return { role: 'ignore', reason: t('ml.seedReason') };
+  if (isPostSimulationOutcome(column)) return { role: 'ignore', reason: t('ml.outcomeReason') };
+  if (GROUP_NAME.test(name) && !taken.group) return { role: 'group', reason: t('ml.reasonGroup') };
+  if (IDENTIFIER_NAME.test(name)) return { role: 'identifier', reason: t('ml.reasonIdentifier') };
+  if (IGNORE_NAME.some((re) => re.test(name))) return { role: 'ignore', reason: name.toLowerCase().endsWith('_ru') ? t('ml.reasonTranslation') : t('ml.reasonTechnical') };
+  if (cls !== 'none') return { role: 'ignore', reason: cls === 'leakage' ? t('ml.reasonLeakage') : t('ml.reasonPersonal') };
+  if ([...quality].some((c) => UNUSABLE_QUALITY.has(c))) return { role: 'ignore', reason: t('ml.reasonQuality') };
+  if (column.missing_ratio > MAX_MISSING_RATIO) return { role: 'ignore', reason: t('ml.reasonMissing', { pct: MAX_MISSING_RATIO * 100 }) };
+  if ((column.inferred_type === 'date' || column.inferred_type === 'datetime') && !taken.time) return { role: 'time', reason: t('ml.reasonDateTime') };
   const type = featureTypeFor(column.inferred_type);
-  if (!type) return { role: 'ignore', reason: 'тип не поддерживается как признак' };
+  if (!type) return { role: 'ignore', reason: t('ml.reasonTypeUnsupported') };
   if (type === 'categorical' && (column.distinct_count_capped || column.distinct_count_lower_bound > 100)) {
-    return { role: 'ignore', reason: 'слишком много различных значений (свободный текст?)' };
+    return { role: 'ignore', reason: t('ml.reasonManyDistinct') };
   }
-  return { role: 'feature', reason: 'признак' };
+  return { role: 'feature', reason: t('ml.reasonFeature') };
 }
 
 export interface DraftColumn extends FeatureMappingColumn {
@@ -207,7 +209,7 @@ export interface MappingDraft {
   notices?: string[];
 }
 
-export const limitReason = () => `лимит ${MAX_FEATURES} признаков — выберите признаки вручную`;
+export const limitReason = () => t('ml.limitReason', { max: MAX_FEATURES });
 
 /**
  * Начальный черновик по профилю версии: target из профиля, group/identifier по именам; *_ru, технические поля,
@@ -246,11 +248,11 @@ export function suggestMapping(version: Version): MappingDraft {
   });
   const notices: string[] = [];
   if (candidates > MAX_FEATURES) {
-    notices.push(`Кандидатов в признаки ${candidates} — больше лимита ${MAX_FEATURES}: последние ${candidates - MAX_FEATURES} по порядку колонок переведены в ignored. Порядок колонок не означает важность — выберите признаки вручную.`);
+    notices.push(t('ml.noticeLimit', { count: candidates, max: MAX_FEATURES, extra: candidates - MAX_FEATURES }));
   }
   const groupColumn = columns.find((c) => c.role === 'group');
   if (groupColumn) {
-    notices.push(`Группа «${groupColumn.column}» выбрана по имени: подтвердите, что одна сущность (граф, клиент, объект) не входит в несколько групп.`);
+    notices.push(t('ml.noticeGroup', { col: groupColumn.column }));
   }
   const targetColumn = ordered.find((c) => c.normalized_name === version.target_column || c.source_name === version.target_column);
   const kind = targetKindFor(targetColumn);
@@ -343,86 +345,86 @@ export function checkDraft(draft: MappingDraft, version: Version): DraftIssue[] 
   const issues: DraftIssue[] = [];
   const roles = draft.columns.map((c) => c.role);
   const count = (r: Role) => roles.filter((x) => x === r).length;
-  if (count('target') !== 1) issues.push({ message: 'Нужна ровно одна target-колонка.' });
+  if (count('target') !== 1) issues.push({ message: t('ml.issOneTarget') });
   const features = count('feature');
-  if (features < 1 || features > MAX_FEATURES) issues.push({ message: `Признаков должно быть от 1 до ${MAX_FEATURES} (сейчас ${features}).` });
-  if (count('group') > 1) issues.push({ message: 'Не больше одной group-колонки.' });
-  if (count('time') > 1) issues.push({ message: 'Не больше одной time-колонки.' });
+  if (features < 1 || features > MAX_FEATURES) issues.push({ message: t('ml.issFeatureCount', { max: MAX_FEATURES, n: features }) });
+  if (count('group') > 1) issues.push({ message: t('ml.issOneGroup') });
+  if (count('time') > 1) issues.push({ message: t('ml.issOneTime') });
   if (version.target_column && draft.target.column !== version.target_column && !version.columns.some((c) => c.source_name === version.target_column && c.normalized_name === draft.target.column)) {
-    issues.push({ message: `Target должна совпадать с профилированной target-колонкой «${version.target_column}».` });
+    issues.push({ message: t('ml.issTargetMatch', { col: version.target_column }) });
   }
-  if (!version.target_column) issues.push({ message: 'Версия профилирована без target-колонки — mapping невозможен (policy.target_not_profiled).' });
+  if (!version.target_column) issues.push({ message: t('ml.issNoTargetProfiled') });
   for (const c of draft.columns) {
     const profile = version.columns.find((p) => p.normalized_name === c.column);
     if (!profile) {
-      issues.push({ column: c.column, message: 'Колонки нет в профиле.' });
+      issues.push({ column: c.column, message: t('ml.issNotInProfile') });
       continue;
     }
     const cls = columnClass(profile, version.findings);
     if (!ALLOWED_ROLES[cls].includes(c.role) || (c.role === 'target' && cls !== 'none')) {
-      issues.push({ column: c.column, message: `Класс «${cls}» не допускает роль ${c.role}.` });
+      issues.push({ column: c.column, message: t('ml.issClassRole', { cls, role: c.role }) });
     }
     if ((c.role === 'feature' || c.role === 'target') && profile.missing_ratio > MAX_MISSING_RATIO) {
-      issues.push({ column: c.column, message: `Пропусков ${Math.round(profile.missing_ratio * 100)}% — больше допустимых ${MAX_MISSING_RATIO * 100}%.` });
+      issues.push({ column: c.column, message: t('ml.issMissingRatio', { pct: Math.round(profile.missing_ratio * 100), max: MAX_MISSING_RATIO * 100 }) });
     }
   }
   const f = draft.split.fractions_percent;
-  if (f.train + f.validation + f.test !== 100 || Math.min(f.train, f.validation, f.test) < 5) issues.push({ message: 'Доли split должны давать 100%, каждая не меньше 5%.' });
+  if (f.train + f.validation + f.test !== 100 || Math.min(f.train, f.validation, f.test) < 5) issues.push({ message: t('ml.issFractions') });
   const s = draft.split.strategy;
-  if ((s === 'group' || s === 'group_time') && count('group') !== 1) issues.push({ message: 'Стратегия split требует group-колонку.' });
-  if ((s === 'time' || s === 'group_time') && count('time') !== 1) issues.push({ message: 'Стратегия split требует time-колонку.' });
-  if (s === 'random_stratified' && (draft.split.justification?.trim().length ?? 0) < 20) issues.push({ message: 'Для random_stratified нужно обоснование (не меньше 20 символов).' });
+  if ((s === 'group' || s === 'group_time') && count('group') !== 1) issues.push({ message: t('ml.issNeedGroup') });
+  if ((s === 'time' || s === 'group_time') && count('time') !== 1) issues.push({ message: t('ml.issNeedTime') });
+  if (s === 'random_stratified' && (draft.split.justification?.trim().length ?? 0) < 20) issues.push({ message: t('ml.issJustification') });
   return issues;
 }
 
 /** Подписи кодов политики и нарушений mapping (коды без значений данных). */
-export const CODE_LABEL: Record<string, string> = {
-  'policy.version_not_found': 'версия не найдена',
-  'policy.validation_incomplete': 'проверка/профилирование не завершены',
-  'policy.asset_checksum_mismatch': 'checksum файла не совпадает с проверенным',
-  'policy.version_not_approved': 'версия не утверждена',
-  'policy.approval_insufficient': 'нет двух независимых одобрений',
-  'policy.review_checksum_mismatch': 'checksum профиля не совпадает с заявкой',
-  'policy.review_rejected_or_revoked': 'есть отклонение или отзыв',
-  'policy.provenance_missing': 'нет provenance',
-  'policy.purpose_not_permitted': 'provenance не разрешает model_training',
-  'policy.retention_missing': 'не указан срок хранения (retention)',
-  'policy.retention_expired': 'срок хранения истёк',
-  'policy.finding_unresolved': 'есть нерешённые находки',
-  'policy.finding_not_acceptable': 'находка, которую нельзя принять',
-  'policy.personal_data_undeclared': 'персональные данные не задекларированы',
-  'policy.target_not_profiled': 'версия профилирована без target-колонки',
-  'mapping.column_unknown': 'колонки нет в профиле',
-  'mapping.column_duplicate': 'колонка указана дважды',
-  'mapping.column_missing': 'не все колонки профиля сопоставлены',
-  'mapping.target_count': 'нужна ровно одна target',
-  'mapping.feature_count': `признаков должно быть от 1 до ${MAX_FEATURES}`,
-  'mapping.group_count': 'не больше одной group',
-  'mapping.time_count': 'не больше одной time',
-  'mapping.target_mismatch': 'target не совпадает с профилированной',
-  'mapping.sensitive_column_role': 'роль недопустима для чувствительной колонки',
-  'mapping.type_incompatible': 'тип не совместим с профилем',
-  'mapping.feature_type_required': 'нужен тип признака',
-  'mapping.feature_type_not_allowed': 'тип не указывается для этой роли',
-  'mapping.transform_required': 'нужна обработка (transform)',
-  'mapping.transform_mismatch': 'transform не соответствует типу',
-  'mapping.transform_not_allowed': 'transform не указывается для этой роли',
-  'mapping.quality_column_unusable': 'колонка непригодна по качеству',
-  'mapping.outlier_strategy_required': 'есть выбросы — выберите clip или winsorize',
-  'mapping.missing_ratio_excessive': `пропусков больше ${MAX_MISSING_RATIO * 100}%`,
-  'mapping.target_not_binary': 'target не бинарная (нужно ровно 2 значения)',
-  'mapping.target_not_continuous': 'у числовой target только 2 значения — выберите binary',
-  'mapping.target_type_incompatible': 'тип target не подходит для выбранного вида',
-  'mapping.split_fractions': 'доли split должны давать 100%, каждая ≥ 5%',
-  'mapping.split_columns_missing': 'для стратегии split нет group/time',
-  'mapping.split_embargo_invalid': 'embargo только для стратегий по времени',
-  'mapping.split_strategy_not_allowed': 'random_stratified недоступен (group/time/identifier, leakage или дубликаты)',
-  'mapping.split_justification_required': 'нужно обоснование random_stratified',
-  'mapping.split_justification_not_allowed': 'обоснование только для random_stratified',
-  'mapping.split_min_positive_required': 'для binary target нужен min_positive',
-  'mapping.split_min_positive_not_allowed': 'для continuous target min_positive не указывается',
-  'mapping.dedup_required': 'есть дубликаты — нужен identifier или dedup: exact',
-};
+export const CODE_LABEL: Record<string, string> = lazyRecord({
+  'policy.version_not_found': () => t('ml.cVersionNotFound'),
+  'policy.validation_incomplete': () => t('ml.cValidationIncomplete'),
+  'policy.asset_checksum_mismatch': () => t('ml.cAssetChecksumMismatch'),
+  'policy.version_not_approved': () => t('ml.cVersionNotApproved'),
+  'policy.approval_insufficient': () => t('ml.cApprovalInsufficient'),
+  'policy.review_checksum_mismatch': () => t('ml.cReviewChecksumMismatch'),
+  'policy.review_rejected_or_revoked': () => t('ml.cReviewRejectedOrRevoked'),
+  'policy.provenance_missing': () => t('ml.cProvenanceMissing'),
+  'policy.purpose_not_permitted': () => t('ml.cPurposeNotPermitted'),
+  'policy.retention_missing': () => t('ml.cRetentionMissing'),
+  'policy.retention_expired': () => t('ml.cRetentionExpired'),
+  'policy.finding_unresolved': () => t('ml.cFindingUnresolved'),
+  'policy.finding_not_acceptable': () => t('ml.cFindingNotAcceptable'),
+  'policy.personal_data_undeclared': () => t('ml.cPersonalUndeclared'),
+  'policy.target_not_profiled': () => t('ml.cTargetNotProfiled'),
+  'mapping.column_unknown': () => t('ml.cColumnUnknown'),
+  'mapping.column_duplicate': () => t('ml.cColumnDuplicate'),
+  'mapping.column_missing': () => t('ml.cColumnMissing'),
+  'mapping.target_count': () => t('ml.cTargetCount'),
+  'mapping.feature_count': () => t('ml.cFeatureCount', { max: MAX_FEATURES }),
+  'mapping.group_count': () => t('ml.cGroupCount'),
+  'mapping.time_count': () => t('ml.cTimeCount'),
+  'mapping.target_mismatch': () => t('ml.cTargetMismatch'),
+  'mapping.sensitive_column_role': () => t('ml.cSensitiveRole'),
+  'mapping.type_incompatible': () => t('ml.cTypeIncompatible'),
+  'mapping.feature_type_required': () => t('ml.cFeatureTypeRequired'),
+  'mapping.feature_type_not_allowed': () => t('ml.cFeatureTypeNotAllowed'),
+  'mapping.transform_required': () => t('ml.cTransformRequired'),
+  'mapping.transform_mismatch': () => t('ml.cTransformMismatch'),
+  'mapping.transform_not_allowed': () => t('ml.cTransformNotAllowed'),
+  'mapping.quality_column_unusable': () => t('ml.cQualityUnusable'),
+  'mapping.outlier_strategy_required': () => t('ml.cOutlierRequired'),
+  'mapping.missing_ratio_excessive': () => t('ml.cMissingExcessive', { pct: MAX_MISSING_RATIO * 100 }),
+  'mapping.target_not_binary': () => t('ml.cTargetNotBinary'),
+  'mapping.target_not_continuous': () => t('ml.cTargetNotContinuous'),
+  'mapping.target_type_incompatible': () => t('ml.cTargetTypeIncompatible'),
+  'mapping.split_fractions': () => t('ml.cSplitFractions'),
+  'mapping.split_columns_missing': () => t('ml.cSplitColumnsMissing'),
+  'mapping.split_embargo_invalid': () => t('ml.cSplitEmbargoInvalid'),
+  'mapping.split_strategy_not_allowed': () => t('ml.cSplitStrategyNotAllowed'),
+  'mapping.split_justification_required': () => t('ml.cSplitJustificationRequired'),
+  'mapping.split_justification_not_allowed': () => t('ml.cSplitJustificationNotAllowed'),
+  'mapping.split_min_positive_required': () => t('ml.cSplitMinPositiveRequired'),
+  'mapping.split_min_positive_not_allowed': () => t('ml.cSplitMinPositiveNotAllowed'),
+  'mapping.dedup_required': () => t('ml.cDedupRequired'),
+});
 
 export const codeLabel = (code: string) => CODE_LABEL[code] ?? code;
 
@@ -435,18 +437,18 @@ export function violationIndex(pointer: string): number | null {
 /** Пояснение к ответу Backend по коду (403/409/412/428). */
 export function mappingErrorHint(status: number, code: string | null | undefined): string | null {
   switch (code) {
-    case 'ml.external_mapping.self_review': return 'Автор mapping не голосует: решение принимают два других администратора.';
-    case 'ml.external_mapping.creator_review': return 'Создатель или загрузивший версию датасета не голосует по её mapping.';
-    case 'ml.external_mapping.duplicate_decision': return 'Вы уже проголосовали по этому mapping.';
-    case 'ml.external_mapping.not_author': return 'Изменять и отправлять черновик может только его автор.';
-    case 'ml.external_mapping.invalid_state': return 'Mapping уже не черновик (или уже решён) — изменения создаются новой версией.';
-    case 'ml.external_mapping.submission_pending': return 'Другой mapping этой версии датасета уже на рассмотрении.';
-    case 'ml.external_mapping.checksum_mismatch': return 'Mapping изменился — обновите страницу и проверьте checksum.';
-    case 'ml.external_mapping.policy_snapshot_mismatch': return 'Состояние датасета изменилось после отправки — нужна новая версия mapping.';
-    case 'ml.external_training.not_eligible': return 'Версия датасета не допущена к внешнему обучению — см. блокеры.';
-    case 'resource.precondition_failed': return 'Mapping изменён другим пользователем — данные перечитаны, повторите действие.';
-    case 'resource.precondition_required': return 'Не передан ETag — перечитайте mapping.';
-    default: return status === 403 ? 'Недостаточно прав для этого действия.' : null;
+    case 'ml.external_mapping.self_review': return t('ml.mhSelfReview');
+    case 'ml.external_mapping.creator_review': return t('ml.mhCreatorReview');
+    case 'ml.external_mapping.duplicate_decision': return t('ml.mhDuplicateDecision');
+    case 'ml.external_mapping.not_author': return t('ml.mhNotAuthor');
+    case 'ml.external_mapping.invalid_state': return t('ml.mhInvalidState');
+    case 'ml.external_mapping.submission_pending': return t('ml.mhSubmissionPending');
+    case 'ml.external_mapping.checksum_mismatch': return t('ml.mhChecksumMismatch');
+    case 'ml.external_mapping.policy_snapshot_mismatch': return t('ml.mhSnapshotMismatch');
+    case 'ml.external_training.not_eligible': return t('ml.mhNotEligible');
+    case 'resource.precondition_failed': return t('ml.mhPreconditionFailed');
+    case 'resource.precondition_required': return t('ml.mhPreconditionRequired');
+    default: return status === 403 ? t('ml.mhForbidden') : null;
   }
 }
 
@@ -458,10 +460,10 @@ export interface DecisionGate {
 /** Можно ли голосовать (подсказка UI; Backend дополнительно проверяет создателя версии). */
 export function mappingDecisionGate(m: Pick<FeatureMappingRead, 'status' | 'created_by' | 'submitted_by' | 'decisions'>, userId: string | undefined, canApprove: boolean): DecisionGate {
   const r: string[] = [];
-  if (!canApprove) r.push('У вашей роли нет права ml_external_mapping:approve.');
-  if (m.status !== 'submitted') r.push('Голосовать можно только по mapping на рассмотрении.');
-  if (userId && (m.created_by === userId || m.submitted_by === userId)) r.push('Автор mapping не голосует.');
-  if (userId && m.decisions.some((d) => d.voter_id === userId)) r.push('Вы уже проголосовали.');
+  if (!canApprove) r.push(t('ml.mdNoApproveRight'));
+  if (m.status !== 'submitted') r.push(t('ml.mdOnlySubmitted'));
+  if (userId && (m.created_by === userId || m.submitted_by === userId)) r.push(t('ml.mdAuthorNoVote'));
+  if (userId && m.decisions.some((d) => d.voter_id === userId)) r.push(t('ml.mdAlreadyVoted'));
   return { allowed: r.length === 0, reasons: r };
 }
 

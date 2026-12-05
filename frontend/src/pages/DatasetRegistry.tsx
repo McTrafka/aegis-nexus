@@ -11,6 +11,7 @@ import { DataTable, type Column } from '../components/DataTable';
 import { Card, DateTime, Pager, StatusBadge, statusText } from '../components/ui';
 import { approvalLabel, ASSET_STATUSES, PAGE_SIZES, summarizeReview } from '../lib/datasetReview';
 import { formatBytes } from '../lib/externalDatasets';
+import { t } from '../i18n/core';
 
 type Asset = ExternalDatasetAssetRead;
 type Version = ExternalDatasetVersionRead;
@@ -48,14 +49,14 @@ function ApprovalCell({ asset }: { asset: Asset }) {
 }
 
 const buildColumns = (onOpen: (assetId: string) => void): Column<Asset>[] => [
-  { key: 'file', header: 'Файл', render: (a) => <button type="button" className="linklike" data-asset-id={a.id} onClick={() => onOpen(a.id)} aria-label={`Открыть датасет ${a.original_filename}`}><strong>{a.original_filename}</strong></button> },
-  { key: 'fmt', header: 'Формат', render: (a) => a.asset_format.toUpperCase() },
-  { key: 'size', header: 'Размер', align: 'right', render: (a) => formatBytes(a.byte_size) },
-  { key: 'status', header: 'Статус', render: (a) => <StatusBadge status={a.status} /> },
-  { key: 'at', header: 'Дата', render: (a) => <DateTime value={a.created_at} /> },
-  { key: 'ver', header: 'Последняя версия', render: (a) => <LatestVersionCell asset={a} /> },
-  { key: 'blk', header: 'Блокеры', align: 'right', render: (a) => <BlockersCell asset={a} /> },
-  { key: 'appr', header: 'Утверждение', render: (a) => <ApprovalCell asset={a} /> },
+  { key: 'file', header: t('ml.regFile'), render: (a) => <button type="button" className="linklike" data-asset-id={a.id} onClick={() => onOpen(a.id)} aria-label={t('ml.regOpenAria', { name: a.original_filename })}><strong>{a.original_filename}</strong></button> },
+  { key: 'fmt', header: t('ml.extFormat'), render: (a) => a.asset_format.toUpperCase() },
+  { key: 'size', header: t('ml.extSize'), align: 'right', render: (a) => formatBytes(a.byte_size) },
+  { key: 'status', header: t('ml.status'), render: (a) => <StatusBadge status={a.status} /> },
+  { key: 'at', header: t('ml.regDate'), render: (a) => <DateTime value={a.created_at} /> },
+  { key: 'ver', header: t('ml.regLatestVersion'), render: (a) => <LatestVersionCell asset={a} /> },
+  { key: 'blk', header: t('ml.regBlockers'), align: 'right', render: (a) => <BlockersCell asset={a} /> },
+  { key: 'appr', header: t('ml.regApproval'), render: (a) => <ApprovalCell asset={a} /> },
 ];
 
 export function DatasetRegistry({ onOpen, restoreFocusId = '', onFocusRestored }: { onOpen: (assetId: string) => void; restoreFocusId?: string; onFocusRestored?: () => void }) {
@@ -86,27 +87,27 @@ export function DatasetRegistry({ onOpen, restoreFocusId = '', onFocusRestored }
   };
 
   return (
-    <Card title="Реестр загрузок" actions={q.data && <span className="muted small">всего: {q.data.total}</span>}>
+    <Card title={t('ml.regTitle')} actions={q.data && <span className="muted small">{t('ml.regTotal', { n: q.data.total })}</span>}>
       <div className="toolbar">
-        <label htmlFor="ds-status">Статус</label>
+        <label htmlFor="ds-status">{t('ml.status')}</label>
         <select id="ds-status" value={status ?? ''} onChange={(e) => set({ status: e.target.value })}>
-          <option value="">Все</option>
+          <option value="">{t('ml.regAll')}</option>
           {ASSET_STATUSES.map((s) => <option key={s} value={s}>{statusText(s)}</option>)}
         </select>
-        <label htmlFor="ds-sort">Порядок</label>
+        <label htmlFor="ds-sort">{t('ml.regOrder')}</label>
         <select id="ds-sort" value={sort} onChange={(e) => set({ sort: e.target.value === 'oldest' ? 'oldest' : '' })}>
-          <option value="newest">Сначала новые</option>
-          <option value="oldest">Сначала старые</option>
+          <option value="newest">{t('ml.regNewest')}</option>
+          <option value="oldest">{t('ml.regOldest')}</option>
         </select>
-        <label htmlFor="ds-limit">На странице</label>
+        <label htmlFor="ds-limit">{t('ml.regPerPage')}</label>
         <select id="ds-limit" value={limit} onChange={(e) => set({ limit: e.target.value === String(PAGE_SIZES[0]) ? '' : e.target.value })}>
           {PAGE_SIZES.map((n) => <option key={n} value={n}>{n}</option>)}
         </select>
       </div>
       <DataTable
-        caption="Реестр внешних датасетов"
+        caption={t('ml.regCaption')}
         columns={columns} rows={q.data?.items} rowKey={(a) => a.id} loading={q.isLoading} error={q.error} onRetry={() => q.refetch()}
-        empty={status ? 'Нет загрузок с этим статусом' : 'Загрузок пока нет — загрузите первый датасет'} onRowClick={(a) => onOpen(a.id)}
+        empty={status ? t('ml.regEmptyStatus') : t('ml.regEmpty')} onRowClick={(a) => onOpen(a.id)}
       />
       {q.data && <Pager offset={offset} limit={limit} total={q.data.total} onChange={(o) => set({ offset: o ? String(o) : '' })} />}
     </Card>

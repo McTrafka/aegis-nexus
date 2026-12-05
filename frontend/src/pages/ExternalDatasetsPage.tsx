@@ -25,11 +25,12 @@ import { FeatureMappingCard } from './FeatureMapping';
 import { PreparationJobsCard } from './PreparationJobs';
 import { ExperimentalTrainingCard } from './ExperimentalTraining';
 import { formatNumber, formatPercent } from '../lib/format';
-import { HEADER_REQUIREMENTS, initialValidation } from '../lib/datasetValidation';
+import { initialValidation } from '../lib/datasetValidation';
 import {
   allowedDecisions, buildProvenance, checkDatasetFile, checkRationale, DATASET_FORMATS, FINDING_LABEL, formatBytes,
   LAWFUL_BASES, PURPOSES, splitFindings, type Finding, type ProvenanceForm,
 } from '../lib/externalDatasets';
+import { t } from '../i18n/core';
 
 type Version = ExternalDatasetVersionRead;
 type Column_ = Version['columns'][number];
@@ -41,21 +42,21 @@ function UploadCard({ onUploaded }: { onUploaded: (id: string) => void }) {
   const [file, setFile] = useState<File | null>(null);
   const err = file ? checkDatasetFile(file) : null;
   if (!can('POST /api/v1/ml/external-datasets/uploads')) {
-    return <Card title="Загрузка датасета"><Notice tone="warn">У вашей роли нет разрешения на загрузку (backend: ml_external_dataset:upload).</Notice></Card>;
+    return <Card title={t('ml.extUploadTitle')}><Notice tone="warn">{t('ml.extUploadForbidden')}</Notice></Card>;
   }
   return (
-    <Card title="Загрузка датасета">
-      <p className="muted small">Файл помещается в карантин и не используется до проверки. Форматы: {DATASET_FORMATS.join(', ')}.</p>
+    <Card title={t('ml.extUploadTitle')}>
+      <p className="muted small">{t('ml.extUploadNote', { formats: DATASET_FORMATS.join(', ') })}</p>
       <label className="dropzone">
         <Icon name="layers" size={28} />
-        <span>{file ? `${file.name} · ${formatBytes(file.size)}` : 'Выберите файл'}</span>
-        <input type="file" aria-label="Файл датасета" accept={DATASET_FORMATS.map((f) => `.${f}`).join(',')} onChange={(e: ChangeEvent<HTMLInputElement>) => setFile(e.target.files?.[0] ?? null)} />
+        <span>{file ? `${file.name} · ${formatBytes(file.size)}` : t('ml.fileChoose')}</span>
+        <input type="file" aria-label={t('ml.extFileAria')} accept={DATASET_FORMATS.map((f) => `.${f}`).join(',')} onChange={(e: ChangeEvent<HTMLInputElement>) => setFile(e.target.files?.[0] ?? null)} />
       </label>
       {err && <Notice tone="error">{err}</Notice>}
       <ErrorPanel error={upload.error} compact />
       <div className="form__actions">
         <button type="button" className="btn btn--primary" disabled={!file || !!err || upload.isPending} onClick={() => file && upload.mutate(file, { onSuccess: (a) => onUploaded(a.id) })}>
-          {upload.isPending ? <Spinner inline label="Загрузка…" /> : 'Загрузить в карантин'}
+          {upload.isPending ? <Spinner inline label={t('ml.loading')} /> : t('ml.extUploadBtn')}
         </button>
       </div>
     </Card>
@@ -67,19 +68,19 @@ function QuarantineCard({ assetId, titleRef }: { assetId: string; titleRef?: Ref
   const asset = useExternalAsset(assetId);
   const a = asset.data;
   return (
-    <Card title="Карантин" titleRef={titleRef} actions={a && <StatusBadge status={a.status} />}>
+    <Card title={t('ml.extQuarantine')} titleRef={titleRef} actions={a && <StatusBadge status={a.status} />}>
       {asset.isLoading && <Spinner />}
       <ErrorPanel error={asset.error} onRetry={() => asset.refetch()} />
       {a && (
         <KeyValue items={[
-          ['Файл', <strong key="f">{a.original_filename}</strong>],
-          ['ID актива', <Id key="i" value={a.id} />],
-          ['Формат', a.asset_format.toUpperCase()],
-          ['MIME (заявлен / определён)', `${a.declared_media_type ?? '—'} / ${a.detected_media_type}`],
-          ['Размер', formatBytes(a.byte_size)],
+          [t('ml.extFile'), <strong key="f">{a.original_filename}</strong>],
+          [t('ml.extAssetId'), <Id key="i" value={a.id} />],
+          [t('ml.extFormat'), a.asset_format.toUpperCase()],
+          [t('ml.extMime'), `${a.declared_media_type ?? '—'} / ${a.detected_media_type}`],
+          [t('ml.extSize'), formatBytes(a.byte_size)],
           ['SHA-256', <Checksum key="c" value={a.sha256} />],
-          ['Загружен', <DateTime key="d" value={a.created_at} />],
-          ['Загрузил', <span key="u" className="muted small" title="Сервер не передаёт автора загрузки в ExternalDatasetAssetRead">сервер не передаёт</span>],
+          [t('ml.extUploaded'), <DateTime key="d" value={a.created_at} />],
+          [t('ml.extUploader'), <span key="u" className="muted small" title={t('ml.extNoUploaderTitle')}>{t('ml.extNoUploader')}</span>],
         ]} />
       )}
     </Card>
@@ -87,13 +88,13 @@ function QuarantineCard({ assetId, titleRef }: { assetId: string; titleRef?: Ref
 }
 
 // ---------- проверка и профилирование ----------
-const jobCols: Column<ExternalDatasetValidationJobRead>[] = [
-  { key: 'name', header: 'Датасет', render: (j) => <>{j.dataset_name}{j.target_column && <div className="muted small">target: {j.target_column}</div>}{j.based_on_version_id && <div className="muted small">новая версия того же файла</div>}</> },
-  { key: 'status', header: 'Статус', render: (j) => <StatusBadge status={j.status} /> },
-  { key: 'outcome', header: 'Итог', render: (j) => j.outcome ? <StatusBadge status={j.outcome} /> : '—' },
-  { key: 'fail', header: 'Код ошибки', render: (j) => j.failure_code ? <code>{j.failure_code}</code> : '—' },
-  { key: 'prof', header: 'Профайлер', render: (j) => <span className="mono small">{j.profiler_version} · ≤{formatNumber(j.max_rows, 0)} строк</span> },
-  { key: 'time', header: 'Создано', render: (j) => <DateTime value={j.created_at} /> },
+const buildJobCols = (): Column<ExternalDatasetValidationJobRead>[] => [
+  { key: 'name', header: t('ml.dataset'), render: (j) => <>{j.dataset_name}{j.target_column && <div className="muted small">target: {j.target_column}</div>}{j.based_on_version_id && <div className="muted small">{t('ml.extNewVersionSameFile')}</div>}</> },
+  { key: 'status', header: t('ml.status'), render: (j) => <StatusBadge status={j.status} /> },
+  { key: 'outcome', header: t('ml.extOutcome'), render: (j) => j.outcome ? <StatusBadge status={j.outcome} /> : '—' },
+  { key: 'fail', header: t('ml.extFailureCode'), render: (j) => j.failure_code ? <code>{j.failure_code}</code> : '—' },
+  { key: 'prof', header: t('ml.extProfiler'), render: (j) => <span className="mono small">{t('ml.extProfilerRows', { ver: j.profiler_version, n: formatNumber(j.max_rows, 0) })}</span> },
+  { key: 'time', header: t('ml.extJobCreated'), render: (j) => <DateTime value={j.created_at} /> },
 ];
 
 function ValidationCard({ assetId, defaultName }: { assetId: string; defaultName: string }) {
@@ -111,62 +112,62 @@ function ValidationCard({ assetId, defaultName }: { assetId: string; defaultName
   const targetMissing = !target.trim();
   const invalid = !name.trim() || name.length > 200 || target.length > 255 || (targetMissing && !noTarget);
   return (
-    <Card title="Проверка и профилирование">
+    <Card title={t('ml.extValidationTitle')}>
       {initial.rejected && (
         <Notice tone="error">
-          <strong>{initial.rejected.reason}.</strong>{initial.rejected.code && <> Код: <code>{initial.rejected.code}</code>.</>} {HEADER_REQUIREMENTS} Исправьте файл и загрузите его заново.
+          <strong>{initial.rejected.reason}.</strong>{initial.rejected.code && <> {t('ml.extCodeColon')} <code>{initial.rejected.code}</code>.</>} {t('ml.headerRequirements')} {t('ml.extFixFile')}
         </Notice>
       )}
       {canStart && initialDone && !initial.rejected && (
-        <Notice tone="info">Файл уже проверен. Чтобы профилировать его с другой target-колонкой, откройте версию и нажмите «Новая версия с другой target-колонкой» — файл не загружается повторно.</Notice>
+        <Notice tone="info">{t('ml.extAlreadyChecked', { btn: t('ml.extReprofileBtn') })}</Notice>
       )}
       {canStart && !initialDone && (
         <div className="form">
-          <Field label="Название датасета" htmlFor="ext-name"><input id="ext-name" value={name} maxLength={200} onChange={(e) => setName(e.target.value)} /></Field>
-          <Field label="Целевая колонка (target)" htmlFor="ext-target" hint="Точное имя колонки из заголовка файла, например impact_score."><input id="ext-target" value={target} maxLength={255} onChange={(e) => setTarget(e.target.value)} /></Field>
+          <Field label={t('ml.datasetName')} htmlFor="ext-name"><input id="ext-name" value={name} maxLength={200} onChange={(e) => setName(e.target.value)} /></Field>
+          <Field label={t('ml.extTargetLabel')} htmlFor="ext-target" hint={t('ml.extTargetHint')}><input id="ext-target" value={target} maxLength={255} onChange={(e) => setTarget(e.target.value)} /></Field>
           {targetMissing && (
             <>
-              <Notice tone="warn">Без target-колонки версия не будет допущена к обучению (policy.target_not_profiled), и feature mapping для неё создать нельзя.</Notice>
-              <label className="check"><input type="checkbox" checked={noTarget} onChange={(e) => setNoTarget(e.target.checked)} /> Запустить проверку без target-колонки</label>
+              <Notice tone="warn">{t('ml.extNoTargetWarn')}</Notice>
+              <label className="check"><input type="checkbox" checked={noTarget} onChange={(e) => setNoTarget(e.target.checked)} /> {t('ml.extNoTargetCheck')}</label>
             </>
           )}
           <div className="form__actions">
             <button
               type="button" className="btn btn--primary" disabled={invalid || start.isPending}
-              onClick={() => start.mutate({ dataset_name: name.trim(), target_column: targetMissing ? null : target.trim() }, { onSuccess: () => toast('Проверка поставлена в очередь') })}
+              onClick={() => start.mutate({ dataset_name: name.trim(), target_column: targetMissing ? null : target.trim() }, { onSuccess: () => toast(t('ml.extValidationQueued')) })}
             >
-              {start.isPending ? <Spinner inline label="Запуск…" /> : 'Запустить проверку'}
+              {start.isPending ? <Spinner inline label={t('ml.extStarting')} /> : t('ml.extStart')}
             </button>
           </div>
         </div>
       )}
       <ErrorPanel error={start.error} compact />
-      <DataTable columns={jobCols} rows={jobs.data} rowKey={(j) => j.id} loading={jobs.isLoading} error={jobs.error} onRetry={() => jobs.refetch()} empty="Проверок ещё не было" />
+      <DataTable columns={buildJobCols()} rows={jobs.data} rowKey={(j) => j.id} loading={jobs.isLoading} error={jobs.error} onRetry={() => jobs.refetch()} empty={t('ml.extNoJobs')} />
     </Card>
   );
 }
 
 // ---------- версии ----------
-const versionCols: Column<Version>[] = [
-  { key: 'no', header: 'Версия', render: (v) => <strong>v{v.version_no}</strong> },
-  { key: 'name', header: 'Название', render: (v) => v.name },
-  { key: 'status', header: 'Статус', render: (v) => <StatusBadge status={v.status} /> },
-  { key: 'rows', header: 'Строк × колонок', align: 'right', render: (v) => `${formatNumber(v.row_count, 0)} × ${formatNumber(v.column_count, 0)}` },
-  { key: 'miss', header: 'Пропуски / дубли', align: 'right', render: (v) => `${formatNumber(v.missing_cell_count, 0)} / ${formatNumber(v.duplicate_row_count, 0)}` },
-  { key: 'find', header: 'Находки', align: 'right', render: (v) => v.findings.length },
-  { key: 'pol', header: 'Политика', render: (v) => v.policy.approvable ? <StatusBadge status="approvable" /> : <span className="muted small">блокеров: {v.policy.blockers.length}</span> },
-  { key: 'at', header: 'Профиль', render: (v) => <DateTime value={v.profiled_at ?? v.created_at} /> },
+const buildVersionCols = (): Column<Version>[] => [
+  { key: 'no', header: t('ml.version'), render: (v) => <strong>v{v.version_no}</strong> },
+  { key: 'name', header: t('ml.extName'), render: (v) => v.name },
+  { key: 'status', header: t('ml.status'), render: (v) => <StatusBadge status={v.status} /> },
+  { key: 'rows', header: t('ml.extRowsCols'), align: 'right', render: (v) => `${formatNumber(v.row_count, 0)} × ${formatNumber(v.column_count, 0)}` },
+  { key: 'miss', header: t('ml.extMissDup'), align: 'right', render: (v) => `${formatNumber(v.missing_cell_count, 0)} / ${formatNumber(v.duplicate_row_count, 0)}` },
+  { key: 'find', header: t('ml.extFindings'), align: 'right', render: (v) => v.findings.length },
+  { key: 'pol', header: t('ml.extPolicy'), render: (v) => v.policy.approvable ? <StatusBadge status="approvable" /> : <span className="muted small">{t('ml.extBlockersN', { n: v.policy.blockers.length })}</span> },
+  { key: 'at', header: t('ml.extProfile'), render: (v) => <DateTime value={v.profiled_at ?? v.created_at} /> },
 ];
 
 function VersionsCard({ assetId, doneJobs, selected, onSelect }: { assetId: string; doneJobs: number; selected: string; onSelect: (id: string) => void }) {
   const profiles = useExternalProfiles(assetId, doneJobs);
   return (
-    <Card title="Версии датасета">
+    <Card title={t('ml.extVersionsTitle')}>
       <DataTable
-        columns={versionCols} rows={profiles.data} rowKey={(v) => v.id} loading={profiles.isLoading} error={profiles.error} onRetry={() => profiles.refetch()}
-        empty="Версия появится после завершения проверки" onRowClick={(v) => onSelect(v.id)}
+        columns={buildVersionCols()} rows={profiles.data} rowKey={(v) => v.id} loading={profiles.isLoading} error={profiles.error} onRetry={() => profiles.refetch()}
+        empty={t('ml.extVersionEmpty')} onRowClick={(v) => onSelect(v.id)}
       />
-      {profiles.data && profiles.data.length > 0 && !selected && <p className="muted small">Выберите версию, чтобы открыть отчёт.</p>}
+      {profiles.data && profiles.data.length > 0 && !selected && <p className="muted small">{t('ml.extPickVersion')}</p>}
     </Card>
   );
 }
@@ -180,25 +181,25 @@ function ResolveDialog({ versionId, finding, onClose }: { versionId: string; fin
   const [rationale, setRationale] = useState('');
   const err = rationale ? checkRationale(rationale) : null;
   return (
-    <Modal open title={`Решение по находке: ${finding.title ?? FINDING_LABEL[finding.finding_type]}`} onClose={onClose}>
+    <Modal open title={t('ml.extResolveTitle', { name: finding.title ?? FINDING_LABEL[finding.finding_type] })} onClose={onClose}>
       <div className="form">
-        {!finding.acceptable && <Notice tone="warn">Эту находку нельзя принять — допустимо только «ложное срабатывание».</Notice>}
-        <Field label="Решение" htmlFor="res-decision">
+        {!finding.acceptable && <Notice tone="warn">{t('ml.extNotAcceptable')}</Notice>}
+        <Field label={t('ml.extDecision')} htmlFor="res-decision">
           <select id="res-decision" value={decision} onChange={(e) => setDecision(e.target.value as typeof decision)}>
-            {options.map((o) => <option key={o} value={o}>{o === 'accepted' ? 'Принять риск' : 'Ложное срабатывание'}</option>)}
+            {options.map((o) => <option key={o} value={o}>{o === 'accepted' ? t('ml.extAcceptRisk') : t('ml.extFalsePositive')}</option>)}
           </select>
         </Field>
-        <Field label="Обоснование" htmlFor="res-rationale" error={err ?? undefined} hint="10–2000 символов; решение окончательное для этой версии">
+        <Field label={t('ml.rationale')} htmlFor="res-rationale" error={err ?? undefined} hint={t('ml.extRationaleHint')}>
           <textarea id="res-rationale" rows={4} maxLength={2000} value={rationale} onChange={(e) => setRationale(e.target.value)} />
         </Field>
         <ErrorPanel error={resolve.error} compact />
         <div className="form__actions">
-          <button type="button" className="btn" onClick={onClose}>Отмена</button>
+          <button type="button" className="btn" onClick={onClose}>{t('ml.cancel')}</button>
           <button
             type="button" className="btn btn--primary" disabled={!decision || !rationale || !!err || resolve.isPending}
-            onClick={() => decision && resolve.mutate({ findingId: finding.id, body: { decision, rationale: rationale.trim() } }, { onSuccess: () => { toast('Решение записано'); onClose(); } })}
+            onClick={() => decision && resolve.mutate({ findingId: finding.id, body: { decision, rationale: rationale.trim() } }, { onSuccess: () => { toast(t('ml.extDecisionRecorded')); onClose(); } })}
           >
-            Записать решение
+            {t('ml.extRecordDecision')}
           </button>
         </div>
       </div>
@@ -211,32 +212,32 @@ function FindingsTable({ title, rows, versionId }: { title: string; rows: Findin
   const canResolve = can('POST /api/v1/ml/external-datasets/versions/{version_id}/findings/{finding_id}/resolution');
   const [active, setActive] = useState<Finding | null>(null);
   const cols: Column<Finding>[] = [
-    { key: 'sev', header: 'Уровень', render: (f) => <StatusBadge status={f.severity} /> },
-    { key: 'type', header: 'Тип', render: (f) => <>{FINDING_LABEL[f.finding_type]}{f.code && <div className="mono small muted">{f.code}</div>}</> },
-    { key: 'title', header: 'Описание', render: (f) => f.title ?? '—' },
-    { key: 'col', header: 'Колонка', render: (f) => f.column_name ? <code>{f.column_name}</code> : '—' },
-    { key: 'n', header: 'Случаев', align: 'right', render: (f) => formatNumber(f.occurrence_count, 0) },
-    { key: 'st', header: 'Статус', render: (f) => <>{<StatusBadge status={f.status} />}{f.blocking && <span className="badge badge--error">блокирует</span>}{f.resolution && <div className="muted small">{f.resolution.rationale}</div>}</> },
-    { key: 'act', header: '', render: (f) => canResolve && allowedDecisions(f).length > 0 ? <button type="button" className="btn btn--sm" onClick={() => setActive(f)}>Решение</button> : null },
+    { key: 'sev', header: t('ml.extLevel'), render: (f) => <StatusBadge status={f.severity} /> },
+    { key: 'type', header: t('ml.extType'), render: (f) => <>{FINDING_LABEL[f.finding_type]}{f.code && <div className="mono small muted">{f.code}</div>}</> },
+    { key: 'title', header: t('ml.extDescription'), render: (f) => f.title ?? '—' },
+    { key: 'col', header: t('ml.extColumn'), render: (f) => f.column_name ? <code>{f.column_name}</code> : '—' },
+    { key: 'n', header: t('ml.extOccurrences'), align: 'right', render: (f) => formatNumber(f.occurrence_count, 0) },
+    { key: 'st', header: t('ml.status'), render: (f) => <>{<StatusBadge status={f.status} />}{f.blocking && <span className="badge badge--error">{t('ml.extBlocks')}</span>}{f.resolution && <div className="muted small">{f.resolution.rationale}</div>}</> },
+    { key: 'act', header: '', render: (f) => canResolve && allowedDecisions(f).length > 0 ? <button type="button" className="btn btn--sm" onClick={() => setActive(f)}>{t('ml.extDecision')}</button> : null },
   ];
   return (
     <Card title={title}>
-      <DataTable columns={cols} rows={rows} rowKey={(f) => f.id} empty="Находок нет" />
-      {!canResolve && rows.some((f) => f.status === 'open') && <p className="muted small">Решения по находкам принимает Admin (ml_external_dataset:approve).</p>}
+      <DataTable columns={cols} rows={rows} rowKey={(f) => f.id} empty={t('ml.extNoFindings')} />
+      {!canResolve && rows.some((f) => f.status === 'open') && <p className="muted small">{t('ml.extResolveAdmin')}</p>}
       {active && <ResolveDialog versionId={versionId} finding={active} onClose={() => setActive(null)} />}
     </Card>
   );
 }
 
 // ---------- профиль колонок ----------
-const columnCols: Column<Column_>[] = [
+const buildColumnCols = (): Column<Column_>[] => [
   { key: 'n', header: '#', render: (c) => c.ordinal_no },
-  { key: 'name', header: 'Колонка', render: (c) => <><code>{c.source_name}</code>{c.normalized_name !== c.source_name && <div className="muted small">{c.normalized_name}</div>}</> },
-  { key: 'type', header: 'Тип / роль', render: (c) => `${c.inferred_type} · ${c.column_role}` },
-  { key: 'sens', header: 'Чувствительность', render: (c) => c.sensitivity === 'none' ? '—' : <StatusBadge status={c.sensitivity} /> },
-  { key: 'miss', header: 'Пропуски', align: 'right', render: (c) => `${formatNumber(c.missing_count, 0)} (${formatPercent(c.missing_ratio, 1, true)})` },
-  { key: 'dist', header: 'Различных', align: 'right', render: (c) => `${c.distinct_count_capped ? '≥' : ''}${formatNumber(c.distinct_count_lower_bound, 0)}` },
-  { key: 'range', header: 'Вне диапазона', align: 'right', render: (c) => c.expected_min === null && c.expected_max === null ? '—' : formatNumber(c.out_of_range_count, 0) },
+  { key: 'name', header: t('ml.extColumn'), render: (c) => <><code>{c.source_name}</code>{c.normalized_name !== c.source_name && <div className="muted small">{c.normalized_name}</div>}</> },
+  { key: 'type', header: t('ml.extTypeRole'), render: (c) => `${c.inferred_type} · ${c.column_role}` },
+  { key: 'sens', header: t('ml.extSensitivity'), render: (c) => c.sensitivity === 'none' ? '—' : <StatusBadge status={c.sensitivity} /> },
+  { key: 'miss', header: t('ml.extMissing'), align: 'right', render: (c) => `${formatNumber(c.missing_count, 0)} (${formatPercent(c.missing_ratio, 1, true)})` },
+  { key: 'dist', header: t('ml.extDistinct'), align: 'right', render: (c) => `${c.distinct_count_capped ? '≥' : ''}${formatNumber(c.distinct_count_lower_bound, 0)}` },
+  { key: 'range', header: t('ml.extOutOfRange'), align: 'right', render: (c) => c.expected_min === null && c.expected_max === null ? '—' : formatNumber(c.out_of_range_count, 0) },
 ];
 
 // ---------- provenance ----------
@@ -259,50 +260,50 @@ function ProvenanceCard({ versionId }: { versionId: string }) {
   const p = prov.data;
 
   return (
-    <Card title="Происхождение (provenance)">
+    <Card title={t('ml.extProvTitle')}>
       {prov.isLoading && <Spinner />}
       {prov.error && !notRecorded && <ErrorPanel error={prov.error} onRetry={() => prov.refetch()} />}
       {p && (
         <KeyValue items={[
-          ['Владелец источника', p.source_owner],
+          [t('ml.extSourceOwner'), p.source_owner],
           ['URI', p.source_uri ?? '—'],
-          ['Правовое основание', LAWFUL_BASES.find(([k]) => k === p.lawful_basis)?.[1] ?? p.lawful_basis],
-          ['Цели', p.permitted_purposes.map((x) => PURPOSES.find(([k]) => k === x)?.[1] ?? x).join(', ') || '—'],
-          ['Лицензия / условия', p.license_or_terms],
-          ['Персональные данные', p.contains_personal_data ? 'да' : 'нет'],
-          ['Хранить до', p.retention_until ?? '—'],
-          ['Записано', <DateTime key="d" value={p.recorded_at} />],
+          [t('ml.extLawfulBasis'), LAWFUL_BASES.find(([k]) => k === p.lawful_basis)?.[1] ?? p.lawful_basis],
+          [t('ml.extPurposes'), p.permitted_purposes.map((x) => PURPOSES.find(([k]) => k === x)?.[1] ?? x).join(', ') || '—'],
+          [t('ml.extLicense'), p.license_or_terms],
+          [t('ml.extPersonalData'), p.contains_personal_data ? t('ml.yes') : t('ml.no')],
+          [t('ml.extRetention'), p.retention_until ?? '—'],
+          [t('ml.extRecorded'), <DateTime key="d" value={p.recorded_at} />],
         ]} />
       )}
-      {notRecorded && !can('POST /api/v1/ml/external-datasets/versions/{version_id}/provenance') && <EmptyState>Provenance не записан. Записать может Analyst или Admin.</EmptyState>}
+      {notRecorded && !can('POST /api/v1/ml/external-datasets/versions/{version_id}/provenance') && <EmptyState>{t('ml.extProvNotRecorded')}</EmptyState>}
       {notRecorded && can('POST /api/v1/ml/external-datasets/versions/{version_id}/provenance') && (
         <div className="form">
-          <Notice tone="info">Provenance записывается один раз и далее не изменяется.</Notice>
-          <Field label="Владелец источника" htmlFor="pv-owner" error={err('source_owner')}><input id="pv-owner" value={form.source_owner} maxLength={255} onChange={(e) => set('source_owner', e.target.value)} /></Field>
-          <Field label="URI источника (необязательно)" htmlFor="pv-uri" error={err('source_uri')}><input id="pv-uri" value={form.source_uri} maxLength={2048} onChange={(e) => set('source_uri', e.target.value)} /></Field>
-          <Field label="Правовое основание" htmlFor="pv-basis">
+          <Notice tone="info">{t('ml.extProvOnce')}</Notice>
+          <Field label={t('ml.extSourceOwner')} htmlFor="pv-owner" error={err('source_owner')}><input id="pv-owner" value={form.source_owner} maxLength={255} onChange={(e) => set('source_owner', e.target.value)} /></Field>
+          <Field label={t('ml.extSourceUri')} htmlFor="pv-uri" error={err('source_uri')}><input id="pv-uri" value={form.source_uri} maxLength={2048} onChange={(e) => set('source_uri', e.target.value)} /></Field>
+          <Field label={t('ml.extLawfulBasis')} htmlFor="pv-basis">
             <select id="pv-basis" value={form.lawful_basis} onChange={(e) => set('lawful_basis', e.target.value as ProvenanceForm['lawful_basis'])}>
               {LAWFUL_BASES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
             </select>
           </Field>
           <fieldset className="rows">
-            <legend>Разрешённые цели</legend>
+            <legend>{t('ml.extAllowedPurposes')}</legend>
             {PURPOSES.map(([k, l]) => (
               <label key={k} className="check">
                 <input type="checkbox" checked={form.permitted_purposes.includes(k)} onChange={(e) => set('permitted_purposes', e.target.checked ? [...form.permitted_purposes, k] : form.permitted_purposes.filter((x) => x !== k))} /> {l}
               </label>
             ))}
           </fieldset>
-          <Field label="Лицензия или условия использования" htmlFor="pv-terms" error={err('license_or_terms')}><input id="pv-terms" value={form.license_or_terms} maxLength={500} onChange={(e) => set('license_or_terms', e.target.value)} /></Field>
-          <label className="check"><input type="checkbox" checked={form.contains_personal_data} onChange={(e) => set('contains_personal_data', e.target.checked)} /> Содержит персональные данные</label>
-          <Field label="Хранить до (необязательно)" htmlFor="pv-ret" error={err('retention_until')}><input id="pv-ret" type="date" value={form.retention_until} onChange={(e) => set('retention_until', e.target.value)} /></Field>
+          <Field label={t('ml.extLicenseOrTerms')} htmlFor="pv-terms" error={err('license_or_terms')}><input id="pv-terms" value={form.license_or_terms} maxLength={500} onChange={(e) => set('license_or_terms', e.target.value)} /></Field>
+          <label className="check"><input type="checkbox" checked={form.contains_personal_data} onChange={(e) => set('contains_personal_data', e.target.checked)} /> {t('ml.extContainsPersonal')}</label>
+          <Field label={t('ml.extRetentionOptional')} htmlFor="pv-ret" error={err('retention_until')}><input id="pv-ret" type="date" value={form.retention_until} onChange={(e) => set('retention_until', e.target.value)} /></Field>
           <ErrorPanel error={record.error} compact />
           <div className="form__actions">
             <button
               type="button" className="btn btn--primary" disabled={record.isPending}
-              onClick={() => { setTouched(true); if (built.body) record.mutate(built.body, { onSuccess: () => toast('Provenance записан') }); }}
+              onClick={() => { setTouched(true); if (built.body) record.mutate(built.body, { onSuccess: () => toast(t('ml.extProvRecorded')) }); }}
             >
-              Записать provenance
+              {t('ml.extRecordProv')}
             </button>
           </div>
         </div>
@@ -325,24 +326,23 @@ function ReprofileDialog({ v, onClose }: { v: Version; onClose: () => void }) {
   return (
     <div className="form">
       <Notice tone="info">
-        Будет создана новая версия того же файла (без повторной загрузки) с target «{target || '—'}». Версия v{v.version_no} не изменится{v.status === 'approved' ? ' и останется утверждённой' : ''}.
-        Новая версия проходит всё заново: проверка и профилирование → находки → provenance → отправка → два независимых одобрения. Решения по находкам, provenance и одобрения не копируются.
+        {t('ml.extReprofileNote', { target: target || '—', no: v.version_no, keep: v.status === 'approved' ? 1 : 0 })}
       </Notice>
-      <Field label="Название датасета" htmlFor="rp-name"><input id="rp-name" value={name} maxLength={200} onChange={(e) => setName(e.target.value)} /></Field>
-      <Field label="Target-колонка" htmlFor="rp-target">
+      <Field label={t('ml.datasetName')} htmlFor="rp-name"><input id="rp-name" value={name} maxLength={200} onChange={(e) => setName(e.target.value)} /></Field>
+      <Field label={t('ml.extTargetCol')} htmlFor="rp-target">
         <select id="rp-target" value={target} onChange={(e) => setTarget(e.target.value)}>
-          <option value="">— выберите колонку —</option>
+          <option value="">{t('ml.extChooseColumn')}</option>
           {candidates.map((c) => <option key={c.ordinal_no} value={c.source_name}>{c.source_name} · {c.inferred_type}</option>)}
         </select>
       </Field>
       <ErrorPanel error={reprofile.error} compact />
       <div className="form__actions">
-        <button type="button" className="btn" onClick={onClose}>Отмена</button>
+        <button type="button" className="btn" onClick={onClose}>{t('ml.cancel')}</button>
         <button
           type="button" className="btn btn--primary" disabled={invalid || reprofile.isPending}
-          onClick={() => reprofile.mutate({ dataset_name: name.trim(), target_column: target }, { onSuccess: () => { toast('Новая версия поставлена на проверку'); onClose(); } })}
+          onClick={() => reprofile.mutate({ dataset_name: name.trim(), target_column: target }, { onSuccess: () => { toast(t('ml.extNewVersionQueued')); onClose(); } })}
         >
-          {reprofile.isPending ? <Spinner inline label="Запуск…" /> : 'Создать новую версию'}
+          {reprofile.isPending ? <Spinner inline label={t('ml.extStarting')} /> : t('ml.extCreateNewVersion')}
         </button>
       </div>
     </div>
@@ -360,17 +360,17 @@ function VersionDetail({ versionId }: { versionId: string }) {
   const { privacy, quality } = splitFindings(v.findings);
   return (
     <>
-      <h2 className="section-title">Версия v{v.version_no} · {v.name}</h2>
-      {v.failure_code && <Notice tone="error">Профилирование завершилось ошибкой: <code>{v.failure_code}</code></Notice>}
+      <h2 className="section-title">{t('ml.extVersionHeading', { no: v.version_no, name: v.name })}</h2>
+      {v.failure_code && <Notice tone="error">{t('ml.extProfilingFailed')} <code>{v.failure_code}</code></Notice>}
       {!v.target_column && v.status !== 'failed' && (
-        <Notice tone="warn">Версия профилирована без target-колонки: к обучению она не допускается (policy.target_not_profiled). Укажите target в новой версии того же файла.</Notice>
+        <Notice tone="warn">{t('ml.extNoTargetVersion')}</Notice>
       )}
       {can(OP_REPROFILE) && REPROFILABLE.includes(v.status) && (
         <div className="form__actions">
-          <button type="button" className="btn" onClick={() => setReprofiling(true)}>Новая версия с другой target-колонкой</button>
+          <button type="button" className="btn" onClick={() => setReprofiling(true)}>{t('ml.extReprofileBtn')}</button>
         </div>
       )}
-      <Modal open={reprofiling} title={`Новая версия v${v.version_no} с другой target-колонкой`} onClose={() => setReprofiling(false)}>
+      <Modal open={reprofiling} title={t('ml.extReprofileTitle', { no: v.version_no })} onClose={() => setReprofiling(false)}>
         {reprofiling && <ReprofileDialog v={v} onClose={() => setReprofiling(false)} />}
       </Modal>
       <div className="grid-2">
@@ -381,29 +381,29 @@ function VersionDetail({ versionId }: { versionId: string }) {
       {v.status !== 'failed' && <ExperimentalTrainingCard v={v} />}
       {v.status === 'approved' && <FeatureMappingCard v={v} />}
       {v.status === 'approved' && <PreparationJobsCard v={v} />}
-      <FindingsTable title="Находки приватности" rows={privacy} versionId={v.id} />
-      <FindingsTable title="Находки качества" rows={quality} versionId={v.id} />
-      <Card title="Профиль колонок">
-        <DataTable columns={columnCols} rows={v.columns} rowKey={(c) => String(c.ordinal_no)} empty="Колонки не профилированы" />
+      <FindingsTable title={t('ml.extPrivacyFindings')} rows={privacy} versionId={v.id} />
+      <FindingsTable title={t('ml.extQualityFindings')} rows={quality} versionId={v.id} />
+      <Card title={t('ml.extColumnProfile')}>
+        <DataTable columns={buildColumnCols()} rows={v.columns} rowKey={(c) => String(c.ordinal_no)} empty={t('ml.extNoProfiledColumns')} />
       </Card>
     </>
   );
 }
 
 // ---------- каталог правил ----------
-const ruleCols: Column<ExternalDatasetDetectorRuleRead>[] = [
-  { key: 'code', header: 'Код', render: (r) => <code>{r.code}</code> },
-  { key: 'title', header: 'Правило', render: (r) => r.title },
-  { key: 'type', header: 'Тип', render: (r) => (FINDING_LABEL as Record<string, string>)[r.finding_type] ?? r.finding_type },
-  { key: 'sev', header: 'Уровень', render: (r) => <StatusBadge status={r.severity} /> },
-  { key: 'acc', header: 'Можно принять', render: (r) => (r.acceptable ? 'да' : 'только ложное срабатывание') },
+const buildRuleCols = (): Column<ExternalDatasetDetectorRuleRead>[] => [
+  { key: 'code', header: t('ml.extCodeHdr'), render: (r) => <code>{r.code}</code> },
+  { key: 'title', header: t('ml.extRule'), render: (r) => r.title },
+  { key: 'type', header: t('ml.extType'), render: (r) => (FINDING_LABEL as Record<string, string>)[r.finding_type] ?? r.finding_type },
+  { key: 'sev', header: t('ml.extLevel'), render: (r) => <StatusBadge status={r.severity} /> },
+  { key: 'acc', header: t('ml.extAcceptable'), render: (r) => (r.acceptable ? t('ml.yes') : t('ml.extOnlyFalsePositive')) },
 ];
 
 function RulesCard() {
   const rules = useDetectorRules();
   return (
-    <Card title="Правила детекторов">
-      <DataTable columns={ruleCols} rows={rules.data} rowKey={(r) => r.code} loading={rules.isLoading} error={rules.error} onRetry={() => rules.refetch()} empty="Каталог пуст" />
+    <Card title={t('ml.extRulesTitle')}>
+      <DataTable columns={buildRuleCols()} rows={rules.data} rowKey={(r) => r.code} loading={rules.isLoading} error={rules.error} onRetry={() => rules.refetch()} empty={t('ml.extCatalogEmpty')} />
     </Card>
   );
 }
@@ -423,7 +423,7 @@ function AssetView({ assetId, versionId, onVersion, focusHeading }: { assetId: s
     <>
       <div className="grid-2">
         <QuarantineCard assetId={assetId} titleRef={headingRef} />
-        {asset.data ? <ValidationCard key={assetId} assetId={assetId} defaultName={defaultName} /> : <Card title="Проверка и профилирование"><Spinner /></Card>}
+        {asset.data ? <ValidationCard key={assetId} assetId={assetId} defaultName={defaultName} /> : <Card title={t('ml.extValidationTitle')}><Spinner /></Card>}
       </div>
       <VersionsCard assetId={assetId} doneJobs={doneJobs} selected={versionId} onSelect={onVersion} />
       {versionId && <VersionDetail versionId={versionId} />}
@@ -452,13 +452,12 @@ export function ExternalDatasetsPage() {
   return (
     <>
       <PageHeader
-        title="Внешние датасеты"
-        subtitle="Загрузка в карантин, проверка, приватность, происхождение и утверждение внешних данных"
-        actions={assetId ? <Link className="btn" to="/console/risks/datasets">Все датасеты</Link> : undefined}
+        title={t('ml.extPageTitle')}
+        subtitle={t('ml.extPageSubtitle')}
+        actions={assetId ? <Link className="btn" to="/console/risks/datasets">{t('ml.extAllDatasets')}</Link> : undefined}
       />
       <Notice tone="info">
-        Здесь только внешние датасеты. Встроенные ML-модели обучены только на синтетических данных, они в разделе «Риски → Синтетическая ML-модель».
-        Утверждение датасета обучение не запускает.
+        {t('ml.extPageNote')}
       </Notice>
       {assetId ? (
         <AssetView assetId={assetId} versionId={versionId} onVersion={(v) => open(assetId, v)} focusHeading={userOpened.current} />
