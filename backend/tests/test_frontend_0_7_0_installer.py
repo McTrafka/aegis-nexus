@@ -275,8 +275,13 @@ def test_bundle_markers() -> None:
     new_run = (src / "pages" / "NewSimulationPage.tsx").read_text(encoding="utf-8")
     run_page = (src / "pages" / "SimulationRunPage.tsx").read_text(encoding="utf-8")
     assert "workspaceNewRun: '/workspace/simulations/new'" in routes and "`/workspace/simulations/${" in routes
-    assert 'title="Новый запуск моделирования"' in new_run
-    assert 'title="Краткий вывод"' in run_page and "Сопоставимый запуск с мерами защиты" in run_page and "Технические детали" in run_page
+    # Since the RU/EN/KK interface the Russian text lives in the ru dictionaries (frontend/src/i18n/messages);
+    # the code calls t('section.key'). The bundle carries the dictionaries, so the markers are checked there.
+    ru = "\n".join(p.read_text(encoding="utf-8") for p in sorted((src / "i18n" / "messages").glob("*.ts")))
+    assert "title={t('sim.nsTitle')}" in new_run and "nsTitle: 'Новый запуск моделирования'" in ru
+    assert "title={t('sim.srSummary')}" in run_page and "srSummary: 'Краткий вывод'" in ru
+    assert "t('sim.srPairWith')" in run_page and "srPairWith: 'Сопоставимый запуск с мерами защиты'" in ru
+    assert "t('sim.srTech')" in run_page and "srTech: 'Технические детали'" in ru
     spec = (ROOT / "frontend" / "e2e" / "release-bundle.spec.ts").read_text(encoding="utf-8")
     assert "install_frontend_0_7_0.sh" in spec and "install_frontend_0_6_1.sh" in spec
 
