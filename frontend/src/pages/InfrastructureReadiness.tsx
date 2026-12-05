@@ -16,6 +16,7 @@ import { useToast } from '../components/Toast';
 import { Card, Checksum, ConfirmDialog, Field, KeyValue, Notice, Spinner, StatusBadge } from '../components/ui';
 import { CHECK_LABEL, infrastructureErrorHint, reasonLabel, summarizeReadiness } from '../lib/infrastructureDataset';
 import { consoleUrl } from '../routes';
+import { t } from '../i18n/core';
 
 const OP_IMPORT = 'POST /api/v1/imports/from-dataset-version' as const;
 
@@ -33,11 +34,10 @@ export function InfrastructureReadinessCard({ v }: { v: ExternalDatasetVersionRe
   const hint = isApiError(importer.error) ? infrastructureErrorHint(importer.error.status, importer.error.code) : null;
 
   return (
-    <Card title="Использование для модели инфраструктуры" actions={s && <StatusBadge status={s.ready ? 'valid' : 'failed'} label={s.ready ? 'Проверки пройдены' : 'Есть замечания'} />}>
+    <Card title={t('infra.irTitle')} actions={s && <StatusBadge status={s.ready ? 'valid' : 'failed'} label={s.ready ? t('infra.irChecksPassed') : t('infra.irHasIssues')} />}>
       <div data-testid="infra-readiness">
         <p className="muted small">
-          Схема <code>infrastructure-records-1.0</code>. Импорт из набора выполняет только учётная запись с отдельным правом на модель
-          инфраструктуры; роль администратора его не даёт. Сервер повторяет все проверки при импорте и при создании модели.
+          {t('infra.irSchemaPre')} <code>infrastructure-records-1.0</code>. {t('infra.irIntro')}
         </p>
         {readiness.isLoading && <Spinner />}
         {readiness.error && <ErrorPanel error={readiness.error} onRetry={() => readiness.refetch()} />}
@@ -52,28 +52,28 @@ export function InfrastructureReadinessCard({ v }: { v: ExternalDatasetVersionRe
               ))}
             </ul>
             <KeyValue items={[
-              ['Контрольная сумма файла', <Checksum key="f" value={s.source_sha256} />],
-              ['Записи', s.records ? `активов ${s.records.component ?? 0}, связей ${s.records.dependency ?? 0}, сервисов ${s.records.business_service ?? 0}` : '—'],
+              [t('infra.irChecksum'), <Checksum key="f" value={s.source_sha256} />],
+              [t('infra.irRecords'), s.records ? t('infra.irRecordsValue', { c: s.records.component ?? 0, d: s.records.dependency ?? 0, s: s.records.business_service ?? 0 }) : '—'],
             ]} />
             {summary.blockedBy === 'right' && (
-              <Notice tone="info"><span data-testid="infra-readiness-not-granted">Проверки пройдены. Импорт выполняет учётная запись с правом на модель инфраструктуры.</span></Notice>
+              <Notice tone="info"><span data-testid="infra-readiness-not-granted">{t('infra.irNotGranted')}</span></Notice>
             )}
             {can(OP_IMPORT) && s.can_import && (
               <div className="form__actions form__actions--start">
-                <button type="button" className="btn btn--accent" data-testid="infra-import" onClick={() => setOpen(true)}>Создать модель из набора</button>
+                <button type="button" className="btn btn--accent" data-testid="infra-import" onClick={() => setOpen(true)}>{t('infra.irCreateModel')}</button>
               </div>
             )}
           </>
         )}
       </div>
 
-      <ConfirmDialog open={open} title="Создать модель из набора?" confirmLabel="Создать импорт" busy={importer.isPending}
+      <ConfirmDialog open={open} title={t('infra.irConfirmTitle')} confirmLabel={t('infra.irConfirmLabel')} busy={importer.isPending}
         onCancel={close}
         onConfirm={() => importer.mutate({ dataset_version_id: v.id, model_name: modelName.trim() || null }, {
-          onSuccess: (r) => { toast('Импорт создан — проверьте и подтвердите'); close(); navigate(consoleUrl.importJob(r.import_id)); },
+          onSuccess: (r) => { toast(t('infra.irToast')); close(); navigate(consoleUrl.importJob(r.import_id)); },
         })}>
-        <p>Создаётся обычный импорт: дальше проверка, предпросмотр и создание draft-модели. Источник каждого актива — эта версия набора и sha256 её файла.</p>
-        <Field label="Название модели" htmlFor="infra-model-name" hint="Необязательно; до 200 символов.">
+        <p>{t('infra.irConfirmBody')}</p>
+        <Field label={t('infra.irModelName')} htmlFor="infra-model-name" hint={t('infra.irModelNameHint')}>
           <input id="infra-model-name" maxLength={200} value={modelName} onChange={(e) => setModelName(e.target.value)} />
         </Field>
         <ErrorPanel error={importer.error} compact />

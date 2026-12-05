@@ -7,7 +7,8 @@
 
 import type { ActionRead, AssessmentRead, ComponentRead, RiskRead } from '../api/types';
 import { BAND_LABEL, label, labelCap } from './labels';
-import { ACTIVE_RISK_STATUSES, count, currentBand } from './overview';
+import { ACTIVE_RISK_STATUSES, currentBand } from './overview';
+import { compareText, t } from '../i18n/core';
 
 export { currentBand };
 
@@ -39,11 +40,11 @@ export const needsAttention = (r: RiskRead) => attentionReasons(r).length > 0;
 
 export function attentionText(r: RiskRead): string | null {
   const reasons = attentionReasons(r);
-  if (reasons.includes('unassessed')) return 'Риск не оценён';
+  if (reasons.includes('unassessed')) return t('infra.rcUnassessed');
   if (reasons.includes('no-open-actions')) {
     return r.status === 'treatment_planned'
-      ? 'Открытых мер нет — нужна переоценка или новые меры'
-      : `Уровень ${label(BAND_LABEL, currentBand(r))}, открытых мер реагирования нет`;
+      ? t('infra.rcNoOpenReassess')
+      : t('infra.rcBandNoOpen', { band: label(BAND_LABEL, currentBand(r)) });
   }
   return null;
 }
@@ -75,17 +76,17 @@ export function sortRisks(risks: readonly RiskRead[]): RiskRead[] {
       priorityGroup(a) - priorityGroup(b) ||
       score(b) - score(a) ||
       b.updated_at.localeCompare(a.updated_at) ||
-      a.code.localeCompare(b.code, 'ru'),
+      compareText(a.code, b.code),
   );
 }
 
 export type RiskView = 'active' | 'attention' | 'settled' | 'all';
 
 export const RISK_VIEWS: Array<{ id: RiskView; label: string }> = [
-  { id: 'active', label: 'Активные' },
-  { id: 'attention', label: 'Требуют внимания' },
-  { id: 'settled', label: 'Принятые и закрытые' },
-  { id: 'all', label: 'Все доступные' },
+  { id: 'active', get label() { return t('infra.rcViewActive'); } },
+  { id: 'attention', get label() { return t('infra.rcViewAttention'); } },
+  { id: 'settled', get label() { return t('infra.rcViewSettled'); } },
+  { id: 'all', get label() { return t('infra.rcViewAll'); } },
 ];
 
 export function parseView(v: string | null | undefined): RiskView {
@@ -120,21 +121,21 @@ export function viewCounts(risks: readonly RiskRead[]): Record<RiskView, number>
  */
 export function coverageNote(loaded: number, total: number | undefined): string | null {
   if (total === undefined || total <= loaded) return null;
-  return `Показаны последние ${loaded} из ${total} рисков (по времени изменения). Счётчики и фильтры относятся только к показанным.`;
+  return t('infra.rcCoverage', { loaded, total });
 }
 
 // ---------------------------------------------------------------- владелец
 
 /** Владелец без UUID: API не отдаёт имя произвольного пользователя, имя не придумывается. */
 export function ownerText(ownerId: string | null | undefined, currentUserId: string | null | undefined): string {
-  if (!ownerId) return 'Владелец не назначен';
-  if (currentUserId && ownerId === currentUserId) return 'Вы';
-  return 'Назначен другой пользователь';
+  if (!ownerId) return t('infra.rcOwnerNone');
+  if (currentUserId && ownerId === currentUserId) return t('infra.rcOwnerYou');
+  return t('infra.rcOwnerOther');
 }
 
 // ---------------------------------------------------------------- оценка
 
-export const bandText = (band: string | null | undefined) => (band ? labelCap(BAND_LABEL, band) : 'Нет оценки');
+export const bandText = (band: string | null | undefined) => (band ? labelCap(BAND_LABEL, band) : t('infra.rcNoAssessment'));
 
 export type Trend = 'none' | 'no-residual' | 'lower' | 'same' | 'higher';
 
@@ -148,11 +149,11 @@ export interface TrendView {
 export function assessmentTrend(r: Pick<RiskRead, 'latest_inherent_score' | 'latest_residual_score'>): TrendView {
   const before = r.latest_inherent_score;
   const after = r.latest_residual_score;
-  if (before === null) return { trend: 'none', text: 'Риск пока не оценён', tone: 'muted' };
-  if (after === null) return { trend: 'no-residual', text: 'После мер ещё не оценено', tone: 'muted' };
-  if (after < before) return { trend: 'lower', text: `После мер оценка снизилась: ${before} → ${after}`, tone: 'ok' };
-  if (after === before) return { trend: 'same', text: 'После мер оценка не снизилась', tone: 'warn' };
-  return { trend: 'higher', text: `После мер оценка выросла: ${before} → ${after}`, tone: 'warn' };
+  if (before === null) return { trend: 'none', text: t('infra.rcTrendNone'), tone: 'muted' };
+  if (after === null) return { trend: 'no-residual', text: t('infra.rcTrendNoResidual'), tone: 'muted' };
+  if (after < before) return { trend: 'lower', text: t('infra.rcTrendLower', { before, after }), tone: 'ok' };
+  if (after === before) return { trend: 'same', text: t('infra.rcTrendSame'), tone: 'warn' };
+  return { trend: 'higher', text: t('infra.rcTrendHigher', { before, after }), tone: 'warn' };
 }
 
 /** История оценок: последняя первой (по времени оценки, затем по id для устойчивости). */
@@ -195,8 +196,8 @@ export function sortActions(items: readonly ActionRead[], today: string): Action
     const ga = actionGroup(a, today);
     const gb = actionGroup(b, today);
     if (ga !== gb) return GROUP_ORDER[ga] - GROUP_ORDER[gb];
-    if (ga === 'overdue' || ga === 'open') return due(a).localeCompare(due(b)) || a.title.localeCompare(b.title, 'ru');
-    return (b.completed_at ?? b.updated_at).localeCompare(a.completed_at ?? a.updated_at) || a.title.localeCompare(b.title, 'ru');
+    if (ga === 'overdue' || ga === 'open') return due(a).localeCompare(due(b)) || compareText(a.title, b.title);
+    return (b.completed_at ?? b.updated_at).localeCompare(a.completed_at ?? a.updated_at) || compareText(a.title, b.title);
   });
 }
 
@@ -214,18 +215,18 @@ export function actionsSummary(risk: RiskRead, items: readonly ActionRead[], tod
   const open = items.filter(isOpenAction).length;
   const overdue = items.filter((a) => isOverdue(a, today)).length;
   const base = { total: items.length, open, overdue };
-  if (!items.length) return { ...base, message: 'Меры реагирования ещё не назначены', tone: 'muted' };
+  if (!items.length) return { ...base, message: t('infra.rcNoActionsYet'), tone: 'muted' };
   if (overdue) {
     return {
       ...base,
-      message: `${overdue === 1 ? 'Просрочена 1 мера' : `Просрочено мер: ${overdue}`}: срок выполнения прошёл, а мера не завершена.`,
+      message: t('infra.rcOverdue', { n: overdue }),
       tone: 'warn',
     };
   }
   if (!open && isActive(risk) && isHighBand(currentBand(risk))) {
-    return { ...base, message: 'Открытых мер нет. Нужна переоценка риска или новый план реагирования', tone: 'warn' };
+    return { ...base, message: t('infra.rcNoOpenRecheck'), tone: 'warn' };
   }
-  if (!open) return { ...base, message: 'Открытых мер нет', tone: 'info' };
+  if (!open) return { ...base, message: t('infra.rcNoOpen'), tone: 'info' };
   return { ...base, message: null, tone: 'info' };
 }
 
@@ -233,7 +234,7 @@ export function actionsSummary(risk: RiskRead, items: readonly ActionRead[], tod
 export function evidenceText(a: Pick<ActionRead, 'status' | 'evidence'>): string | null {
   const ev = a.evidence?.trim();
   if (ev) return ev;
-  return a.status === 'completed' ? 'Доказательство выполнения не приложено' : null;
+  return a.status === 'completed' ? t('infra.rcNoEvidence') : null;
 }
 
 // ---------------------------------------------------------------- следующее действие
@@ -243,26 +244,26 @@ export function evidenceText(a: Pick<ActionRead, 'status' | 'evidence'>): string
  * используются только счётчики RiskRead и просрочка не утверждается.
  */
 export function nextStep(risk: RiskRead, actions: readonly ActionRead[] | undefined, today: string): string {
-  if (risk.status === 'closed') return 'Риск закрыт — действий не требуется.';
-  if (risk.status === 'accepted') return 'Риск принят — действий не требуется, пока условия не изменятся.';
+  if (risk.status === 'closed') return t('infra.rcNextClosed');
+  if (risk.status === 'accepted') return t('infra.rcNextAccepted');
   if (risk.assessment_count === 0 || risk.latest_inherent_score === null) {
-    return 'Оценить риск: вероятность и влияние по шкале 1–5.';
+    return t('infra.rcNextAssess');
   }
   const overdue = actions?.filter((a) => isOverdue(a, today)).length ?? 0;
-  if (overdue) return 'Завершить просроченные меры реагирования или пересмотреть их сроки.';
+  if (overdue) return t('infra.rcNextOverdue');
   const open = actions ? actions.filter(isOpenAction).length : risk.open_action_count;
   if (!open && isHighBand(currentBand(risk))) {
     return risk.action_count > 0 || risk.status === 'treatment_planned'
-      ? 'Переоценить риск после мер или назначить новые меры реагирования.'
-      : `Назначить меры реагирования: уровень риска ${bandLower(currentBand(risk))}.`;
+      ? t('infra.rcNextReassess')
+      : t('infra.rcNextAssign', { band: bandLower(currentBand(risk)) });
   }
   if (open) {
     return risk.latest_residual_score === null
-      ? `Выполнить открытые меры (${open}) и оценить риск после мер.`
-      : `Выполнить открытые меры реагирования (${open}).`;
+      ? t('infra.rcNextDoOpenAssess', { n: open })
+      : t('infra.rcNextDoOpen', { n: open });
   }
-  if (risk.latest_residual_score === null && risk.action_count > 0) return 'Оценить риск после мер.';
-  return 'Решить, нужны ли меры реагирования, или принять риск.';
+  if (risk.latest_residual_score === null && risk.action_count > 0) return t('infra.rcNextAssessAfter');
+  return t('infra.rcNextDecide');
 }
 
 // ---------------------------------------------------------------- затронутые активы
@@ -290,10 +291,10 @@ export function resolveAssets(assetIds: readonly string[], components: readonly 
 export const uniqueAssetCount = (assetIds: readonly string[]) => new Set(assetIds).size;
 
 export function unknownAssetsText(n: number): string {
-  return n === 1 ? 'Название одного актива недоступно' : `Названия ${n} активов недоступны`;
+  return t('infra.rcUnknownAssets', { n });
 }
 
-const withAssets = (n: number) => `Риск связан с ${count(n, 'активом', 'активами', 'активами')}`;
+const withAssets = (n: number) => t('infra.rcWithAssets', { n });
 
 export type AssetsState =
   | { kind: 'none' }
@@ -330,15 +331,15 @@ export function assetsState(i: AssetsInput): AssetsState {
 export function assetsHeadline(s: AssetsState): string {
   switch (s.kind) {
     case 'none':
-      return 'Связанные активы не указаны';
+      return t('infra.rcAssetsNone');
     case 'no-model':
-      return `${withAssets(s.count)}. Модель инфраструктуры не указана — названия недоступны`;
+      return `${withAssets(s.count)}. ${t('infra.rcAssetsNoModel')}`;
     case 'no-access':
-      return `${withAssets(s.count)}. Названия недоступны вашей роли`;
+      return `${withAssets(s.count)}. ${t('infra.rcAssetsNoAccess')}`;
     case 'loading':
-      return `${withAssets(s.count)}. Загружаем названия…`;
+      return `${withAssets(s.count)}. ${t('infra.rcAssetsLoading')}`;
     case 'error':
-      return `${withAssets(s.count)}. Названия не загрузились`;
+      return `${withAssets(s.count)}. ${t('infra.rcAssetsError')}`;
     case 'resolved':
       return withAssets(s.count);
   }
@@ -351,14 +352,14 @@ export const scoreText = (v: number | null | undefined) => (v === null || v === 
 /** Вероятность × влияние (шкала 1–5); `null`, если одной из величин нет. */
 export function factorsText(likelihood: number | null | undefined, impact: number | null | undefined): string | null {
   if (likelihood === null || likelihood === undefined || impact === null || impact === undefined) return null;
-  return `Вероятность ${likelihood} × влияние ${impact} = ${likelihood * impact}`;
+  return t('infra.rcFactors', { l: likelihood, i: impact, r: likelihood * impact });
 }
 
 export const bandLower = (band: string | null | undefined) => label(BAND_LABEL, band);
 
 /** Срок меры (YYYY-MM-DD) → ДД.ММ.ГГГГ без сдвига часового пояса. */
 export function formatDueDate(due: string | null | undefined): string {
-  if (!due) return 'Срок не указан';
+  if (!due) return t('infra.rcDueNone');
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(due);
   return m ? `${m[3]}.${m[2]}.${m[1]}` : due;
 }

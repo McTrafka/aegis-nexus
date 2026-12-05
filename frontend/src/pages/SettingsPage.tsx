@@ -13,14 +13,15 @@ import { Icon, type IconName } from '../components/Icon';
 import { Card, KeyValue, PageHeader, Spinner, StatusBadge, statusText } from '../components/ui';
 import { readyState, type ReadyTone } from '../lib/health';
 import { ENVIRONMENT_LABEL, roleLabel } from '../lib/labels';
+import { t } from '../i18n/core';
 
-const SECTIONS: Array<{ icon: IconName; title: string; needs: string[] }> = [
-  { icon: 'building', title: 'Компания', needs: ['название, БИН, отрасль, часовой пояс', 'филиалы, политика хранения'] },
-  { icon: 'user', title: 'Пользователи и доступ', needs: ['сотрудники и роли ТЗ v2.0', 'MFA, SSO, приглашения, блокировка'] },
-  { icon: 'plug', title: 'Интеграции', needs: ['SIEM, EDR, AD, CMDB, почта, облака', 'секреты без повторного показа (SET 02)'] },
-  { icon: 'target', title: 'Моделирование', needs: ['безопасный режим, интенсивность, окна', 'согласование и аварийная остановка'] },
-  { icon: 'scale', title: 'Методика рисков', needs: ['шкалы, риск-аппетит, пороги, формулы', 'версионирование методики (SET 01)'] },
-  { icon: 'bell', title: 'Уведомления и аудит', needs: ['каналы, SLA, эскалации', 'журнал аудита только для чтения'] },
+const sections = (): Array<{ icon: IconName; title: string; needs: string[] }> => [
+  { icon: 'building', title: t('common.setCompany'), needs: [t('common.setCompanyNeeds1'), t('common.setCompanyNeeds2')] },
+  { icon: 'user', title: t('common.setUsers'), needs: [t('common.setUsersNeeds1'), t('common.setUsersNeeds2')] },
+  { icon: 'plug', title: t('common.setIntegrations'), needs: [t('common.setIntegrationsNeeds1'), t('common.setIntegrationsNeeds2')] },
+  { icon: 'target', title: t('common.navSimulation'), needs: [t('common.setSimNeeds1'), t('common.setSimNeeds2')] },
+  { icon: 'scale', title: t('common.setMethod'), needs: [t('common.setMethodNeeds1'), t('common.setMethodNeeds2')] },
+  { icon: 'bell', title: t('common.setNotify'), needs: [t('common.setNotifyNeeds1'), t('common.setNotifyNeeds2')] },
 ];
 
 /**
@@ -40,16 +41,16 @@ export function SystemCard(p: {
   usedOperations: number;
 }) {
   return (
-    <Card title="Система">
+    <Card title={t('common.navSystem')}>
       <KeyValue
         items={[
-          ['API (готовность)', <span className={`health-value--${p.ready.tone}`}>{p.ready.text}</span>],
-          ['Процесс API (работоспособность)', p.live === 'loading' ? <Spinner inline label="" /> : <StatusBadge status={p.live} />],
-          ['База данных', p.database ? <StatusBadge status={p.database} /> : '—'],
-          ['Версия серверной части', p.backendVersion ?? '—'],
-          ['Контракт API backend', p.backendContract ? `${p.backendContract.version} · ${statusText(p.backendContract.status)}` : '—'],
-          ['OpenAPI сборки frontend', p.frontendOpenapi],
-          ['Используемых операций API', p.usedOperations],
+          [t('common.setApiReady'), <span className={`health-value--${p.ready.tone}`}>{p.ready.text}</span>],
+          [t('common.setApiLive'), p.live === 'loading' ? <Spinner inline label="" /> : <StatusBadge status={p.live} />],
+          [t('common.setDb'), p.database ? <StatusBadge status={p.database} /> : '—'],
+          [t('common.setBackendVer'), p.backendVersion ?? '—'],
+          [t('common.setBackendContract'), p.backendContract ? `${p.backendContract.version} · ${statusText(p.backendContract.status)}` : '—'],
+          [t('common.setFrontendOpenapi'), p.frontendOpenapi],
+          [t('common.setUsedOps'), p.usedOperations],
         ]}
       />
     </Card>
@@ -57,28 +58,28 @@ export function SystemCard(p: {
 }
 
 const techValue = (v: unknown): string => String(v).split('; ').map(statusText).join('; ');
-const yesNo = (v: unknown) => (v === true ? 'да' : v === false ? 'нет' : '—');
+const yesNo = (v: unknown) => (v === true ? t('common.stTrue') : v === false ? t('common.stFalse') : '—');
 const at = (o: unknown, path: string): unknown => path.split('.').reduce<unknown>((x, k) => (x && typeof x === 'object' ? (x as Record<string, unknown>)[k] : undefined), o);
-const MODE_RU: Record<string, string> = { deterministic: 'пошаговый', monte_carlo: 'вероятностный (Монте-Карло)' };
+const modeLabel = (m: string): string => (m === 'deterministic' ? t('common.runModeStep') : m === 'monte_carlo' ? t('common.setModeMc') : m);
 
 /** Возможности моделирования понятными словами; исходные значения — в «Технических значениях». */
 function simulationSummary(caps: unknown): Array<[string, string]> {
   const modes = at(caps, 'active_modes');
   return [
-    ['Режимы расчёта', Array.isArray(modes) ? modes.map((m) => MODE_RU[String(m)] ?? String(m)).join(', ') : '—'],
-    ['Максимум повторов расчёта', String(at(caps, 'foundations.monte_carlo.max_iterations') ?? '—')],
-    ['Меры защиты в расчёте', yesNo(at(caps, 'foundations.controls.executable'))],
-    ['Сравнение без мер и с мерами', yesNo(at(caps, 'foundations.comparison.executable'))],
-    ['AI-объяснение результата', at(caps, 'llm_explanation.enabled') === true ? 'включено (локальная модель)' : 'выключено'],
+    [t('common.setModes'), Array.isArray(modes) ? modes.map((m) => modeLabel(String(m))).join(', ') : '—'],
+    [t('common.setMaxIter'), String(at(caps, 'foundations.monte_carlo.max_iterations') ?? '—')],
+    [t('common.setControlsInCalc'), yesNo(at(caps, 'foundations.controls.executable'))],
+    [t('common.setCompare'), yesNo(at(caps, 'foundations.comparison.executable'))],
+    [t('common.setAiExplain'), at(caps, 'llm_explanation.enabled') === true ? t('common.setAiOn') : t('common.setAiOff')],
   ];
 }
 
 function mlSummary(caps: unknown): Array<[string, ReactNode]> {
   return [
-    ['Только синтетические данные', yesNo(at(caps, 'synthetic_only'))],
-    ['Расчёт на этом сервере, без облачных сервисов', yesNo(at(caps, 'local_execution') === true && at(caps, 'cloud_services') === false)],
-    ['Алгоритм', <code key="alg">{String(at(caps, 'algorithm') ?? '—')}</code>],
-    ['Минимум строк для обучения', String(at(caps, 'minimum_training_rows') ?? '—')],
+    [t('common.mlSyntheticOnly'), yesNo(at(caps, 'synthetic_only'))],
+    [t('common.setLocalOnServer'), yesNo(at(caps, 'local_execution') === true && at(caps, 'cloud_services') === false)],
+    [t('common.setAlgorithm'), <code key="alg">{String(at(caps, 'algorithm') ?? '—')}</code>],
+    [t('common.setMinRows'), String(at(caps, 'minimum_training_rows') ?? '—')],
   ];
 }
 
@@ -94,15 +95,15 @@ export function SettingsPage() {
 
   return (
     <>
-      <PageHeader title="Настройки" subtitle="Состояние конфигурации и административные подразделы" />
+      <PageHeader title={t('common.setTitle')} subtitle={t('common.setSub')} />
 
       <div className="grid-2">
-        <Card title="Сеанс">
+        <Card title={t('common.setSession')}>
           <KeyValue
             items={[
-              ['Пользователь', user?.username ?? '—'],
-              ['Роли', roles.length ? roles.map(roleLabel).join(', ') : 'нет'],
-              ['Аутентификация', 'cookie-сессия + CSRF'],
+              [t('common.setUser'), user?.username ?? '—'],
+              [t('common.setRoles'), roles.length ? roles.map(roleLabel).join(', ') : t('common.stFalse')],
+              [t('common.setAuth'), t('common.setAuthValue')],
             ]}
           />
         </Card>
@@ -118,23 +119,23 @@ export function SettingsPage() {
       </div>
 
       <div className="grid-2">
-        <Card title="Возможности моделирования">
+        <Card title={t('common.setSimCaps')}>
           {simCaps.isLoading ? <Spinner /> : simCaps.error ? <ErrorPanel error={simCaps.error} compact onRetry={() => simCaps.refetch()} /> : (
             <>
               <KeyValue items={simulationSummary(simCaps.data)} />
               <details className="tech-details">
-                <summary>Технические значения</summary>
+                <summary>{t('common.setTechValues')}</summary>
                 <KeyValue items={flatten(simCaps.data ?? {}).slice(0, 30).map(([k, v]) => [<code key={k}>{k}</code>, v === null || v === undefined ? '—' : techValue(v)])} />
               </details>
             </>
           )}
         </Card>
-        <Card title="Локальное машинное обучение">
+        <Card title={t('common.setMl')}>
           {mlCaps.isLoading ? <Spinner /> : mlCaps.error ? <ErrorPanel error={mlCaps.error} compact onRetry={() => mlCaps.refetch()} /> : (
             <>
               <KeyValue items={mlSummary(mlCaps.data)} />
               <details className="tech-details">
-                <summary>Технические значения</summary>
+                <summary>{t('common.setTechValues')}</summary>
                 <KeyValue items={flatten(mlCaps.data ?? {}).slice(0, 30).map(([k, v]) => [<code key={k}>{k}</code>, v === null || v === undefined ? '—' : techValue(v)])} />
               </details>
             </>
@@ -142,12 +143,12 @@ export function SettingsPage() {
         </Card>
       </div>
 
-      <h2 className="section-title">Подразделы</h2>
+      <h2 className="section-title">{t('common.setSubsections')}</h2>
       <div className="settings-grid">
-        {SECTIONS.map((s) => (
+        {sections().map((s) => (
           <section key={s.title} className="settings-tile" aria-label={s.title}>
             <div className="settings-tile__head"><Icon name={s.icon} size={22} /> {s.title}</div>
-            <NotInApi title="Нет операций в API" needs={s.needs} />
+            <NotInApi title={t('common.setNoOps')} needs={s.needs} />
           </section>
         ))}
       </div>

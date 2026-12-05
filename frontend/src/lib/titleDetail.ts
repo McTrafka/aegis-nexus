@@ -3,6 +3,7 @@
 // эффектов родителя и потомка не важен.
 
 import { useEffect, useSyncExternalStore } from 'react';
+import { t } from '../i18n/core';
 
 let detail: string | null = null;
 const listeners = new Set<() => void>();
@@ -35,4 +36,4 @@ export function useTitleDetail(value: string | null) {
 }
 
 /** Уточнение для карточки запуска: «Запуск <короткий id>». */
-export const runTitleDetail = (runId: string): string | null => (runId ? `Запуск ${runId.slice(0, 8)}` : null);
+export const runTitleDetail = (runId: string): string | null => (runId ? t('common.runTitle', { id: runId.slice(0, 8) }) : null);

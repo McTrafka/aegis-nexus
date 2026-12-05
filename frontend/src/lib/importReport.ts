@@ -3,6 +3,8 @@
 // summary{...counts, errors, warnings}, issues[{code, severity, message, entity_type?, entity_key?,
 // field_name?, node_ids?, dependency_ids?, cycle_path?}].
 
+import { lazyRecord, t } from '../i18n/core';
+
 export interface ImportIssue {
   code: string;
   severity: 'error' | 'warning' | string;
@@ -23,14 +25,14 @@ export interface ImportReport {
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const str = (v: unknown) => (typeof v === 'string' ? v : v === undefined || v === null ? '' : String(v));
 
-const COUNT_LABELS: Record<string, string> = {
-  components: 'Компоненты',
-  dependencies: 'Зависимости',
-  business_services: 'Бизнес-сервисы',
-  service_components: 'Связи сервис — компонент',
-  redundancy_groups: 'Группы резервирования',
-  provenance: 'Записи provenance',
-};
+const COUNT_LABELS: Record<string, string> = lazyRecord<string>({
+  components: () => t('infra.importCountComponents'),
+  dependencies: () => t('infra.importCountDependencies'),
+  business_services: () => t('infra.importCountServices'),
+  service_components: () => t('infra.importCountServiceComponents'),
+  redundancy_groups: () => t('infra.importCountRedundancy'),
+  provenance: () => t('infra.importCountProvenance'),
+});
 
 export function countLabel(key: string): string {
   return COUNT_LABELS[key] ?? key;
@@ -76,14 +78,14 @@ export const CSV_ALLOWED = [
 const SAFE_JSON = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}\.json$/;
 
 export function checkImportSelection(names: string[]): { format: 'json' | 'csv' | null; error: string | null } {
-  if (!names.length) return { format: null, error: 'Выберите файлы' };
+  if (!names.length) return { format: null, error: t('infra.importSelectFiles') };
   if (names.length === 1 && SAFE_JSON.test(names[0]) && names[0] !== 'manifest.json') return { format: 'json', error: null };
   if (names.includes('manifest.json')) {
     const extra = names.filter((n) => !CSV_ALLOWED.includes(n));
-    if (extra.length) return { format: null, error: `Недопустимые файлы CSV-пакета: ${extra.join(', ')}` };
+    if (extra.length) return { format: null, error: t('infra.importBadCsvFiles', { files: extra.join(', ') }) };
     const missing = CSV_ALLOWED.slice(0, 4).filter((n) => !names.includes(n));
-    if (missing.length) return { format: null, error: `Не хватает файлов: ${missing.join(', ')}` };
+    if (missing.length) return { format: null, error: t('infra.importMissingFiles', { files: missing.join(', ') }) };
     return { format: 'csv', error: null };
   }
-  return { format: null, error: 'Загрузите один JSON-файл или CSV-пакет с manifest.json' };
+  return { format: null, error: t('infra.importUploadHint') };
 }

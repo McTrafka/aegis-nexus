@@ -2,6 +2,7 @@
 // Только подтверждённые серверные данные; запросы, запрещённые роли, не выполняются.
 
 import { Link } from 'react-router';
+import { lazyRecord, t } from '../i18n/core';
 import { ROUTES, workspaceUrl } from '../routes';
 import { useControlSets, useModels, useRiskDashboard, useRisks, useRuns, useScenarios } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
@@ -11,26 +12,26 @@ import { ErrorPanel } from '../components/ErrorPanel';
 import { Icon, type IconName } from '../components/Icon';
 import { Card, DateTime, EmptyState, PageHeader, Spinner, StatusBadge } from '../components/ui';
 import { label, roleLabel, RUN_STATUS_LABEL } from '../lib/labels';
-import { activeBandBreakdown, attentionItems, bandBreakdown, count, SOURCE_LABEL, TO_CONSOLE, workflowSteps, type Severity, type SourceId, type StepState, type WorkflowStep } from '../lib/overview';
+import { activeBandBreakdown, attentionItems, bandBreakdown, SOURCE_LABEL, workflowSteps, type Severity, type SourceId, type StepState, type WorkflowStep } from '../lib/overview';
 
 const ATTENTION_LIMIT = 6;
 
-const ToConsole = () => <span className="to-console">{TO_CONSOLE}</span>;
+const ToConsole = () => <span className="to-console">{t('sim.ovToConsole')}</span>;
 
 const SEVERITY: Record<Severity, { icon: IconName; tone: string; text: string }> = {
-  critical: { icon: 'alert', tone: 'coral', text: 'Критично' },
-  high: { icon: 'alert', tone: 'amber', text: 'Важно' },
-  medium: { icon: 'clock', tone: 'steel', text: 'К сведению' },
+  critical: { icon: 'alert', tone: 'coral', get text() { return t('sim.ovSevCritical'); } },
+  high: { icon: 'alert', tone: 'amber', get text() { return t('sim.ovSevHigh'); } },
+  medium: { icon: 'clock', tone: 'steel', get text() { return t('sim.ovSevMedium'); } },
 };
 
-const STEP_STATE: Record<StepState, string> = {
-  done: 'Выполнено',
-  next: 'Следующий шаг',
-  open: 'Не начато',
-  locked: 'Недоступно вашей роли',
-  unknown: 'Загрузка…',
-  error: 'Нет данных',
-};
+const STEP_STATE: Record<StepState, string> = lazyRecord<StepState>({
+  done: () => t('sim.ovStateDone'),
+  next: () => t('sim.ovStateNext'),
+  open: () => t('sim.ovStateOpen'),
+  locked: () => t('sim.ovStateLocked'),
+  unknown: () => t('sim.ovStateUnknown'),
+  error: () => t('sim.ovStateError'),
+});
 
 /** Операции, по которым определяется, может ли роль выполнять шаг рабочего пути. */
 const STEP_OPERATION: Record<WorkflowStep['id'], Operation> = {
@@ -54,15 +55,15 @@ function Workflow({ steps, onRetry }: { steps: WorkflowStep[]; onRetry: (sources
             </div>
             <p className="workflow__purpose">{s.purpose}</p>
             {s.state === 'locked' ? (
-              <p className="workflow__fact">Выполняют: {rolesAllowed(STEP_OPERATION[s.id]).map(roleLabel).join(', ') || '—'}</p>
+              <p className="workflow__fact">{t('sim.ovPerformedBy')} {rolesAllowed(STEP_OPERATION[s.id]).map(roleLabel).join(', ') || '—'}</p>
             ) : (
               <div className="workflow__foot">
                 {s.fact ? <span className="workflow__fact">{s.fact}</span> : s.state === 'unknown' ? <Spinner inline label="" /> : null}
                 {s.failed.length > 0 && (
                   <span className="workflow__error" role="status">
-                    Не удалось загрузить: {s.failed.map((src) => SOURCE_LABEL[src]).join(', ')}
+                    {t('sim.ovLoadFailed')} {s.failed.map((src) => SOURCE_LABEL[src]).join(', ')}
                     <button type="button" className="btn btn--sm btn--ghost" onClick={() => onRetry(s.failed)}>
-                      Повторить
+                      {t('sim.ovRetry')}
                     </button>
                   </span>
                 )}
@@ -98,7 +99,7 @@ export function OverviewPage() {
   const scenarioById = new Map((scenarios.data?.items ?? []).map((s) => [s.version_id, s] as const));
   const scenarioName = (id: string) => {
     const s = scenarioById.get(id);
-    return s ? `${s.name} · v${s.version_no}` : 'сценарий';
+    return s ? `${s.name} · v${s.version_no}` : t('sim.ovScenarioFallback');
   };
 
   const data = {
@@ -151,76 +152,76 @@ export function OverviewPage() {
   return (
     <>
       <PageHeader
-        title="Обзор"
+        title={t('sim.ovTitle')}
         actions={
           <>
             {can('POST /api/v1/simulation-runs') && (
               <Link to={ROUTES.workspaceNewRun} className="btn btn--ghost">
-                <Icon name="play" size={16} /> Новый запуск
+                <Icon name="play" size={16} /> {t('sim.ovNewRun')}
               </Link>
             )}
             {can('GET /api/v1/models') && (
               <Link to={ROUTES.workspaceInfrastructure} className="btn btn--accent" data-testid="overview-open-model">
-                <Icon name="layers" size={16} /> Открыть цифровую модель
+                <Icon name="layers" size={16} /> {t('sim.ovOpenModel')}
               </Link>
             )}
           </>
         }
-        subtitle="AEGIS NEXUS моделирует кибератаки на цифровой модели инфраструктуры и показывает, какие меры защиты снижают риск. Рабочие системы не затрагиваются."
+        subtitle={t('sim.ovSubtitle')}
       />
 
       <div className="kpis kpis--fit">
         {canDashboard && (
           <Kpi
             icon="alert"
-            label="Критические риски"
+            label={t('sim.ovKpiCritical')}
             tone="coral"
             value={dashboard.data?.by_band.critical ?? (dashboard.data ? 0 : undefined)}
-            hint={dashboard.data ? `высоких: ${dashboard.data.by_band.high ?? 0} · всего в реестре: ${dashboard.data.total}` : undefined}
+            hint={dashboard.data ? t('sim.ovKpiCriticalHint', { high: dashboard.data.by_band.high ?? 0, total: dashboard.data.total }) : undefined}
             loading={dashboard.isLoading}
             to={ROUTES.risks}
-            linkNote={TO_CONSOLE}
+            linkNote={t('sim.ovToConsole')}
           />
         )}
         {canDashboard && (
           <Kpi
             icon="shield"
-            label="Открытые меры реагирования"
+            label={t('sim.ovKpiOpenActions')}
             tone={dashboard.data && dashboard.data.overdue_actions > 0 ? 'amber' : 'teal'}
             value={dashboard.data?.open_actions}
-            hint={dashboard.data ? `просрочено: ${dashboard.data.overdue_actions}` : undefined}
+            hint={dashboard.data ? t('sim.ovKpiOverdue', { n: dashboard.data.overdue_actions }) : undefined}
             loading={dashboard.isLoading}
             to={ROUTES.risks}
-            linkNote={TO_CONSOLE}
+            linkNote={t('sim.ovToConsole')}
           />
         )}
         {canRuns && (
           <Kpi
             icon="play"
-            label="Запуски моделирования"
+            label={t('sim.ovKpiRuns')}
             tone="steel"
             value={runs.data?.total}
-            hint={runs.data ? `выполняется: ${activeRuns} · с ошибкой: ${failedRuns}${runs.data.total > runItems.length ? ` (из последних ${runItems.length})` : ''}` : undefined}
+            hint={runs.data ? t('sim.ovKpiRunsHint', { active: activeRuns, failed: failedRuns }) + (runs.data.total > runItems.length ? t('sim.ovKpiRunsLast', { n: runItems.length }) : '') : undefined}
             loading={runs.isLoading}
             to={ROUTES.runs}
-            linkNote={TO_CONSOLE}
+            linkNote={t('sim.ovToConsole')}
           />
         )}
         <Kpi
           icon="layers"
-          label="Опубликованные модели"
+          label={t('sim.ovKpiModels')}
           tone="steel"
           value={models.data ? publishedModels : undefined}
-          hint={models.data ? `всего версий: ${models.data.total} · на проверке: ${validatingModels}` : undefined}
+          hint={models.data ? t('sim.ovKpiModelsHint', { total: models.data.total, validating: validatingModels }) : undefined}
           loading={models.isLoading}
           to={ROUTES.models}
-          linkNote={TO_CONSOLE}
+          linkNote={t('sim.ovToConsole')}
         />
       </div>
 
       <div className="grid-main overview-top">
         <div className="overview-col">
-          <Card title="Требует внимания">
+          <Card title={t('sim.ovAttentionTitle')}>
             {failed.length > 0 && (
               <ErrorPanel error={failed[0].q.error} compact onRetry={retryAll} />
             )}
@@ -248,24 +249,24 @@ export function OverviewPage() {
                 })}
               </ul>
             ) : failed.length ? (
-              <EmptyState>Не удалось проверить: {failed.map((s) => s.name).join(', ')}.</EmptyState>
+              <EmptyState>{t('sim.ovCheckFailed')} {failed.map((s) => s.name).join(', ')}.</EmptyState>
             ) : (
-              <EmptyState>Срочных вопросов нет.</EmptyState>
+              <EmptyState>{t('sim.ovNoUrgent')}</EmptyState>
             )}
             {attention.length > ATTENTION_LIMIT && (
-              <p className="small muted">Ещё {count(attention.length - ATTENTION_LIMIT, 'объект', 'объекта', 'объектов')} — в соответствующих разделах.</p>
+              <p className="small muted">{t('sim.ovMoreItems', { n: attention.length - ATTENTION_LIMIT })}</p>
             )}
-            {checked.length > 0 && <p className="small muted">Проверено: {checked.map((s) => s.name).join(', ')}.</p>}
+            {checked.length > 0 && <p className="small muted">{t('sim.ovChecked')} {checked.map((s) => s.name).join(', ')}.</p>}
           </Card>
 
           {canDashboard && (
             <Card
-              title="Риски по уровню"
+              title={t('sim.ovBandsTitle')}
               actions={
                 canRisks ? (
-                  <Link to={ROUTES.workspaceRisks} className="btn btn--sm btn--ghost">Все риски</Link>
+                  <Link to={ROUTES.workspaceRisks} className="btn btn--sm btn--ghost">{t('sim.ovAllRisks')}</Link>
                 ) : (
-                  <Link to={ROUTES.risks} className="btn btn--sm btn--ghost">Реестр рисков <ToConsole /></Link>
+                  <Link to={ROUTES.risks} className="btn btn--sm btn--ghost">{t('sim.ovRiskRegister')} <ToConsole /></Link>
                 )
               }
             >
@@ -274,7 +275,7 @@ export function OverviewPage() {
               ) : dashboard.isLoading ? (
                 <Spinner />
               ) : bands && bands.total > 0 ? (
-                <ul className="bands" aria-label="Распределение рисков по текущему уровню">
+                <ul className="bands" aria-label={t('sim.ovBandsAria')}>
                   {bands.rows.map((b) => (
                     <li key={b.band} className={`bands__row bands__row--${b.band}`}>
                       <span className="bands__label">{b.label}</span>
@@ -287,24 +288,24 @@ export function OverviewPage() {
                 </ul>
               ) : (
                 <EmptyState>
-                  Риски ещё не зарегистрированы. Результат моделирования можно перенести в <Link to={ROUTES.risks}>реестр рисков <ToConsole /></Link>.
+                  {t('sim.ovNoRisksPre')}<Link to={ROUTES.risks}>{t('sim.ovNoRisksLink')} <ToConsole /></Link>{t('sim.ovNoRisksPost')}
                 </EmptyState>
               )}
               <p className="small muted">
-                Уровень — после мер защиты, если остаточный риск оценён, иначе до мер.
-                {risks.data ? ' Принятые и закрытые риски не учитываются.' : ''}
+                {t('sim.ovBandsNote')}
+                {risks.data ? t('sim.ovBandsNoteActive') : ''}
               </p>
             </Card>
           )}
 
         </div>
-        <Card title="Рабочий путь">
+        <Card title={t('sim.ovWorkflowTitle')}>
           <Workflow steps={steps} onRetry={retry} />
         </Card>
       </div>
 
       {canRuns && (
-        <Card title="Последние запуски" actions={<Link to={ROUTES.runs} className="btn btn--sm btn--ghost">Все запуски <ToConsole /></Link>}>
+        <Card title={t('sim.ovRecentRuns')} actions={<Link to={ROUTES.runs} className="btn btn--sm btn--ghost">{t('sim.ovAllRuns')} <ToConsole /></Link>}>
           {runs.error ? (
             <ErrorPanel error={runs.error} compact onRetry={() => runs.refetch()} />
           ) : runs.isLoading ? (
@@ -317,7 +318,7 @@ export function OverviewPage() {
                     <span className="runs-mini__main">
                       <span>{scenarioName(r.scenario_version_id)}</span>
                       <span className="muted small">
-                        <DateTime value={r.created_at} /> · {r.mode === 'deterministic' ? 'пошаговый расчёт' : 'вероятностный расчёт'} · {r.control_set_id ? 'с мерами защиты' : 'без мер защиты'}
+                        <DateTime value={r.created_at} /> · {r.mode === 'deterministic' ? t('sim.ovModeDet') : t('sim.ovModeProb')} · {r.control_set_id ? t('sim.ovWithControls') : t('sim.ovNoControls')}
                       </span>
                     </span>
                     <StatusBadge status={r.status} label={label(RUN_STATUS_LABEL, r.status)} />
@@ -327,22 +328,18 @@ export function OverviewPage() {
             </ul>
           ) : (
             <EmptyState>
-              Запусков пока нет. {can('POST /api/v1/simulation-runs') && <Link to={ROUTES.workspaceNewRun}>Запустить первое моделирование</Link>}
+              {t('sim.ovNoRuns')} {can('POST /api/v1/simulation-runs') && <Link to={ROUTES.workspaceNewRun}>{t('sim.ovRunFirst')}</Link>}
             </EmptyState>
           )}
         </Card>
       )}
 
       <details className="sources-note">
-        <summary>Какие данные показаны на этой странице</summary>
+        <summary>{t('sim.ovSourcesSummary')}</summary>
         <p>
-          Показатели взяты с сервера AEGIS: {allSources.map((s) => SOURCE_LABEL[s.id]).join(', ')}. Расчётных «индексов» на этой
-          странице нет.
+          {t('sim.ovSourcesFrom')} {allSources.map((s) => SOURCE_LABEL[s.id]).join(', ')}. {t('sim.ovSourcesNoIndex')}
         </p>
-        <p>
-          Пока не показываются: общий индекс защищённости, инциденты и сигналы мониторинга, состояние отдельных направлений защиты.
-          Сервер эти данные не передаёт; блоки появятся, когда источник будет подключён.
-        </p>
+        <p>{t('sim.ovSourcesMissing')}</p>
       </details>
     </>
   );

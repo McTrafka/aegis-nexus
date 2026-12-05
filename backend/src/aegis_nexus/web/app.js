@@ -1,7 +1,11 @@
 "use strict";
 
-const state = { runs: [], models: [], datasets: [], mlModels: [], selectedRunId: null, comparison: null };
+const state = {
+  runs: [], models: [], datasets: [], mlModels: [], selectedRunId: null, comparison: null,
+  result: null, user: null, apiVersion: null, mlCloud: null,
+};
 const byId = (id) => document.getElementById(id);
+const t = (key, params) => window.AegisI18n.t(key, params);
 
 function csrfToken() {
   const pair = document.cookie.split("; ").find((item) => item.startsWith("aegis_csrf="));
@@ -43,6 +47,7 @@ function showLogin() {
 function showApp(user) {
   byId("loginView").classList.add("hidden");
   byId("appView").classList.remove("hidden");
+  state.user = user;
   byId("currentUser").textContent = `${user.username} · ${user.roles.join(", ")}`;
 }
 
@@ -65,7 +70,7 @@ function statusCell(value) {
 }
 
 function shortId(value) { return value ? `${value.slice(0, 8)}…${value.slice(-4)}` : "—"; }
-function dateTime(value) { return value ? new Intl.DateTimeFormat("ru-RU", { dateStyle: "short", timeStyle: "short" }).format(new Date(value)) : "—"; }
+function dateTime(value) { return value ? new Intl.DateTimeFormat(window.AegisI18n.locale(),{ dateStyle: "short", timeStyle: "short" }).format(new Date(value)) : "—"; }
 
 function renderModels() {
   const body = byId("modelsBody");
@@ -87,7 +92,7 @@ function renderRuns() {
     const row = document.createElement("tr");
     row.append(cell(dateTime(run.created_at)));
     row.append(statusCell(run.status));
-    row.append(cell(run.iteration_count ? `Monte Carlo · ${run.iteration_count}` : "Deterministic"));
+    row.append(cell(run.iteration_count ? `Monte Carlo · ${run.iteration_count}` : t("runs.deterministic")));
     row.append(cell(run.control_set_id ? "Treated" : "Baseline"));
     row.append(cell(shortId(run.id), "mono"));
     const action = document.createElement("td");
@@ -95,7 +100,7 @@ function renderRuns() {
       const button = document.createElement("button");
       button.className = "ghost view-result";
       button.dataset.runId = run.id;
-      button.textContent = "Результат";
+      button.textContent = t("runs.viewResult");
       action.appendChild(button);
     }
     row.appendChild(action);
@@ -104,6 +109,8 @@ function renderRuns() {
 
   const baseline = byId("baselineRun");
   const treated = byId("treatedRun");
+  const baselineValue = baseline.value;
+  const treatedValue = treated.value;
   baseline.length = 1;
   treated.length = 1;
   state.runs.filter((run) => run.status === "completed").forEach((run) => {
@@ -112,6 +119,35 @@ function renderRuns() {
     option.textContent = `${dateTime(run.created_at)} · ${shortId(run.id)}`;
     (run.control_set_id ? treated : baseline).appendChild(option);
   });
+  baseline.value = baselineValue;
+  treated.value = treatedValue;
+}
+
+function renderMeta() {
+  if (state.apiVersion) byId("apiVersion").textContent = `API ${state.apiVersion}`;
+  if (state.mlCloud !== null) byId("mlCapability").textContent = t(state.mlCloud ? "ml.capCloud" : "ml.capLocal");
+}
+
+function renderResult() {
+  const result = state.result;
+  if (!result) return;
+  summaryCards("resultSummary", [
+    ["Impact score", result.impact_score],
+    [t("result.mode"), result.parameter_set?.mode],
+    [t("result.publication"), result.publication?.status],
+    [t("result.control"), result.control_set ? result.control_set.name : "Baseline"],
+  ]);
+}
+
+function renderComparison() {
+  const result = state.comparison;
+  if (!result) return;
+  summaryCards("comparisonSummary", [
+    ["Baseline impact", result.impact_score.baseline],
+    ["Treated impact", result.impact_score.treated],
+    [t("comparison.reduction"), result.impact_score.absolute_reduction],
+    [t("comparison.effectiveness"), `${result.impact_score.relative_reduction_percent}%`],
+  ]);
 }
 
 function renderMl() {
@@ -163,8 +199,9 @@ async function loadDashboard() {
   byId("completedCount").textContent = state.runs.filter((run) => run.status === "completed").length;
   byId("treatedCount").textContent = state.runs.filter((run) => run.control_set_id).length;
   byId("mlModelCount").textContent = mlModels.total;
-  byId("mlCapability").textContent = mlCapabilities.cloud_services ? "cloud" : "local only";
-  byId("apiVersion").textContent = `API ${version.version}`;
+  state.mlCloud = Boolean(mlCapabilities.cloud_services);
+  state.apiVersion = version.version;
+  renderMeta();
   renderModels();
   renderRuns();
   renderMl();
@@ -173,12 +210,8 @@ async function loadDashboard() {
 async function showResult(runId) {
   const result = await api(`/api/v1/simulation-runs/${runId}/result`);
   state.selectedRunId = runId;
-  summaryCards("resultSummary", [
-    ["Impact score", result.impact_score],
-    ["Режим", result.parameter_set?.mode],
-    ["Публикация", result.publication?.status],
-    ["Контроль", result.control_set ? result.control_set.name : "Baseline"],
-  ]);
+  state.result = result;
+  renderResult();
   byId("resultDocument").textContent = JSON.stringify(result, null, 2);
   byId("resultPanel").classList.remove("hidden");
   byId("resultPanel").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -201,7 +234,7 @@ async function downloadComparison(format) {
     headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken() },
     body: JSON.stringify(payload),
   });
-  if (!response.ok) throw new Error(`Export failed: HTTP ${response.status}`);
+  if (!response.ok) throw new Error(t("comparison.exportFailed", { status: response.status }));
   const blob = await response.blob();
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
@@ -227,7 +260,7 @@ byId("loginForm").addEventListener("submit", async (event) => {
 });
 
 byId("logoutButton").addEventListener("click", async () => { await api("/api/v1/auth/logout", { method: "POST" }); showLogin(); });
-byId("refreshButton").addEventListener("click", async () => { await loadDashboard(); showToast("Данные обновлены"); });
+byId("refreshButton").addEventListener("click", async () => { await loadDashboard(); showToast(t("toast.refreshed")); });
 byId("runsBody").addEventListener("click", (event) => { const button = event.target.closest(".view-result"); if (button) showResult(button.dataset.runId).catch((error) => showToast(error.message)); });
 byId("exportResultJson").addEventListener("click", () => exportResult("json"));
 byId("exportResultCsv").addEventListener("click", () => exportResult("csv"));
@@ -243,18 +276,22 @@ byId("comparisonForm").addEventListener("submit", async (event) => {
       body: { baseline_run_id: byId("baselineRun").value, treated_run_id: byId("treatedRun").value },
     });
     state.comparison = result;
-    summaryCards("comparisonSummary", [
-      ["Baseline impact", result.impact_score.baseline],
-      ["Treated impact", result.impact_score.treated],
-      ["Снижение", result.impact_score.absolute_reduction],
-      ["Эффективность", `${result.impact_score.relative_reduction_percent}%`],
-    ]);
+    renderComparison();
     byId("comparisonDocument").textContent = JSON.stringify(result, null, 2);
     byId("comparisonResult").classList.remove("hidden");
   } catch (error) {
     byId("comparisonError").textContent = error.message;
     byId("comparisonError").classList.remove("hidden");
   }
+});
+
+document.addEventListener("aegis:langchange", () => {
+  renderMeta();
+  renderModels();
+  renderRuns();
+  renderMl();
+  renderResult();
+  renderComparison();
 });
 
 (async function bootstrap() {

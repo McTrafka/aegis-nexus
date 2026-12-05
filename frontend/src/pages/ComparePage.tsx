@@ -12,8 +12,9 @@ import { checkPairing, itemDeltas, normalizeComparison, type Delta, type ItemDel
 import { flatten } from '../lib/csv';
 import { formatNumber, formatPercent, shortId } from '../lib/format';
 import { normalizeResult } from '../lib/result';
-import { ASSET_NAME_UNAVAILABLE, withComponentNames } from '../lib/runOutcome';
+import { assetNameUnavailable, withComponentNames } from '../lib/runOutcome';
 import { chartLabels, idHint, withServiceNames } from '../lib/names';
+import { t } from '../i18n/core';
 
 function tone(d: Delta) {
   if (d.absolute === null) return undefined;
@@ -27,12 +28,12 @@ function ItemName({ id, name }: { id: string; name: string }) {
 }
 
 const deltaCols = (digits = 3, pct = false): Column<ItemDelta>[] => [
-  { key: 'name', header: 'Объект', render: (x) => <ItemName id={x.id} name={x.name} /> },
-  { key: 'b', header: 'Без мер', align: 'right', render: (x) => (pct ? formatPercent(x.baseline, 3, true) : formatNumber(x.baseline, digits)) },
-  { key: 't', header: 'С мерами', align: 'right', render: (x) => (pct ? formatPercent(x.treated, 3, true) : formatNumber(x.treated, digits)) },
+  { key: 'name', header: t('sim.cpObject'), render: (x) => <ItemName id={x.id} name={x.name} /> },
+  { key: 'b', header: t('sim.chNoControls'), align: 'right', render: (x) => (pct ? formatPercent(x.baseline, 3, true) : formatNumber(x.baseline, digits)) },
+  { key: 't', header: t('sim.chWithControls'), align: 'right', render: (x) => (pct ? formatPercent(x.treated, 3, true) : formatNumber(x.treated, digits)) },
   {
     key: 'abs',
-    header: pct ? 'Изменение, п.п.' : 'Абс. снижение',
+    header: pct ? t('sim.cpChangePp') : t('sim.cpAbsReduction'),
     align: 'right',
     render: (x) => {
       // Для доступности рост — улучшение: показываем treated − baseline
@@ -40,14 +41,14 @@ const deltaCols = (digits = 3, pct = false): Column<ItemDelta>[] => [
       return <span className={v === null ? '' : v > 0 ? 'pos' : v < 0 ? 'neg' : ''}>{formatNumber(v, digits)}</span>;
     },
   },
-  ...(pct ? [] : [{ key: 'rel', header: 'Отн. снижение', align: 'right' as const, render: (x: ItemDelta) => formatPercent(x.relativePct) }]),
+  ...(pct ? [] : [{ key: 'rel', header: t('sim.cpRelReduction'), align: 'right' as const, render: (x: ItemDelta) => formatPercent(x.relativePct) }]),
 ];
 
-const pairCols: Column<PairingCheck>[] = [
-  { key: 'label', header: 'Параметр', render: (p) => p.label },
-  { key: 'b', header: 'Без мер', render: (p) => <span className="mono" title={p.baseline ?? ''}>{p.baseline && p.baseline.length > 20 ? shortId(p.baseline) : p.baseline ?? '—'}</span> },
-  { key: 't', header: 'С мерами', render: (p) => <span className="mono" title={p.treated ?? ''}>{p.treated && p.treated.length > 20 ? shortId(p.treated) : p.treated ?? '—'}</span> },
-  { key: 'm', header: 'Совпадение', render: (p) => (p.match ? <span className="pos">✓ совпадает</span> : <span className="neg">✕ различается</span>) },
+const pairCols = (): Column<PairingCheck>[] => [
+  { key: 'label', header: t('sim.cpParam'), render: (p) => p.label },
+  { key: 'b', header: t('sim.chNoControls'), render: (p) => <span className="mono" title={p.baseline ?? ''}>{p.baseline && p.baseline.length > 20 ? shortId(p.baseline) : p.baseline ?? '—'}</span> },
+  { key: 't', header: t('sim.chWithControls'), render: (p) => <span className="mono" title={p.treated ?? ''}>{p.treated && p.treated.length > 20 ? shortId(p.treated) : p.treated ?? '—'}</span> },
+  { key: 'm', header: t('sim.cpMatch'), render: (p) => (p.match ? <span className="pos">✓ {t('sim.cpMatches')}</span> : <span className="neg">✕ {t('sim.cpDiffers')}</span>) },
 ];
 
 export function ComparePage() {
@@ -79,9 +80,9 @@ export function ComparePage() {
     const serviceNames = new Map((svcs.data?.items ?? []).map((x) => [x.id, x.name] as const));
     const named = (r: unknown) => withServiceNames(withComponentNames(normalizeResult(r), comps.data?.items), serviceNames);
     const b = bRes.data ? named(bRes.data) : null;
-    const t = tRes.data ? named(tRes.data) : null;
-    const items = b && t ? itemDeltas(b, t) : null;
-    const summary = server.data ? normalizeComparison(server.data, b, t) : null;
+    const tr = tRes.data ? named(tRes.data) : null;
+    const items = b && tr ? itemDeltas(b, tr) : null;
+    const summary = server.data ? normalizeComparison(server.data, b, tr) : null;
     return { pair, items, summary };
   }, [bRun.data, tRun.data, bRes.data, tRes.data, server.data, comps.data, svcs.data]);
 
@@ -100,31 +101,31 @@ export function ComparePage() {
   return (
     <>
       <PageHeader
-        title="Сравнение без мер и с мерами защиты"
-        subtitle="Насколько набор мер защиты снижает последствия одного и того же сценария"
+        title={t('sim.cpTitle')}
+        subtitle={t('sim.cpSubtitle')}
         actions={both && server.data && can('POST /api/v1/simulation-comparisons/export') && <ServerExport mutation={exporter} fileBase={`aegis-compare-${baselineId.slice(0, 8)}-${treatedId.slice(0, 8)}`} />}
       />
 
       <Card>
         {runs.error && <ErrorPanel error={runs.error} onRetry={() => runs.refetch()} />}
         <div className="form form--grid">
-          <Field label="Запуск без мер защиты" htmlFor="baseline" hint={!runs.isLoading && !baselines.length ? 'Нет завершённых запусков без мер' : undefined}>
+          <Field label={t('sim.cpBaselineRun')} htmlFor="baseline" hint={!runs.isLoading && !baselines.length ? t('sim.cpNoBaselines') : undefined}>
             <select id="baseline" value={baselineId} onChange={(e) => set('baseline', e.target.value)}>
-              <option value="">{runs.isLoading ? 'Загрузка…' : '— выберите —'}</option>
+              <option value="">{runs.isLoading ? t('sim.cpLoading') : t('sim.gChoose')}</option>
               {baselines.map((r) => <option key={r.id} value={r.id}>{labels.run(r)}</option>)}
             </select>
           </Field>
-          <Field label="Запуск с мерами защиты" htmlFor="treated" hint={!runs.isLoading && !treateds.length ? 'Нет завершённых запусков с мерами' : undefined}>
+          <Field label={t('sim.cpTreatedRun')} htmlFor="treated" hint={!runs.isLoading && !treateds.length ? t('sim.cpNoTreateds') : undefined}>
             <select id="treated" value={treatedId} onChange={(e) => set('treated', e.target.value)}>
-              <option value="">{runs.isLoading ? 'Загрузка…' : '— выберите —'}</option>
+              <option value="">{runs.isLoading ? t('sim.cpLoading') : t('sim.gChoose')}</option>
               {treateds.map((r) => <option key={r.id} value={r.id}>{labels.run(r)}</option>)}
             </select>
           </Field>
         </div>
       </Card>
 
-      {!both && <Notice tone="info">Выберите два завершённых запуска одного сценария с одинаковыми параметрами и числом для повтора (seed): один без мер, другой с набором мер.</Notice>}
-      {loading && <Spinner label="Сравнение…" />}
+      {!both && <Notice tone="info">{t('sim.cpPickTwo')}</Notice>}
+      {loading && <Spinner label={t('sim.cpComparing')} />}
       {(bRun.error || tRun.error) && <ErrorPanel error={bRun.error ?? tRun.error} />}
       {server.error && <ErrorPanel error={server.error} onRetry={() => server.refetch()} />}
 
@@ -132,30 +133,30 @@ export function ComparePage() {
         <>
           {view.pair.issues.filter((i) => i.level === 'error').map((i, k) => <Notice key={`e${k}`} tone="error">{i.message}</Notice>)}
           {view.pair.issues.filter((i) => i.level === 'warning').map((i, k) => <Notice key={`w${k}`} tone="warn">{i.message}</Notice>)}
-          {view.summary?.paired === false && view.pair.paired && <Notice tone="warn">Backend отметил сравнение как не paired.</Notice>}
-          {view.pair.paired && view.summary?.paired !== false && <Notice tone="ok">Paired-сравнение: seed и входные версии совпадают.</Notice>}
+          {view.summary?.paired === false && view.pair.paired && <Notice tone="warn">{t('sim.cpServerNotPaired')}</Notice>}
+          {view.pair.paired && view.summary?.paired !== false && <Notice tone="ok">{t('sim.cpPaired')}</Notice>}
           {view.summary?.warnings.map((w, k) => <Notice key={`sw${k}`} tone="warn">{w}</Notice>)}
 
           {impact && (
             <>
               <div className="stats-grid">
-                <Stat label="Последствия без мер" value={formatNumber(impact.baseline)} />
-                <Stat label="Последствия с мерами" value={formatNumber(impact.treated)} tone="accent" />
-                <Stat label="Абсолютное снижение" value={formatNumber(impact.absolute)} tone={tone(impact)} />
-                <Stat label="Относительное снижение" value={formatPercent(impact.relativePct)} tone={tone(impact)} />
-                {view.items && <Stat label="Снижение p95" value={formatPercent(view.items.p95.relativePct)} hint={`${formatNumber(view.items.p95.baseline)} → ${formatNumber(view.items.p95.treated)}`} tone={tone(view.items.p95)} />}
+                <Stat label={t('sim.cpImpactBase')} value={formatNumber(impact.baseline)} />
+                <Stat label={t('sim.cpImpactTreated')} value={formatNumber(impact.treated)} tone="accent" />
+                <Stat label={t('sim.cpAbsolute')} value={formatNumber(impact.absolute)} tone={tone(impact)} />
+                <Stat label={t('sim.cpRelative')} value={formatPercent(impact.relativePct)} tone={tone(impact)} />
+                {view.items && <Stat label={t('sim.cpP95Reduction')} value={formatPercent(view.items.p95.relativePct)} hint={`${formatNumber(view.items.p95.baseline)} → ${formatNumber(view.items.p95.treated)}`} tone={tone(view.items.p95)} />}
               </div>
               {view.summary?.source === 'results' && (
-                <p className="small muted">Итоговые показатели рассчитаны по impact score результатов: в ответе /simulation-comparisons не найдены поля baseline/treated impact.</p>
+                <p className="small muted">{t('sim.cpFromResults')}</p>
               )}
             </>
           )}
 
           {view.items && (
             <div className="grid-2">
-              <Card title="Показатель последствий и квантили">
+              <Card title={t('sim.cpQuantiles')}>
                 <ReductionChart
-                  title="Показатель последствий и квантили"
+                  title={t('sim.cpQuantiles')}
                   items={[
                     { name: 'Impact', baseline: impact?.baseline ?? null, treated: impact?.treated ?? null },
                     { name: 'p50', baseline: view.items.p50.baseline, treated: view.items.p50.treated },
@@ -164,32 +165,32 @@ export function ComparePage() {
                   ]}
                 />
               </Card>
-              <Card title="Вклад компонентов: без мер и с мерами защиты">
-                <ReductionChart title="Вклад компонентов" items={chartLabels(view.items.components, ASSET_NAME_UNAVAILABLE)} />
+              <Card title={t('sim.cpContribTitle')}>
+                <ReductionChart title={t('sim.cpContribShort')} items={chartLabels(view.items.components, assetNameUnavailable())} />
               </Card>
             </div>
           )}
 
-          <Card title="Совпадение seed и входных параметров: данные запуска">
-            <DataTable columns={pairCols} rows={view.pair.pairing} rowKey={(p) => p.key} />
+          <Card title={t('sim.cpPairingTitle')}>
+            <DataTable columns={pairCols()} rows={view.pair.pairing} rowKey={(p) => p.key} />
           </Card>
           {view.items && (
             <>
-              <Card title="Изменения по компонентам (вклад в риск)">
-                <DataTable columns={deltaCols()} rows={view.items.components} rowKey={(x) => x.id} empty="Нет данных о компонентах" />
+              <Card title={t('sim.cpByComponents')}>
+                <DataTable columns={deltaCols()} rows={view.items.components} rowKey={(x) => x.id} empty={t('sim.rvNoComponents')} />
               </Card>
-              <Card title="Изменения по бизнес-сервисам (влияние)">
-                <DataTable columns={deltaCols(2)} rows={view.items.services} rowKey={(x) => x.id} empty="Нет данных о бизнес-сервисах" />
+              <Card title={t('sim.cpByServices')}>
+                <DataTable columns={deltaCols(2)} rows={view.items.services} rowKey={(x) => x.id} empty={t('sim.rvNoServices')} />
               </Card>
-              <Card title="Изменения доступности бизнес-сервисов">
-                <DataTable columns={deltaCols(3, true)} rows={view.items.serviceAvailability} rowKey={(x) => x.id} empty="Нет данных о доступности" />
+              <Card title={t('sim.cpByAvailability')}>
+                <DataTable columns={deltaCols(3, true)} rows={view.items.serviceAvailability} rowKey={(x) => x.id} empty={t('sim.cpNoAvailability')} />
               </Card>
             </>
           )}
           {serverScalars.length > 0 && (
-            <Card title="Технические значения">
+            <Card title={t('sim.cpTechValues')}>
               <details>
-                <summary>Показать ответ /simulation-comparisons</summary>
+                <summary>{t('sim.cpShowResponse')}</summary>
                 <dl className="kv">
                   {serverScalars.map(([k, v]) => (
                     <div className="kv__row" key={k}><dt><code>{k}</code></dt><dd className="mono break">{String(v)}</dd></div>
@@ -199,7 +200,7 @@ export function ComparePage() {
             </Card>
           )}
           <p className="small muted">
-            Открыть запуски: <Link to={`/console/simulation/runs/${baselineId}`}>запуск без мер</Link> · <Link to={`/console/simulation/runs/${treatedId}`}>запуск с мерами защиты</Link>
+            {t('sim.cpOpenRuns')} <Link to={`/console/simulation/runs/${baselineId}`}>{t('sim.cpRunNoControls')}</Link> · <Link to={`/console/simulation/runs/${treatedId}`}>{t('sim.cpRunWithControls')}</Link>
           </p>
         </>
       )}

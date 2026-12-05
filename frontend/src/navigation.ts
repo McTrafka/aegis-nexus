@@ -9,6 +9,7 @@
 
 import type { Operation } from './auth/rbac';
 import type { IconName } from './components/Icon';
+import { t } from './i18n/core';
 import { contourForPath, ROUTES, type Contour } from './routes';
 
 export interface NavItem {
@@ -35,16 +36,16 @@ export const WORKSPACE_NAV: NavSection[] = [
   {
     id: 'overview',
     to: ROUTES.workspace,
-    label: 'Обзор',
-    description: 'Состояние и приоритеты',
+    get label() { return t('common.navOverview'); },
+    get description() { return t('common.navOverviewDesc'); },
     icon: 'home',
     end: true,
   },
   {
     id: 'infrastructure',
     to: ROUTES.workspaceInfrastructure,
-    label: 'Инфраструктура',
-    description: 'Цифровая модель и связи',
+    get label() { return t('common.navInfra'); },
+    get description() { return t('common.navInfraDesc'); },
     icon: 'layers',
     // список моделей доступен любой роли; состав опубликованной модели — по объектным правилам backend
     requires: ['GET /api/v1/models'],
@@ -52,8 +53,8 @@ export const WORKSPACE_NAV: NavSection[] = [
   {
     id: 'new-run',
     to: ROUTES.workspaceNewRun,
-    label: 'Новый запуск',
-    description: 'Безопасное моделирование атаки',
+    get label() { return t('common.navNewRun'); },
+    get description() { return t('common.navNewRunDesc'); },
     icon: 'play',
     end: true,
     // раздел — мастер запуска; без права на запуск ссылка не показывается (страница объясняет почему)
@@ -62,8 +63,8 @@ export const WORKSPACE_NAV: NavSection[] = [
   {
     id: 'risks',
     to: ROUTES.workspaceRisks,
-    label: 'Риски',
-    description: 'Оценки и меры реагирования',
+    get label() { return t('common.navRisks'); },
+    get description() { return t('common.navRisksDesc'); },
     icon: 'shield',
     // список и карточка читают реестр рисков; без права чтения ссылка не показывается
     requires: ['GET /api/v1/risks'],
@@ -75,57 +76,57 @@ export const CONSOLE_NAV: NavSection[] = [
   {
     id: 'home',
     to: ROUTES.console,
-    label: 'Модули',
-    description: 'Каталог консоли',
+    get label() { return t('common.navModules'); },
+    get description() { return t('common.navModulesDesc'); },
     icon: 'building',
     end: true,
   },
   {
     id: 'assets',
     to: ROUTES.infrastructure,
-    label: 'Инфраструктура и модели',
-    description: 'Карта, модели, импорт',
+    get label() { return t('common.navInfraModels'); },
+    get description() { return t('common.navInfraModelsDesc'); },
     icon: 'layers',
     requires: ['GET /api/v1/models'],
     items: [
-      { to: ROUTES.infrastructure, label: 'Карта активов', end: true, requires: ['GET /api/v1/models'] },
-      { to: ROUTES.models, label: 'Модели инфраструктуры', requires: ['GET /api/v1/models'] },
-      { to: ROUTES.import, label: 'Импорт', requires: ['POST /api/v1/imports'] },
+      { to: ROUTES.infrastructure, get label() { return t('common.navAssetMap'); }, end: true, requires: ['GET /api/v1/models'] },
+      { to: ROUTES.models, get label() { return t('common.navModels'); }, requires: ['GET /api/v1/models'] },
+      { to: ROUTES.import, get label() { return t('common.navImport'); }, requires: ['POST /api/v1/imports'] },
     ],
   },
   {
     id: 'simulation',
     to: ROUTES.simulation,
-    label: 'Моделирование',
-    description: 'Сценарии, запуски, сравнение',
+    get label() { return t('common.navSimulation'); },
+    get description() { return t('common.navSimulationDesc'); },
     icon: 'target',
     requires: ['GET /api/v1/scenarios', 'GET /api/v1/simulation-runs'],
     items: [
-      { to: ROUTES.simulation, label: 'Новый запуск', end: true, requires: ['GET /api/v1/scenarios'] },
-      { to: ROUTES.runs, label: 'Запуски', requires: ['GET /api/v1/simulation-runs'] },
-      { to: ROUTES.compare, label: 'Сравнение с мерами защиты', requires: ['POST /api/v1/simulation-comparisons'] },
-      { to: ROUTES.scenarios, label: 'Сценарии', requires: ['GET /api/v1/scenarios'] },
-      { to: ROUTES.parameters, label: 'Параметры моделирования', requires: ['GET /api/v1/parameter-sets'] },
-      { to: ROUTES.controls, label: 'Меры защиты', requires: ['GET /api/v1/control-sets'] },
+      { to: ROUTES.simulation, get label() { return t('common.navNewRun'); }, end: true, requires: ['GET /api/v1/scenarios'] },
+      { to: ROUTES.runs, get label() { return t('common.navRuns'); }, requires: ['GET /api/v1/simulation-runs'] },
+      { to: ROUTES.compare, get label() { return t('common.navCompare'); }, requires: ['POST /api/v1/simulation-comparisons'] },
+      { to: ROUTES.scenarios, get label() { return t('common.navScenarios'); }, requires: ['GET /api/v1/scenarios'] },
+      { to: ROUTES.parameters, get label() { return t('common.navParameters'); }, requires: ['GET /api/v1/parameter-sets'] },
+      { to: ROUTES.controls, get label() { return t('common.navControls'); }, requires: ['GET /api/v1/control-sets'] },
     ],
   },
   {
     id: 'risks',
     to: ROUTES.risks,
-    label: 'Риски и реагирование',
-    description: 'Реестр рисков, данные для ML',
+    get label() { return t('common.navRisksTreatment'); },
+    get description() { return t('common.navRisksTreatmentDesc'); },
     icon: 'shield',
     requires: ['GET /api/v1/risks', 'GET /api/v1/ml/external-datasets/uploads'],
     items: [
-      { to: ROUTES.risks, label: 'Реестр рисков', end: true, requires: ['GET /api/v1/risks'] },
-      { to: ROUTES.datasets, label: 'Внешние данные', requires: ['GET /api/v1/ml/external-datasets/uploads'] },
+      { to: ROUTES.risks, get label() { return t('common.navRiskRegister'); }, end: true, requires: ['GET /api/v1/risks'] },
+      { to: ROUTES.datasets, get label() { return t('common.navExternalData'); }, requires: ['GET /api/v1/ml/external-datasets/uploads'] },
     ],
   },
   {
     id: 'settings',
     to: ROUTES.settings,
-    label: 'Система',
-    description: 'Состояние, версии, доступ',
+    get label() { return t('common.navSystem'); },
+    get description() { return t('common.navSystemDesc'); },
     icon: 'settings',
     requires: ['GET /api/v1/simulation-capabilities'],
   },
@@ -139,11 +140,25 @@ export interface ConsoleModule {
   items: NavItem[];
 }
 
-/** Пункт консоли по адресу — модули каталога ссылаются только на существующие пункты CONSOLE_NAV. */
-function consoleItem(to: string, label?: string): NavItem {
+/**
+ * Пункт консоли по адресу — модули каталога ссылаются только на существующие пункты CONSOLE_NAV.
+ * Подпись вычисляется при обращении (геттер), чтобы следовать выбранному языку.
+ */
+function consoleItem(to: string, label?: () => string): NavItem {
   for (const s of CONSOLE_NAV) {
-    const hit = s.items?.find((i) => i.to === to) ?? (s.to === to && !s.items ? { to: s.to, label: s.label, requires: s.requires } : undefined);
-    if (hit) return label ? { ...hit, label } : hit;
+    const item = s.items?.find((i) => i.to === to);
+    const hit = item ?? (s.to === to && !s.items ? s : undefined);
+    if (hit) {
+      const out: NavItem = {
+        to: hit.to,
+        get label() {
+          return label ? label() : hit.label;
+        },
+        requires: hit.requires,
+      };
+      if (item?.end !== undefined) out.end = item.end;
+      return out;
+    }
   }
   throw new Error(`console nav item not found: ${to}`);
 }
@@ -152,38 +167,38 @@ function consoleItem(to: string, label?: string): NavItem {
 export const CONSOLE_MODULES: ConsoleModule[] = [
   {
     id: 'assets',
-    title: 'Инфраструктура и модели',
-    description: 'Цифровая модель инфраструктуры: активы, связи, версии и публикация, импорт из файлов.',
+    get title() { return t('common.navInfraModels'); },
+    get description() { return t('common.modInfraDesc'); },
     icon: 'layers',
-    items: [consoleItem(ROUTES.infrastructure), consoleItem(ROUTES.models), consoleItem(ROUTES.import, 'Импорт инфраструктуры')],
+    items: [consoleItem(ROUTES.infrastructure), consoleItem(ROUTES.models), consoleItem(ROUTES.import, () => t('common.navImportInfra'))],
   },
   {
     id: 'simulation',
-    title: 'Моделирование',
-    description: 'Сценарии атак, параметры, меры защиты, запуски и сравнение результатов.',
+    get title() { return t('common.navSimulation'); },
+    get description() { return t('common.modSimDesc'); },
     icon: 'target',
     items: [ROUTES.simulation, ROUTES.runs, ROUTES.compare, ROUTES.scenarios, ROUTES.parameters, ROUTES.controls].map((to) => consoleItem(to)),
   },
   {
     id: 'risks',
-    title: 'Риски и реагирование',
-    description: 'Реестр рисков, оценки до и после мер, меры реагирования и сроки.',
+    get title() { return t('common.navRisksTreatment'); },
+    get description() { return t('common.modRisksDesc'); },
     icon: 'shield',
     items: [consoleItem(ROUTES.risks)],
   },
   {
     id: 'data',
-    title: 'Данные и ML',
-    description: 'Внешние датасеты: загрузка, проверка, согласование и подготовка для локального ML.',
+    get title() { return t('common.modDataTitle'); },
+    get description() { return t('common.modDataDesc'); },
     icon: 'database',
-    items: [consoleItem(ROUTES.datasets, 'Внешние данные')],
+    items: [consoleItem(ROUTES.datasets, () => t('common.navExternalData'))],
   },
   {
     id: 'system',
-    title: 'Система',
-    description: 'Состояние сервера, версии API и контракта, возможности моделирования и ML, роль пользователя.',
+    get title() { return t('common.navSystem'); },
+    get description() { return t('common.modSystemDesc'); },
     icon: 'settings',
-    items: [consoleItem(ROUTES.settings, 'Системные настройки')],
+    items: [consoleItem(ROUTES.settings, () => t('common.navSystemSettings'))],
   },
 ];
 
@@ -213,8 +228,8 @@ export function consoleAvailable(can: Can): boolean {
 }
 
 export const CONTOUR: Record<Contour, { title: string; label: string; home: string; nav: NavSection[] }> = {
-  workspace: { title: 'AEGIS NEXUS', label: 'Рабочая панель', home: ROUTES.workspace, nav: WORKSPACE_NAV },
-  console: { title: 'AEGIS Console', label: 'Техническая консоль', home: ROUTES.console, nav: CONSOLE_NAV },
+  workspace: { title: 'AEGIS NEXUS', get label() { return t('common.contourWorkspace'); }, home: ROUTES.workspace, nav: WORKSPACE_NAV },
+  console: { title: 'AEGIS Console', get label() { return t('common.contourConsole'); }, home: ROUTES.console, nav: CONSOLE_NAV },
 };
 
 const under = (pathname: string, to: string) => pathname === to || pathname.startsWith(`${to}/`);

@@ -4,13 +4,14 @@
 
 import type { ComponentRead, DependencyRead, ModelRead } from '../api/types';
 import { CRITICALITY_LABEL, DEPENDENCY_TYPE_LABEL, label } from './labels';
+import { compareText, t } from '../i18n/core';
 import { directLinks, impactedBy } from './topology';
 
 /** Опубликованные модели — только их показывает пользовательская страница (новые версии первыми). */
 export function publishedModels(models: readonly ModelRead[]): ModelRead[] {
   return models
     .filter((m) => m.status === 'published')
-    .sort((a, b) => a.name.localeCompare(b.name, 'ru') || b.version_no - a.version_no);
+    .sort((a, b) => compareText(a.name, b.name) || b.version_no - a.version_no);
 }
 
 /** Выбранная модель: запрошенная (если опубликована), иначе первая опубликованная. */
@@ -45,35 +46,35 @@ export function infraSummary(
 }
 
 /** Понятное название типа актива; неизвестный тип показывается как есть. */
-const TYPE_LABEL: Array<[RegExp, string]> = [
-  [/firewall|\bfw\b|межсетев/, 'Межсетевой экран'],
-  [/\bwaf\b|web_?application_?firewall/, 'Защита веб-приложений'],
-  [/balancer|\blb\b|балансир/, 'Балансировщик нагрузки'],
-  [/vpn/, 'VPN'],
-  [/mail|smtp|почт/, 'Почта'],
-  [/identity|directory|\bad\b|iam|idp|ldap/, 'Учётные записи и доступ'],
-  [/\bdns\b/, 'DNS'],
-  [/\bntp\b|time_?server/, 'Служба времени'],
-  [/\bpki\b|cert/, 'Удостоверяющий центр'],
-  [/\bsiem\b|\bsoc\b|monitoring/, 'Мониторинг безопасности'],
-  [/backup|резерв/, 'Резервное копирование'],
-  [/database|\bdb\b|sql|база/, 'База данных'],
-  [/storage|хранил/, 'Хранилище'],
-  [/endpoint|workstation|рабоч/, 'Рабочие места'],
-  [/application|\bapp\b|приложен/, 'Приложение'],
-  [/hypervisor|virtuali[sz]|виртуализ/, 'Виртуализация'],
-  [/message_?bus|\besb\b|queue|broker|integration|интеграц/, 'Интеграционная шина'],
-  [/power|\bups\b|питани/, 'Электропитание'],
-  [/external|внешн/, 'Внешний сервис'],
-  [/server|host|\bvm\b|сервер/, 'Сервер'],
-  [/gateway|шлюз/, 'Шлюз'],
-  [/network|router|switch|\bnet\b|сеть/, 'Сеть'],
-  [/cloud|облак/, 'Облачный сервис'],
+const TYPE_LABEL: Array<[RegExp, () => string]> = [
+  [/firewall|\bfw\b|межсетев/, () => t('infra.viewTypeFirewall')],
+  [/\bwaf\b|web_?application_?firewall/, () => t('infra.viewTypeWaf')],
+  [/balancer|\blb\b|балансир/, () => t('infra.viewTypeBalancer')],
+  [/vpn/, () => t('infra.viewTypeVpn')],
+  [/mail|smtp|почт/, () => t('infra.viewTypeMail')],
+  [/identity|directory|\bad\b|iam|idp|ldap/, () => t('infra.viewTypeIdentity')],
+  [/\bdns\b/, () => t('infra.viewTypeDns')],
+  [/\bntp\b|time_?server/, () => t('infra.viewTypeNtp')],
+  [/\bpki\b|cert/, () => t('infra.viewTypePki')],
+  [/\bsiem\b|\bsoc\b|monitoring/, () => t('infra.viewTypeSiem')],
+  [/backup|резерв/, () => t('infra.viewTypeBackup')],
+  [/database|\bdb\b|sql|база/, () => t('infra.viewTypeDatabase')],
+  [/storage|хранил/, () => t('infra.viewTypeStorage')],
+  [/endpoint|workstation|рабоч/, () => t('infra.viewTypeEndpoint')],
+  [/application|\bapp\b|приложен/, () => t('infra.viewTypeApplication')],
+  [/hypervisor|virtuali[sz]|виртуализ/, () => t('infra.viewTypeHypervisor')],
+  [/message_?bus|\besb\b|queue|broker|integration|интеграц/, () => t('infra.viewTypeBus')],
+  [/power|\bups\b|питани/, () => t('infra.viewTypePower')],
+  [/external|внешн/, () => t('infra.viewTypeExternal')],
+  [/server|host|\bvm\b|сервер/, () => t('infra.viewTypeServer')],
+  [/gateway|шлюз/, () => t('infra.viewTypeGateway')],
+  [/network|router|switch|\bnet\b|сеть/, () => t('infra.viewTypeNetwork')],
+  [/cloud|облак/, () => t('infra.viewTypeCloud')],
 ];
 
 export function assetTypeLabel(type: string): string {
-  const t = type.toLowerCase();
-  return TYPE_LABEL.find(([re]) => re.test(t))?.[1] ?? type;
+  const lower = type.toLowerCase();
+  return TYPE_LABEL.find(([re]) => re.test(lower))?.[1]() ?? type;
 }
 
 export const criticalityLabel = (c: string) => label(CRITICALITY_LABEL, c);
@@ -100,29 +101,25 @@ export interface AssetPassport {
   impactText: string;
 }
 
-const plural = (n: number, one: string, few: string, many: string) => {
-  const m10 = n % 10;
-  const m100 = n % 100;
-  if (m10 === 1 && m100 !== 11) return one;
-  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
-  return many;
-};
-
-export const assetsWord = (n: number) => `${n} ${plural(n, 'актив', 'актива', 'активов')}`;
+export const assetsWord = (n: number) => t('infra.viewAssets', { n });
 
 export function assetPassport(asset: ComponentRead, deps: readonly DependencyRead[], byId: ReadonlyMap<string, ComponentRead>): AssetPassport {
   const links = directLinks(asset.id, [...deps]);
   const named = (id: string, type: string): LinkedAsset => {
     const c = byId.get(id);
-    return { name: c?.name ?? 'Актив вне загруженной части модели', id: c ? id : null, relation: label(DEPENDENCY_TYPE_LABEL, type) };
+    return { name: c?.name ?? t('infra.viewAssetOutside'), id: c ? id : null, relation: label(DEPENDENCY_TYPE_LABEL, type) };
   };
   const impactedIds = [...impactedBy(asset.id, [...deps])];
-  const impacted = impactedIds.map((id) => byId.get(id)?.name).filter((n): n is string => !!n).sort((a, b) => a.localeCompare(b, 'ru'));
+  const impacted = impactedIds.map((id) => byId.get(id)?.name).filter((n): n is string => !!n).sort(compareText);
   const unknown = impactedIds.length - impacted.length;
   let impactText = impactedIds.length
-    ? `Потенциально затрагиваемых активов: ${impactedIds.length}. По связям зависимостей, без учёта вероятностей и сценария: ${impacted.slice(0, 6).join(', ')}${impacted.length > 6 ? ` и ещё ${impacted.length - 6}` : ''}.`
-    : 'От этого актива не зависят другие активы модели — его отказ не распространяется дальше.';
-  if (unknown) impactText += ` Названия ${unknown} из них нет в загруженной части модели.`;
+    ? t('infra.viewImpactSome', {
+        n: impactedIds.length,
+        names: impacted.slice(0, 6).join(', '),
+        more: impacted.length > 6 ? t('infra.viewImpactMore', { k: impacted.length - 6 }) : '',
+      })
+    : t('infra.viewImpactNone');
+  if (unknown) impactText += t('infra.viewImpactUnknown', { n: unknown });
   return {
     name: asset.name,
     type: assetTypeLabel(asset.component_type),

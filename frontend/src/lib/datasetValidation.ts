@@ -1,18 +1,20 @@
 // Первичная проверка внешнего датасета: причина отказа по failure_code задачи проверки.
 
-/** Подписи кодов отказа первичной проверки файла. */
-const VALIDATION_FAILURE_LABEL: Record<string, string> = {
-  'schema.column_name_invalid': 'В заголовке файла есть недопустимое имя колонки',
-  'schema.header_mismatch': 'Заголовок файла не совпадает с ожидаемым',
-  'schema.type_mismatch': 'Значение не соответствует типу колонки',
-  'limits.rows_exceeded': 'Превышен лимит строк',
-  'limits.timeout': 'Превышено время проверки',
-  'limits.memory': 'Не хватило памяти при проверке',
-  internal_error: 'Внутренняя ошибка проверки',
-};
+import { lazyRecord, t, tIn } from '../i18n/core';
 
-export const HEADER_REQUIREMENTS =
-  'Первая строка файла — заголовок. Имена колонок должны быть непустыми, уникальными и без управляющих символов; безопаснее использовать латиницу, цифры и «_».';
+/** Подписи кодов отказа первичной проверки файла. */
+const VALIDATION_FAILURE_LABEL: Record<string, string> = lazyRecord({
+  'schema.column_name_invalid': () => t('ml.vfColumnName'),
+  'schema.header_mismatch': () => t('ml.vfHeaderMismatch'),
+  'schema.type_mismatch': () => t('ml.vfTypeMismatch'),
+  'limits.rows_exceeded': () => t('ml.vfRowsExceeded'),
+  'limits.timeout': () => t('ml.vfTimeout'),
+  'limits.memory': () => t('ml.vfMemory'),
+  internal_error: () => t('ml.vfInternal'),
+});
+
+/** Русский эталон текста требований к заголовку; в интерфейсе используйте t('ml.headerRequirements'). */
+export const HEADER_REQUIREMENTS = tIn('ru', 'ml.headerRequirements');
 
 export interface InitialValidation {
   /** Первичная проверка запускалась и не завершилась ошибкой воркера. */
@@ -24,8 +26,8 @@ export interface InitialValidation {
 type JobLike = { based_on_version_id: string | null; status: string; outcome: string | null; failure_code: string | null };
 
 export function describeValidationFailure(code: string | null | undefined): string {
-  if (!code) return 'Файл не прошёл проверку';
-  return VALIDATION_FAILURE_LABEL[code] ?? `Файл не прошёл проверку (${code})`;
+  if (!code) return t('ml.validationFailed');
+  return VALIDATION_FAILURE_LABEL[code] ?? t('ml.validationFailedCode', { code });
 }
 
 /**

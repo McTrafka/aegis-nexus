@@ -1,5 +1,7 @@
 // RFC 7807 / application/problem+json — разбор и пользовательские сообщения.
 
+import { lazyRecord, t } from '../i18n/core';
+
 export interface Problem {
   type?: string;
   title?: string;
@@ -44,45 +46,45 @@ export function isApiError(e: unknown): e is ApiError {
 }
 
 /** Заголовки по статусу — показываются, если backend не прислал понятный title. */
-const STATUS_TITLES: Record<number, string> = {
-  0: 'Нет соединения с API',
-  400: 'Некорректный запрос',
-  401: 'Требуется вход',
-  403: 'Недостаточно прав',
-  404: 'Объект или маршрут не найден',
-  405: 'Метод не поддерживается',
-  409: 'Конфликт изменений',
-  412: 'Объект был изменён',
-  413: 'Слишком большой файл',
-  422: 'Ошибка валидации',
-  428: 'Требуется версия объекта',
-  429: 'Слишком много запросов',
-  500: 'Внутренняя ошибка сервера',
-  502: 'API недоступен',
-  503: 'Сервис временно недоступен',
-  504: 'API не ответил вовремя',
-};
+const STATUS_TITLES: Record<number, string> = lazyRecord<string>({
+  0: () => t('common.title0'),
+  400: () => t('common.title400'),
+  401: () => t('common.title401'),
+  403: () => t('common.title403'),
+  404: () => t('common.title404'),
+  405: () => t('common.title405'),
+  409: () => t('common.title409'),
+  412: () => t('common.title412'),
+  413: () => t('common.title413'),
+  422: () => t('common.title422'),
+  428: () => t('common.title428'),
+  429: () => t('common.title429'),
+  500: () => t('common.title500'),
+  502: () => t('common.title502'),
+  503: () => t('common.title503'),
+  504: () => t('common.title504'),
+});
 
 /** Подсказки, что делать пользователю, для статусов из ТЗ (401/403/404/409/422/428/429/503). */
-const STATUS_HINTS: Record<number, string> = {
-  0: 'Проверьте сетевое подключение и доступность сервера.',
-  401: 'Сессия истекла или не начата. Войдите снова.',
-  403: 'У вашей роли нет разрешения на эту операцию. Обратитесь к администратору.',
-  404: 'Объект не существует (удалён или ссылка устарела) либо маршрут отсутствует в API. Если ошибка повторяется — передайте код и correlation ID разработчикам.',
-  405: 'Backend не принимает этот HTTP-метод для данного маршрута — это ошибка интеграции frontend. Передайте код и correlation ID разработчикам.',
-  409: 'Объект был изменён другим пользователем, либо его текущий статус не допускает операцию. Обновите данные и повторите.',
-  412: 'Объект был изменён другим пользователем. Обновите данные и повторите.',
-  422: 'Проверьте значения полей.',
-  428: 'Операция требует актуальной версии объекта (ETag). Обновите страницу и повторите.',
-  429: 'Подождите немного и повторите попытку.',
-  500: 'Внутренняя ошибка сервера. Передайте correlation ID администратору — по нему найдётся запись в журнале.',
-  503: 'Сервис временно недоступен. Повторите позже.',
-};
+const STATUS_HINTS: Record<number, string> = lazyRecord<string>({
+  0: () => t('common.hint0'),
+  401: () => t('common.hint401'),
+  403: () => t('common.hint403'),
+  404: () => t('common.hint404'),
+  405: () => t('common.hint405'),
+  409: () => t('common.hint409'),
+  412: () => t('common.hint412'),
+  422: () => t('common.hint422'),
+  428: () => t('common.hint428'),
+  429: () => t('common.hint429'),
+  500: () => t('common.hint500'),
+  503: () => t('common.hint503'),
+});
 
 export function statusTitle(status: number): string {
   if (STATUS_TITLES[status]) return STATUS_TITLES[status];
   if (status >= 500) return STATUS_TITLES[500];
-  return `Ошибка ${status}`;
+  return t('common.errUnknown', { status });
 }
 
 export function statusHint(status: number): string | undefined {
@@ -142,8 +144,8 @@ export function fieldErrors(problem: Problem): FieldError[] {
         (typeof item.msg === 'string' && item.msg) ||
         (typeof item.reason === 'string' && item.reason) ||
         (typeof item.detail === 'string' && item.detail) ||
-        'Недопустимое значение';
-      out.push({ field: field || '(запрос)', message });
+        t('common.errInvalidValue');
+      out.push({ field: field || t('common.errRequest'), message });
     }
   } else if (isObject(raw)) {
     for (const [field, v] of Object.entries(raw)) {
@@ -158,7 +160,7 @@ export function fieldErrors(problem: Problem): FieldError[] {
 export function normalizeError(e: unknown): ApiError {
   if (isApiError(e)) return e;
   if (e instanceof DOMException && e.name === 'AbortError') {
-    return new ApiError(0, { title: 'Запрос отменён', code: 'client.aborted' });
+    return new ApiError(0, { title: t('common.errAborted'), code: 'client.aborted' });
   }
   return new ApiError(0, {
     title: statusTitle(0),

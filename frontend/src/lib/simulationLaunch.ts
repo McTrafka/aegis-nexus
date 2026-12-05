@@ -15,6 +15,7 @@
 // Используется и Рабочей панелью (/workspace/simulations/new), и технической формой консоли.
 
 import type { ControlSetRead, ModelRead, ParameterSetRead, RunCreate, RunRead, ScenarioVersionRead } from '../api/types';
+import { lazyRecord, t } from '../i18n/core';
 
 /** RunCreate.iterations: 1…5000 (OpenAPI 0.22.0-working, backend RunCreate). */
 export const RUN_ITERATIONS_MAX = 5000;
@@ -65,8 +66,8 @@ export function scenariosFor(modelId: string | undefined, all: readonly Scenario
 
 /** Причина, по которой модель нельзя выбрать (или null — можно). */
 export function modelBlocker(m: ModelRead, scenarios: readonly ScenarioVersionRead[], models: readonly ModelRead[]): string | null {
-  if (!isPublishedModel(m)) return 'Модель не опубликована — запуск возможен только на опубликованной модели.';
-  if (!scenariosFor(m.id, scenarios, models).length) return 'Для модели нет опубликованных проверенных сценариев.';
+  if (!isPublishedModel(m)) return t('sim.slModelNotPublished');
+  if (!scenariosFor(m.id, scenarios, models).length) return t('sim.slNoScenarios');
   return null;
 }
 
@@ -79,23 +80,23 @@ export function iterationLimit(p: Pick<ParameterSetRead, 'mode' | 'monte_carlo_i
 
 /** Ошибка seed или null. */
 export function seedError(seed: string): string | null {
-  const t = seed.trim();
-  if (!/^\d+$/.test(t)) return 'Введите целое число от 0';
-  const n = Number(t);
-  if (!Number.isSafeInteger(n) || n > SEED_MAX) return `Не больше ${SEED_MAX}`;
+  const v = seed.trim();
+  if (!/^\d+$/.test(v)) return t('sim.slSeedInt');
+  const n = Number(v);
+  if (!Number.isSafeInteger(n) || n > SEED_MAX) return t('sim.slSeedMax', { max: SEED_MAX });
   return null;
 }
 
 /** Ошибка числа итераций или null. Пустое значение — «как в parameter set». */
 export function iterationsError(value: string, p: Pick<ParameterSetRead, 'mode' | 'monte_carlo_iterations'> | undefined): string | null {
-  const t = value.trim();
-  if (t === '') return null;
+  const v = value.trim();
+  if (v === '') return null;
   if (!p) return null;
-  if (p.mode !== 'monte_carlo') return 'Для детерминированного расчёта число итераций не задаётся';
+  if (p.mode !== 'monte_carlo') return t('sim.slIterNotApplicable');
   const limit = iterationLimit(p) ?? RUN_ITERATIONS_MAX;
-  if (!/^\d+$/.test(t)) return `Целое число от 1 до ${limit}`;
-  const n = Number(t);
-  if (n < 1 || n > limit) return `Целое число от 1 до ${limit}${p.monte_carlo_iterations && p.monte_carlo_iterations < RUN_ITERATIONS_MAX ? ' (лимит опубликованного набора параметров)' : ''}`;
+  if (!/^\d+$/.test(v)) return t('sim.slIterRange', { limit });
+  const n = Number(v);
+  if (n < 1 || n > limit) return t('sim.slIterRange', { limit }) + (p.monte_carlo_iterations && p.monte_carlo_iterations < RUN_ITERATIONS_MAX ? t('sim.slIterSetLimit') : '');
   return null;
 }
 
@@ -149,22 +150,22 @@ export function resolveDraft(d: LaunchDraft, c: LaunchCatalog): ResolvedLaunch {
 export function validateDraft(d: LaunchDraft, c: LaunchCatalog): LaunchIssues {
   const issues: LaunchIssues = {};
   const r = resolveDraft(d, c);
-  if (!r.model) issues.model = 'Выберите модель инфраструктуры';
+  if (!r.model) issues.model = t('sim.slPickModel');
   else {
     const b = modelBlocker(r.model, c.scenarios, c.models);
     if (b) issues.model = b;
   }
-  if (!r.scenario) issues.scenario = 'Выберите сценарий';
-  else if (r.scenario.model_id !== d.modelId) issues.scenario = 'Сценарий относится к другой модели';
-  else if (!isLaunchableScenario(r.scenario, c.models)) issues.scenario = 'Сценарий не опубликован или не прошёл проверку';
-  if (!r.parameterSet) issues.parameterSet = 'Выберите набор параметров моделирования';
+  if (!r.scenario) issues.scenario = t('sim.slPickScenario');
+  else if (r.scenario.model_id !== d.modelId) issues.scenario = t('sim.slScenarioOtherModel');
+  else if (!isLaunchableScenario(r.scenario, c.models)) issues.scenario = t('sim.slScenarioNotValid');
+  if (!r.parameterSet) issues.parameterSet = t('sim.slPickParams');
   else if (!r.scenario || !parameterSetsFor(r.scenario, c.parameterSets).some((p) => p.id === r.parameterSet!.id)) {
-    issues.parameterSet = 'Набор параметров не опубликован, не исполняется или относится к другой модели';
+    issues.parameterSet = t('sim.slParamsInvalid');
   }
   if (d.kind === 'treated') {
-    if (!d.controlSetId) issues.controlSet = 'Выберите опубликованный набор мер защиты';
+    if (!d.controlSetId) issues.controlSet = t('sim.slPickControls');
     else if (!r.controlSet || !r.scenario || !controlSetsFor(r.scenario, c.controlSets).some((x) => x.id === r.controlSet!.id)) {
-      issues.controlSet = 'Набор мер не опубликован или относится к другой модели';
+      issues.controlSet = t('sim.slControlsInvalid');
     }
   }
   const se = seedError(d.seed);
@@ -253,30 +254,30 @@ export interface LaunchErrorInfo {
   retryable: boolean;
 }
 
-const CODE_ADVICE: Record<string, string> = {
-  'simulation.input_not_found': 'Сценарий или набор параметров больше не найден. Обновите страницу и выберите заново.',
-  'simulation.input_not_published': 'Модель, сценарий и набор параметров должны быть опубликованы и относиться к одной модели. Обновите данные и выберите заново.',
-  'simulation.control_set_not_found': 'Набор мер защиты больше не найден. Выберите другой набор.',
-  'simulation.control_set_not_published': 'Набор мер защиты должен быть опубликован для модели сценария.',
-  'simulation.mode_not_executable': 'Режим выбранного набора параметров не исполняется сервером.',
-  'simulation.iterations_not_applicable': 'Для детерминированного расчёта число итераций не задаётся.',
-  'simulation.iteration_limit_exceeded': 'Число итераций больше лимита опубликованного набора параметров.',
-  'simulation.workload_limit_exceeded': 'Расчёт слишком велик для модели: уменьшите число итераций.',
-  'idempotency.conflict': 'Ключ повторной отправки уже использован для другого запроса. Отправьте запуск ещё раз.',
-  'idempotency.key_required': 'Запрос отклонён без ключа повторной отправки. Отправьте запуск ещё раз.',
-};
+const CODE_ADVICE: Record<string, string> = lazyRecord<string>({
+  'simulation.input_not_found': () => t('sim.slAdvInputNotFound'),
+  'simulation.input_not_published': () => t('sim.slAdvInputNotPublished'),
+  'simulation.control_set_not_found': () => t('sim.slAdvControlNotFound'),
+  'simulation.control_set_not_published': () => t('sim.slAdvControlNotPublished'),
+  'simulation.mode_not_executable': () => t('sim.slAdvModeNotExecutable'),
+  'simulation.iterations_not_applicable': () => t('sim.slIterNotApplicable') + '.',
+  'simulation.iteration_limit_exceeded': () => t('sim.slAdvIterLimit'),
+  'simulation.workload_limit_exceeded': () => t('sim.slAdvWorkload'),
+  'idempotency.conflict': () => t('sim.slAdvIdemConflict'),
+  'idempotency.key_required': () => t('sim.slAdvIdemRequired'),
+});
 
 /** Понятное сообщение об ошибке POST /simulation-runs по HTTP-статусу и коду problem+json. */
 export function launchErrorInfo(status: number, code?: string): LaunchErrorInfo {
   const advice = code ? CODE_ADVICE[code] : undefined;
-  if (status === 0) return { title: 'Нет связи с сервером', advice: 'Проверьте подключение и отправьте запуск ещё раз — повтор с тем же ключом не создаст дубликат.', retryable: true };
-  if (status === 401) return { title: 'Сессия завершилась', advice: 'Войдите снова — после входа вы вернётесь к этой странице.', retryable: false };
-  if (status === 403) return { title: 'Недостаточно прав', advice: 'Запуск моделирования выполняют роли Администратор и Аналитик.', retryable: false };
-  if (status === 404) return { title: 'Входные данные не найдены', advice: advice ?? 'Обновите данные и выберите модель, сценарий и параметры заново.', retryable: false };
-  if (status === 409) return { title: 'Входные данные изменились', advice: advice ?? 'Обновите данные и проверьте выбор.', retryable: false };
-  if (status === 422) return { title: 'Параметры запуска отклонены', advice: advice ?? 'Проверьте параметры запуска.', retryable: false };
-  if (status === 428) return { title: 'Запрос не принят', advice: advice ?? 'Отправьте запуск ещё раз.', retryable: true };
-  if (status === 429) return { title: 'Слишком много запросов', advice: 'Подождите и отправьте запуск ещё раз.', retryable: true };
-  if (status >= 500) return { title: 'Ошибка сервера', advice: 'Запуск не создан. Повторите позже; повтор с тем же ключом не создаст дубликат.', retryable: true };
-  return { title: 'Запуск не создан', advice: advice ?? 'Проверьте параметры и повторите.', retryable: false };
+  if (status === 0) return { title: t('sim.slErrNoConnTitle'), advice: t('sim.slErrNoConnAdvice'), retryable: true };
+  if (status === 401) return { title: t('sim.slErrSessionTitle'), advice: t('sim.slErrSessionAdvice'), retryable: false };
+  if (status === 403) return { title: t('sim.slErrForbiddenTitle'), advice: t('sim.slErrForbiddenAdvice'), retryable: false };
+  if (status === 404) return { title: t('sim.slErrNotFoundTitle'), advice: advice ?? t('sim.slErrNotFoundAdvice'), retryable: false };
+  if (status === 409) return { title: t('sim.slErrConflictTitle'), advice: advice ?? t('sim.slErrConflictAdvice'), retryable: false };
+  if (status === 422) return { title: t('sim.slErrRejectedTitle'), advice: advice ?? t('sim.slErrRejectedAdvice'), retryable: false };
+  if (status === 428) return { title: t('sim.slErrNotAcceptedTitle'), advice: advice ?? t('sim.slErrNotAcceptedAdvice'), retryable: true };
+  if (status === 429) return { title: t('sim.slErrTooManyTitle'), advice: t('sim.slErrTooManyAdvice'), retryable: true };
+  if (status >= 500) return { title: t('sim.slErrServerTitle'), advice: t('sim.slErrServerAdvice'), retryable: true };
+  return { title: t('sim.slErrDefaultTitle'), advice: advice ?? t('sim.slErrDefaultAdvice'), retryable: false };
 }

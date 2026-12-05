@@ -5,6 +5,7 @@ import { Link } from 'react-router';
 import { useAuth } from '../auth/AuthProvider';
 import { Icon } from '../components/Icon';
 import { EmptyState, PageHeader } from '../components/ui';
+import { t } from '../i18n/core';
 import { visibleModules } from '../navigation';
 import { ROUTES } from '../routes';
 
@@ -15,10 +16,10 @@ export function ConsoleHomePage() {
     <>
       <PageHeader
         title="AEGIS Console"
-        subtitle="Техническая консоль: настройка моделей инфраструктуры, моделирование, данные, риски и состояние системы. Показаны модули, доступные вашей роли."
+        subtitle={t('common.consoleSub')}
       />
       {modules.length ? (
-        <ul className="modules" aria-label="Модули консоли">
+        <ul className="modules" aria-label={t('common.consoleModulesAria')}>
           {modules.map((m) => (
             <li key={m.id} className="module">
               <h2 className="module__title">
@@ -40,9 +41,9 @@ export function ConsoleHomePage() {
         </ul>
       ) : (
         <EmptyState>
-          Вашей роли не доступен ни один модуль консоли.{' '}
+          {t('common.consoleNoModules')}{' '}
           <Link to={ROUTES.workspace} className="btn btn--sm btn--ghost">
-            Вернуться в рабочую панель
+            {t('common.consoleBack')}
           </Link>
         </EmptyState>
       )}

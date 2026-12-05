@@ -14,14 +14,17 @@
 
   <main id="loginView" class="login-shell hidden">
     <section class="login-card">
-      <div class="brand-mark">AN</div>
+      <div class="login-top">
+        <div class="brand-mark">AN</div>
+        <div class="lang-switch" role="group" data-i18n-aria-label="lang.label" aria-label="Язык интерфейса"><button type="button" class="ghost" data-lang="ru" aria-pressed="true">RU</button><button type="button" class="ghost" data-lang="en" aria-pressed="false">EN</button><button type="button" class="ghost" data-lang="kk" aria-pressed="false">KK</button></div>
+      </div>
       <p class="eyebrow">CYBER RISK INTELLIGENCE</p>
       <h1>AEGIS NEXUS</h1>
-      <p class="muted">Моделирование каскадных киберрисков</p>
+      <p class="muted" data-i18n="login.tagline">Моделирование каскадных киберрисков</p>
       <form id="loginForm">
-        <label>Пользователь<input id="username" value="aegisadmin" autocomplete="username" required></label>
-        <label>Пароль<input id="password" type="password" autocomplete="current-password" required></label>
-        <button class="primary" type="submit">Войти</button>
+        <label><span data-i18n="login.username">Пользователь</span><input id="username" value="aegisadmin" autocomplete="username" required></label>
+        <label><span data-i18n="login.password">Пароль</span><input id="password" type="password" autocomplete="current-password" required></label>
+        <button class="primary" type="submit" data-i18n="login.submit">Войти</button>
       </form>
       <p id="loginError" class="error hidden"></p>
     </section>
@@ -31,10 +34,10 @@
     <aside class="sidebar">
       <div class="brand"><span class="brand-mark small">AN</span><div><strong>AEGIS</strong><small>NEXUS</small></div></div>
       <nav>
-        <a class="active" href="#overview">Обзор</a>
-        <a href="#models">Модели</a>
-        <a href="#runs">Запуски</a>
-        <a href="#comparison">Сравнение</a>
+        <a class="active" href="#overview" data-i18n="nav.overview">Обзор</a>
+        <a href="#models" data-i18n="nav.models">Модели</a>
+        <a href="#runs" data-i18n="nav.runs">Запуски</a>
+        <a href="#comparison" data-i18n="nav.comparison">Сравнение</a>
         <a href="#ml">Synthetic ML</a>
         <a href="/api/docs" target="_blank" rel="noreferrer">API</a>
       </nav>
@@ -44,59 +47,63 @@
     <div class="workspace">
       <header>
         <div><p class="eyebrow">SYNTHETIC-ONLY ANALYTICS</p><h1>Risk Operations</h1></div>
-        <div class="user-area"><span id="currentUser"></span><button id="refreshButton" class="ghost">Обновить</button><button id="logoutButton" class="ghost">Выйти</button></div>
+        <div class="user-area">
+          <div class="lang-switch" role="group" data-i18n-aria-label="lang.label" aria-label="Язык интерфейса"><button type="button" class="ghost" data-lang="ru" aria-pressed="true">RU</button><button type="button" class="ghost" data-lang="en" aria-pressed="false">EN</button><button type="button" class="ghost" data-lang="kk" aria-pressed="false">KK</button></div>
+          <span id="currentUser"></span><button id="refreshButton" class="ghost" data-i18n="header.refresh">Обновить</button><button id="logoutButton" class="ghost" data-i18n="header.logout">Выйти</button>
+        </div>
       </header>
 
       <section id="overview" class="metric-grid">
-        <article><span>Модели</span><strong id="modelCount">—</strong><small>в организации</small></article>
-        <article><span>Запуски</span><strong id="runCount">—</strong><small>всего</small></article>
-        <article><span>Завершено</span><strong id="completedCount">—</strong><small>результаты готовы</small></article>
-        <article><span>С контролями</span><strong id="treatedCount">—</strong><small>treated runs</small></article>
-        <article><span>ML-модели</span><strong id="mlModelCount">—</strong><small>локальные версии</small></article>
+        <article><span data-i18n="metric.models">Модели</span><strong id="modelCount">—</strong><small data-i18n="metric.modelsNote">в организации</small></article>
+        <article><span data-i18n="metric.runs">Запуски</span><strong id="runCount">—</strong><small data-i18n="metric.runsNote">всего</small></article>
+        <article><span data-i18n="metric.completed">Завершено</span><strong id="completedCount">—</strong><small data-i18n="metric.completedNote">результаты готовы</small></article>
+        <article><span data-i18n="metric.treated">С контролями</span><strong id="treatedCount">—</strong><small>treated runs</small></article>
+        <article><span data-i18n="metric.mlModels">ML-модели</span><strong id="mlModelCount">—</strong><small data-i18n="metric.mlModelsNote">локальные версии</small></article>
       </section>
 
       <section id="models" class="panel">
-        <div class="panel-head"><div><p class="eyebrow">INFRASTRUCTURE</p><h2>Модели</h2></div><span id="modelStatus" class="chip">актуально</span></div>
-        <div class="table-wrap"><table><thead><tr><th>Название</th><th>Версия</th><th>Статус</th><th>ID</th></tr></thead><tbody id="modelsBody"></tbody></table></div>
+        <div class="panel-head"><div><p class="eyebrow">INFRASTRUCTURE</p><h2 data-i18n="models.title">Модели</h2></div><span id="modelStatus" class="chip" data-i18n="models.chip">актуально</span></div>
+        <div class="table-wrap"><table><thead><tr><th data-i18n="col.name">Название</th><th data-i18n="col.version">Версия</th><th data-i18n="col.status">Статус</th><th>ID</th></tr></thead><tbody id="modelsBody"></tbody></table></div>
       </section>
 
       <section id="runs" class="panel">
-        <div class="panel-head"><div><p class="eyebrow">SIMULATION</p><h2>Последние запуски</h2></div><span class="chip">до 50</span></div>
-        <div class="table-wrap"><table><thead><tr><th>Создан</th><th>Статус</th><th>Режим</th><th>Контроль</th><th>Run ID</th><th></th></tr></thead><tbody id="runsBody"></tbody></table></div>
+        <div class="panel-head"><div><p class="eyebrow">SIMULATION</p><h2 data-i18n="runs.title">Последние запуски</h2></div><span class="chip" data-i18n="runs.chip">до 50</span></div>
+        <div class="table-wrap"><table><thead><tr><th data-i18n="col.created">Создан</th><th data-i18n="col.status">Статус</th><th data-i18n="col.mode">Режим</th><th data-i18n="col.control">Контроль</th><th>Run ID</th><th></th></tr></thead><tbody id="runsBody"></tbody></table></div>
       </section>
 
       <section id="resultPanel" class="panel hidden">
-        <div class="panel-head"><div><p class="eyebrow">RESULT</p><h2>Результат запуска</h2></div><div class="actions"><button id="exportResultJson" class="ghost">JSON</button><button id="exportResultCsv" class="ghost">CSV</button></div></div>
+        <div class="panel-head"><div><p class="eyebrow">RESULT</p><h2 data-i18n="result.title">Результат запуска</h2></div><div class="actions"><button id="exportResultJson" class="ghost">JSON</button><button id="exportResultCsv" class="ghost">CSV</button></div></div>
         <div id="resultSummary" class="result-summary"></div>
-        <details><summary>Полный документ</summary><pre id="resultDocument"></pre></details>
+        <details><summary data-i18n="result.fullDocument">Полный документ</summary><pre id="resultDocument"></pre></details>
       </section>
 
       <section id="comparison" class="panel">
         <div class="panel-head"><div><p class="eyebrow">PAIRED-SEED-1.0</p><h2>Baseline / Treated</h2></div><span class="chip warning">synthetic only</span></div>
         <form id="comparisonForm" class="comparison-form">
-          <label>Baseline run<select id="baselineRun" required><option value="">Выберите baseline</option></select></label>
-          <label>Treated run<select id="treatedRun" required><option value="">Выберите treated</option></select></label>
-          <button class="primary" type="submit">Сравнить</button>
+          <label><span>Baseline run</span><select id="baselineRun" required><option value="" data-i18n="comparison.selectBaseline">Выберите baseline</option></select></label>
+          <label><span>Treated run</span><select id="treatedRun" required><option value="" data-i18n="comparison.selectTreated">Выберите treated</option></select></label>
+          <button class="primary" type="submit" data-i18n="comparison.submit">Сравнить</button>
         </form>
         <p id="comparisonError" class="error hidden"></p>
         <div id="comparisonResult" class="hidden">
           <div id="comparisonSummary" class="result-summary"></div>
-          <div class="actions export-actions"><button id="exportComparisonJson" class="ghost">Экспорт JSON</button><button id="exportComparisonCsv" class="ghost">Экспорт CSV</button></div>
-          <details><summary>Полный документ</summary><pre id="comparisonDocument"></pre></details>
+          <div class="actions export-actions"><button id="exportComparisonJson" class="ghost" data-i18n="comparison.exportJson">Экспорт JSON</button><button id="exportComparisonCsv" class="ghost" data-i18n="comparison.exportCsv">Экспорт CSV</button></div>
+          <details><summary data-i18n="result.fullDocument">Полный документ</summary><pre id="comparisonDocument"></pre></details>
         </div>
       </section>
 
       <section id="ml" class="panel">
         <div class="panel-head"><div><p class="eyebrow">LOCAL · SYNTHETIC ONLY</p><h2>ML Registry</h2></div><span id="mlCapability" class="chip warning">локальный контур</span></div>
         <div class="ml-grid">
-          <div><h3>Датасеты</h3><div class="table-wrap"><table><thead><tr><th>Название</th><th>Версия</th><th>Строк</th><th>Схема</th></tr></thead><tbody id="datasetsBody"></tbody></table></div></div>
-          <div><h3>Модели</h3><div class="table-wrap"><table><thead><tr><th>Название</th><th>Версия</th><th>Статус</th><th>MAE</th></tr></thead><tbody id="mlModelsBody"></tbody></table></div></div>
+          <div><h3 data-i18n="ml.datasets">Датасеты</h3><div class="table-wrap"><table><thead><tr><th data-i18n="col.name">Название</th><th data-i18n="col.version">Версия</th><th data-i18n="ml.rows">Строк</th><th data-i18n="ml.schema">Схема</th></tr></thead><tbody id="datasetsBody"></tbody></table></div></div>
+          <div><h3 data-i18n="ml.models">Модели</h3><div class="table-wrap"><table><thead><tr><th data-i18n="col.name">Название</th><th data-i18n="col.version">Версия</th><th data-i18n="col.status">Статус</th><th>MAE</th></tr></thead><tbody id="mlModelsBody"></tbody></table></div></div>
         </div>
-        <p class="muted">Обучение и inference выполняются внутри AEGIS NEXUS. Источник данных — только синтетические результаты симуляций.</p>
+        <p class="muted" data-i18n="ml.note">Обучение и inference выполняются внутри AEGIS NEXUS. Источник данных — только синтетические результаты симуляций.</p>
       </section>
     </div>
   </div>
   <div id="toast" class="toast hidden"></div>
+  <script src="/ui/i18n.js" defer></script>
   <script src="/ui/app.js" defer></script>
 </body>
 </html>

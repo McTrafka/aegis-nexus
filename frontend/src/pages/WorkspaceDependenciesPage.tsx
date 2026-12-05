@@ -16,9 +16,10 @@ import { Card, EmptyState, PageHeader, Spinner, StatusBadge } from '../component
 import { modelTitle, pickModel, publishedModels } from '../lib/infrastructureView';
 import { roleLabel } from '../lib/labels';
 import { useTitleDetail } from '../lib/titleDetail';
+import { t } from '../i18n/core';
 
 export function WorkspaceDependenciesPage() {
-  useTitleDetail('Зависимости');
+  useTitleDetail(t('infra.pgDependencies'));
   const { user } = useAuth();
   const [params, setParams] = useSearchParams();
   const readAny = canReadAnyModel(user);
@@ -54,8 +55,8 @@ export function WorkspaceDependenciesPage() {
 
   const header = (
     <PageHeader
-      title="Цифровая модель инфраструктуры"
-      subtitle="Зависимости критичных активов: выберите актив, чтобы увидеть, от чего он зависит и что зависит от него. Связи показаны по модели, без учёта вероятностей и сценария."
+      title={t('infra.pgWsTitle')}
+      subtitle={t('infra.pgDepSubtitle')}
     />
   );
 
@@ -64,9 +65,7 @@ export function WorkspaceDependenciesPage() {
       <>
         {header}
         <Card>
-          <EmptyState>
-            Модели инфраструктуры недоступны вашей роли. Их просматривают: {rolesAllowed('GET /api/v1/models').map(roleLabel).join(', ') || '—'} с правом чтения моделей.
-          </EmptyState>
+          <EmptyState>{t('infra.pgNoReadAccess', { roles: rolesAllowed('GET /api/v1/models').map(roleLabel).join(', ') || '—' })}</EmptyState>
         </Card>
       </>
     );
@@ -80,30 +79,30 @@ export function WorkspaceDependenciesPage() {
       {models.error ? (
         <ErrorPanel error={models.error} onRetry={() => models.refetch()} />
       ) : models.isLoading ? (
-        <Spinner label="Загрузка моделей инфраструктуры…" />
+        <Spinner label={t('infra.pgLoadingModels')} />
       ) : !published.length ? (
-        <Card><EmptyState>Опубликованной модели инфраструктуры пока нет.</EmptyState></Card>
+        <Card><EmptyState>{t('infra.pgNoPublished')}</EmptyState></Card>
       ) : (
         <>
           <div className="toolbar ws-infra__toolbar">
-            <label htmlFor="ws-dep-model">Модель</label>
+            <label htmlFor="ws-dep-model">{t('infra.pgModelLabel')}</label>
             <select id="ws-dep-model" value={model?.id ?? ''} onChange={(e) => setModel(e.target.value)}>
               {published.map((m) => <option key={m.id} value={m.id}>{modelTitle(m)}</option>)}
             </select>
-            <StatusBadge status="published" label="Опубликована" />
+            <StatusBadge status="published" label={t('infra.pgPublished')} />
           </div>
 
           {!contentOk || forbidden ? (
-            <Card><EmptyState>Состав модели недоступен вашей роли.</EmptyState></Card>
+            <Card><EmptyState>{t('infra.pgContentForbidden')}</EmptyState></Card>
           ) : comps.error || deps.error ? (
             <div data-testid="dep-error">
-              <p className="muted">Не удалось загрузить {comps.error ? 'активы' : 'связи'} модели.</p>
+              <p className="muted">{comps.error ? t('infra.pgLoadFailAssets') : t('infra.pgLoadFailLinks')}</p>
               <ErrorPanel error={comps.error ?? deps.error} onRetry={() => { if (comps.error) comps.refetch(); if (deps.error) deps.refetch(); }} />
             </div>
           ) : comps.isLoading || deps.isLoading ? (
-            <Spinner label="Загрузка активов и связей…" />
+            <Spinner label={t('infra.pgLoadingAssetsLinks')} />
           ) : !components.length ? (
-            <Card><EmptyState>В модели пока нет активов.</EmptyState></Card>
+            <Card><EmptyState>{t('infra.deNoAssets')}</EmptyState></Card>
           ) : (
             <DependencyExplorer
               components={components}

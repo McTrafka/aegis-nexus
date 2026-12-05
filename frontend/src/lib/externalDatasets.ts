@@ -6,6 +6,7 @@ import type {
   ExternalDatasetProvenanceCreate,
   ExternalDatasetVersionRead,
 } from '../api/types';
+import { lazyRecord, t } from '../i18n/core';
 
 export type Finding = ExternalDatasetVersionRead['findings'][number];
 export type Blocker = ExternalDatasetVersionRead['policy']['blockers'][number];
@@ -16,17 +17,17 @@ export type Purpose = ExternalDatasetProvenanceCreate['permitted_purposes'][numb
 export const DATASET_FORMATS = ['csv', 'json', 'ndjson', 'parquet', 'xlsx'] as const;
 
 export function checkDatasetFile(file: { name: string; size: number } | null): string | null {
-  if (!file) return 'Выберите файл';
-  if (file.size === 0) return 'Файл пустой';
+  if (!file) return t('ml.fileChoose');
+  if (file.size === 0) return t('ml.fileEmpty');
   const ext = file.name.toLowerCase().split('.').pop() ?? '';
-  if (!(DATASET_FORMATS as readonly string[]).includes(ext)) return `Формат .${ext} не поддерживается: ${DATASET_FORMATS.join(', ')}`;
+  if (!(DATASET_FORMATS as readonly string[]).includes(ext)) return t('ml.fileFormat', { ext, formats: DATASET_FORMATS.join(', ') });
   return null;
 }
 
 export function formatBytes(n: number): string {
-  if (n < 1024) return `${n} Б`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} КБ`;
-  return `${(n / 1024 / 1024).toFixed(1)} МБ`;
+  if (n < 1024) return `${n} ${t('ml.unitB')}`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} ${t('ml.unitKB')}`;
+  return `${(n / 1024 / 1024).toFixed(1)} ${t('ml.unitMB')}`;
 }
 
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -38,31 +39,31 @@ export function allowedDecisions(f: Pick<Finding, 'status' | 'acceptable'>): Arr
 }
 
 export function checkRationale(r: string): string | null {
-  const t = r.trim();
-  if (t.length < 10) return 'Обоснование — не короче 10 символов';
-  if (t.length > 2000) return 'Обоснование — не длиннее 2000 символов';
+  const text = r.trim();
+  if (text.length < 10) return t('ml.rationaleShort');
+  if (text.length > 2000) return t('ml.rationaleLong');
   return null;
 }
 
-export const BLOCKER_LABEL: Record<Blocker['reason'], string> = {
-  'policy.version_not_reviewable': 'Версия не в статусе, допускающем рассмотрение',
-  'policy.profile_missing': 'Нет профиля данных',
-  'policy.provenance_missing': 'Не записано происхождение (provenance)',
-  'policy.retention_expired': 'Истёк срок хранения',
-  'policy.finding_unresolved': 'Есть нерешённые находки',
-  'policy.finding_not_acceptable': 'Есть находка, которую нельзя принять',
-  'policy.personal_data_undeclared': 'Персональные данные не заявлены в provenance',
-};
+export const BLOCKER_LABEL: Record<Blocker['reason'], string> = lazyRecord<Blocker['reason']>({
+  'policy.version_not_reviewable': () => t('ml.bVersionNotReviewable'),
+  'policy.profile_missing': () => t('ml.bProfileMissing'),
+  'policy.provenance_missing': () => t('ml.bProvenanceMissing'),
+  'policy.retention_expired': () => t('ml.bRetentionExpired'),
+  'policy.finding_unresolved': () => t('ml.bFindingUnresolved'),
+  'policy.finding_not_acceptable': () => t('ml.bFindingNotAcceptable'),
+  'policy.personal_data_undeclared': () => t('ml.bPersonalUndeclared'),
+});
 
-export const FINDING_LABEL: Record<Finding['finding_type'], string> = {
-  personal_data: 'Персональные данные',
-  secret: 'Секрет',
-  duplicate: 'Дубликаты',
-  missing_value: 'Пропуски',
-  schema: 'Схема',
-  quality: 'Качество',
-  target_leakage: 'Утечка целевой переменной',
-};
+export const FINDING_LABEL: Record<Finding['finding_type'], string> = lazyRecord<Finding['finding_type']>({
+  personal_data: () => t('ml.fPersonal'),
+  secret: () => t('ml.fSecret'),
+  duplicate: () => t('ml.fDuplicate'),
+  missing_value: () => t('ml.fMissing'),
+  schema: () => t('ml.fSchema'),
+  quality: () => t('ml.fQuality'),
+  target_leakage: () => t('ml.fLeakage'),
+});
 
 export const PRIVACY_TYPES: ReadonlyArray<Finding['finding_type']> = ['personal_data', 'secret'];
 
@@ -73,23 +74,32 @@ export function splitFindings(findings: Finding[]): { privacy: Finding[]; qualit
   };
 }
 
-export const LAWFUL_BASES: Array<[LawfulBasis, string]> = [
-  ['no_personal_data', 'Нет персональных данных'],
-  ['consent', 'Согласие'],
-  ['contract', 'Договор'],
-  ['legal_obligation', 'Обязанность по закону'],
-  ['vital_interests', 'Жизненно важные интересы'],
-  ['public_task', 'Публичная задача'],
-  ['legitimate_interests', 'Законный интерес'],
-];
+/** Пары [код, подпись], где подпись вычисляется при каждом чтении — следует за языком интерфейса. */
+function lazyPairs<K extends string>(defs: Array<[K, () => string]>): Array<[K, string]> {
+  return defs.map(([key, label]) => {
+    const pair = [key, ''] as [K, string];
+    Object.defineProperty(pair, 1, { enumerable: true, get: label });
+    return pair;
+  });
+}
 
-export const PURPOSES: Array<[Purpose, string]> = [
-  ['cyber_risk_modelling', 'Моделирование киберрисков'],
-  ['model_training', 'Обучение моделей'],
-  ['model_validation', 'Валидация моделей'],
-  ['reporting', 'Отчётность'],
-  ['research', 'Исследования'],
-];
+export const LAWFUL_BASES: Array<[LawfulBasis, string]> = lazyPairs<LawfulBasis>([
+  ['no_personal_data', () => t('ml.lbNoPersonal')],
+  ['consent', () => t('ml.lbConsent')],
+  ['contract', () => t('ml.lbContract')],
+  ['legal_obligation', () => t('ml.lbLegal')],
+  ['vital_interests', () => t('ml.lbVital')],
+  ['public_task', () => t('ml.lbPublic')],
+  ['legitimate_interests', () => t('ml.lbLegitimate')],
+]);
+
+export const PURPOSES: Array<[Purpose, string]> = lazyPairs<Purpose>([
+  ['cyber_risk_modelling', () => t('ml.puRisk')],
+  ['model_training', () => t('ml.puTraining')],
+  ['model_validation', () => t('ml.puValidation')],
+  ['reporting', () => t('ml.puReporting')],
+  ['research', () => t('ml.puResearch')],
+]);
 
 export interface ProvenanceForm {
   source_owner: string;
@@ -107,12 +117,12 @@ export function buildProvenance(f: ProvenanceForm): { body?: ExternalDatasetProv
   const owner = f.source_owner.trim();
   const uri = f.source_uri.trim();
   const terms = f.license_or_terms.trim();
-  if (!owner) errors.source_owner = 'Укажите владельца источника';
-  else if (owner.length > 255) errors.source_owner = 'Не длиннее 255 символов';
-  if (uri.length > 2048) errors.source_uri = 'Не длиннее 2048 символов';
-  if (!terms) errors.license_or_terms = 'Укажите лицензию или условия';
-  else if (terms.length > 500) errors.license_or_terms = 'Не длиннее 500 символов';
-  if (f.retention_until && !/^\d{4}-\d{2}-\d{2}$/.test(f.retention_until)) errors.retention_until = 'Дата в формате ГГГГ-ММ-ДД';
+  if (!owner) errors.source_owner = t('ml.ownerRequired');
+  else if (owner.length > 255) errors.source_owner = t('ml.maxLen', { n: 255 });
+  if (uri.length > 2048) errors.source_uri = t('ml.maxLen', { n: 2048 });
+  if (!terms) errors.license_or_terms = t('ml.termsRequired');
+  else if (terms.length > 500) errors.license_or_terms = t('ml.maxLen', { n: 500 });
+  if (f.retention_until && !/^\d{4}-\d{2}-\d{2}$/.test(f.retention_until)) errors.retention_until = t('ml.dateFormat');
   if (Object.keys(errors).length) return { errors };
   return {
     errors,

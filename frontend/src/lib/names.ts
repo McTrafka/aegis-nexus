@@ -1,11 +1,13 @@
 // Понятные названия вместо идентификаторов: бизнес-сервисы и активы в графиках и таблицах.
 // UUID остаётся только в подсказке (title) и в коротком виде рядом с названием.
 
+import { t } from '../i18n/core';
 import { shortId } from './format';
 import type { NormalizedResult } from './result';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** Русское значение по умолчанию; для показа используется t('common.serviceFallback'). */
 export const SERVICE_FALLBACK = 'Бизнес-сервис';
 
 /** Название сервиса: из каталога модели, затем из результата; иначе «Бизнес-сервис» + короткий id. */
@@ -17,7 +19,7 @@ export function serviceLabel(
   if (known) return known;
   const own = s.name?.trim();
   if (own && own !== s.id && !UUID_RE.test(own)) return own;
-  return `${SERVICE_FALLBACK} ${shortId(s.id)}`;
+  return `${t('common.serviceFallback')} ${shortId(s.id)}`;
 }
 
 /** Результат с названиями бизнес-сервисов из каталога модели (UUID в name не остаётся). */

@@ -10,6 +10,7 @@ import { assetSources } from '../lib/infrastructureDataset';
 import { assetPassport, assetTypeLabel, assetsWord, infraSummary, type LinkedAsset } from '../lib/infrastructureView';
 import { BAND_LABEL, CRITICALITY_LABEL, label, labelCap } from '../lib/labels';
 import { workspaceUrl } from '../routes';
+import { t } from '../i18n/core';
 import { impactedBy, layoutTopology, NODE_H, NODE_W } from '../lib/topology';
 import { Kpi } from './blocks';
 import { Icon, type IconName } from './Icon';
@@ -21,8 +22,8 @@ const ZOOM_MIN = 0.4;
 const ZOOM_MAX = 2.5;
 const ZOOM_STEP = 0.2;
 
-export function typeIcon(t: string): IconName {
-  const s = t.toLowerCase();
+export function typeIcon(type: string): IconName {
+  const s = type.toLowerCase();
   if (/(db|data|база|sql|storage)/.test(s)) return 'database';
   if (/(firewall|fw|waf|network|net|vpn|router|switch|balancer|gateway|сеть)/.test(s)) return 'network';
   if (/(mail|почт|smtp)/.test(s)) return 'mail';
@@ -60,10 +61,10 @@ export function InfraKpis({
   const linksReady = totals.dependencies !== undefined;
   return (
     <div className="kpis kpis--fit" data-testid="infra-kpis">
-      <Kpi icon="layers" label="Активы" value={assetsReady ? summary.assets : undefined} loading={loadingAssets} hint={summary.partialAssets ? `на карте первые ${components.length}` : undefined} />
-      <Kpi icon="alert" label="Критические активы" tone="coral" value={assetsReady ? summary.critical : undefined} loading={loadingAssets} hint={summary.partialAssets ? `среди первых ${components.length}` : undefined} />
-      <Kpi icon="network" label="Связи" tone="steel" value={linksReady ? summary.links : undefined} loading={loadingLinks} hint={summary.partialLinks ? `на карте первые ${deps.length}` : undefined} />
-      {services && <Kpi icon="building" label="Бизнес-сервисы" tone="steel" value={services.loading ? undefined : services.count} loading={services.loading} />}
+      <Kpi icon="layers" label={t('infra.ivKpiAssets')} value={assetsReady ? summary.assets : undefined} loading={loadingAssets} hint={summary.partialAssets ? t('infra.ivHintOnMapFirst', { n: components.length }) : undefined} />
+      <Kpi icon="alert" label={t('infra.ivKpiCritical')} tone="coral" value={assetsReady ? summary.critical : undefined} loading={loadingAssets} hint={summary.partialAssets ? t('infra.ivHintAmongFirst', { n: components.length }) : undefined} />
+      <Kpi icon="network" label={t('infra.ivKpiLinks')} tone="steel" value={linksReady ? summary.links : undefined} loading={loadingLinks} hint={summary.partialLinks ? t('infra.ivHintOnMapFirst', { n: deps.length }) : undefined} />
+      {services && <Kpi icon="building" label={t('infra.ivServices')} tone="steel" value={services.loading ? undefined : services.count} loading={services.loading} />}
     </div>
   );
 }
@@ -128,15 +129,15 @@ function TopologySvg({
           tabIndex={0}
           role="button"
           aria-pressed={selected === n.id}
-          aria-label={`${n.label}, ${n.sub}${n.critical ? ', критический' : ''}`}
+          aria-label={`${n.label}, ${n.sub}${n.critical ? `, ${t('infra.ivCriticalWord')}` : ''}`}
           onClick={() => onSelect(n.id)}
           onKeyDown={(e) => key(e, n.id)}
         >
-          <title>{`${n.label} — ${n.sub}${n.critical ? ', критический' : ''}`}</title>
+          <title>{`${n.label} — ${n.sub}${n.critical ? `, ${t('infra.ivCriticalWord')}` : ''}`}</title>
           <rect width={NODE_W} height={NODE_H} rx={10} />
           <text x={12} y={23}>{trunc(n.label, 22)}</text>
           <text x={12} y={41} className="topo-node__sub">{trunc(n.sub, n.critical ? 13 : 24)}</text>
-          {n.critical && <text x={NODE_W - 10} y={41} textAnchor="end" className="topo-crit">критич.</text>}
+          {n.critical && <text x={NODE_W - 10} y={41} textAnchor="end" className="topo-crit">{t('infra.ivCritShort')}</text>}
         </g>
       ))}
     </svg>
@@ -193,7 +194,7 @@ export function Topology({
     if (!expanded && d.open) d.close();
   }, [expanded]);
 
-  if (!components.length) return <EmptyState>В модели нет активов</EmptyState>;
+  if (!components.length) return <EmptyState>{t('infra.ivNoAssets')}</EmptyState>;
 
   const selectedAsset = selected ? components.find((c) => c.id === selected) : undefined;
   const impacted = selected ? impactedBy(selected, deps).size : 0;
@@ -202,16 +203,16 @@ export function Topology({
   const filter = (
     <label className="check">
       <input type="checkbox" checked={onlyCritical} onChange={(e) => setOnlyCritical(e.target.checked)} />
-      Только критические и их связи
+      {t('infra.ivOnlyCritical')}
     </label>
   );
   const legend = (
     <span className="topo-legend">
-      <span>↓ поставщик → зависимый</span>
-      <span><span className="neg">●</span> критический</span>
-      <span><span className="pos">━</span> последствия отказа выбранного</span>
-      {layoutWidth.hasCycle && <span className="neg">обнаружен цикл зависимостей</span>}
-      {components.length > MAX_NODES && <span>показаны первые {MAX_NODES} из {components.length}</span>}
+      <span>{t('infra.ivLegendDirection')}</span>
+      <span><span className="neg">●</span> {t('infra.ivLegendCritical')}</span>
+      <span><span className="pos">━</span> {t('infra.ivLegendImpact')}</span>
+      {layoutWidth.hasCycle && <span className="neg">{t('infra.ivLegendCycle')}</span>}
+      {components.length > MAX_NODES && <span>{t('infra.ivLegendShownFirst', { max: MAX_NODES, total: components.length })}</span>}
     </span>
   );
 
@@ -221,41 +222,41 @@ export function Topology({
         {filter}
         {legend}
         <button type="button" className="btn btn--sm btn--ghost topo-expand" onClick={() => setExpanded(true)} data-testid="topology-expand">
-          <Icon name="scale" size={16} /> Развернуть карту
+          <Icon name="scale" size={16} /> {t('infra.ivExpandMap')}
         </button>
       </div>
-      <div className="topology" role="group" aria-label="Схема зависимостей активов">
+      <div className="topology" role="group" aria-label={t('infra.ivMapGroup')}>
         <TopologySvg components={visible} deps={deps} selected={selected} onSelect={onSelect} expanded={false} zoom={1} />
       </div>
 
       <dialog
         ref={dialog}
         className="topo-full"
-        aria-label="Карта зависимостей — развёрнутый вид"
+        aria-label={t('infra.ivMapExpandedAria')}
         onClose={() => setExpanded(false)}
         data-testid="topology-expanded"
       >
         {expanded && (
           <div className="topo-full__body">
             <div className="topo-full__bar">
-              <strong className="topo-full__title">Карта зависимостей</strong>
+              <strong className="topo-full__title">{t('infra.ivMapTitle')}</strong>
               {filter}
-              <span className="topo-full__zoom" role="group" aria-label="Масштаб">
-                <button type="button" className="btn btn--sm btn--ghost" onClick={() => zoomBy(-ZOOM_STEP)} disabled={zoom <= ZOOM_MIN} aria-label="Уменьшить">−</button>
+              <span className="topo-full__zoom" role="group" aria-label={t('infra.ivZoom')}>
+                <button type="button" className="btn btn--sm btn--ghost" onClick={() => zoomBy(-ZOOM_STEP)} disabled={zoom <= ZOOM_MIN} aria-label={t('infra.ivZoomOut')}>−</button>
                 <span className="mono small" aria-live="polite">{Math.round(zoom * 100)} %</span>
-                <button type="button" className="btn btn--sm btn--ghost" onClick={() => zoomBy(ZOOM_STEP)} disabled={zoom >= ZOOM_MAX} aria-label="Увеличить">+</button>
-                <button type="button" className="btn btn--sm btn--ghost" onClick={fit}>По ширине</button>
+                <button type="button" className="btn btn--sm btn--ghost" onClick={() => zoomBy(ZOOM_STEP)} disabled={zoom >= ZOOM_MAX} aria-label={t('infra.ivZoomIn')}>+</button>
+                <button type="button" className="btn btn--sm btn--ghost" onClick={fit}>{t('infra.ivFitWidth')}</button>
                 <button type="button" className="btn btn--sm btn--ghost" onClick={() => setZoom(1)}>100 %</button>
               </span>
               <button type="button" className="btn btn--sm btn--primary topo-full__close" onClick={() => setExpanded(false)} data-testid="topology-collapse">
-                Свернуть
+                {t('infra.ivCollapse')}
               </button>
             </div>
             <div className="topo-full__info">
               {legend}
               {selectedAsset && (
                 <span className="small" data-testid="topology-expanded-selected">
-                  Выбран: <strong>{selectedAsset.name}</strong> · {typeOf(selectedAsset)} · потенциально затрагиваемых активов: {impacted}
+                  {t('infra.ivSelected')} <strong>{selectedAsset.name}</strong> · {typeOf(selectedAsset)} · {t('infra.ivImpactedCount', { n: impacted })}
                 </span>
               )}
             </div>
@@ -293,13 +294,13 @@ function AssetSource({ asset }: { asset: ComponentRead }) {
   const sources = assetSources(provenance.data?.items);
   return (
     <div data-testid="asset-source">
-      <h3 className="ws-passport__h">Источник</h3>
+      <h3 className="ws-passport__h">{t('infra.ivSource')}</h3>
       {provenance.isLoading ? (
-        <Spinner inline label="Загрузка источника…" />
+        <Spinner inline label={t('infra.ivSourceLoading')} />
       ) : provenance.error ? (
-        <p className="muted small">Источник недоступен.</p>
+        <p className="muted small">{t('infra.ivSourceUnavailable')}</p>
       ) : !sources.length ? (
-        <p className="muted small">Источник не указан.</p>
+        <p className="muted small">{t('infra.ivSourceNone')}</p>
       ) : (
         <ul className="linked-assets">
           {sources.map((s, i) => (
@@ -308,7 +309,7 @@ function AssetSource({ asset }: { asset: ComponentRead }) {
               <span className="muted small"> — {s.verified}, <DateTime value={s.observedAt} /></span>
               {s.sha256 && (
                 <div className="muted small">
-                  Контрольная сумма файла: <span className="mono" title={s.sha256} data-testid="asset-source-sha">{s.shortSha}</span>
+                  {t('infra.ivChecksum')} <span className="mono" title={s.sha256} data-testid="asset-source-sha">{s.shortSha}</span>
                 </div>
               )}
             </li>
@@ -343,7 +344,7 @@ export function AssetPassport({
   /** Можно ли запускать моделирование (ссылка на мастер с выбранным сценарием). */
   canLaunch?: boolean;
 }) {
-  if (!asset) return <EmptyState>Выберите актив на карте</EmptyState>;
+  if (!asset) return <EmptyState>{t('infra.ivPickAsset')}</EmptyState>;
   const p = assetPassport(asset, deps, byId);
   return (
     <div className="ws-passport" data-testid="asset-passport">
@@ -356,19 +357,19 @@ export function AssetPassport({
       </div>
       <KeyValue
         items={[
-          ['Критичность', <StatusBadge status={asset.criticality} label={labelCap(CRITICALITY_LABEL, asset.criticality)} />],
-          ['Зависит от', `${p.dependsOn.length ? assetsWord(p.dependsOn.length) : 'ни от кого в модели'}`],
-          ['От него зависят', `${p.dependents.length ? assetsWord(p.dependents.length) : 'никто'}`],
-          ...(p.capacity !== null ? [['Ёмкость', p.capacity] as [string, string]] : []),
+          [t('infra.ivCriticality'), <StatusBadge status={asset.criticality} label={labelCap(CRITICALITY_LABEL, asset.criticality)} />],
+          [t('infra.ivDependsOn'), `${p.dependsOn.length ? assetsWord(p.dependsOn.length) : t('infra.ivDependsOnNobody')}`],
+          [t('infra.ivDependents'), `${p.dependents.length ? assetsWord(p.dependents.length) : t('infra.ivDependentsNobody')}`],
+          ...(p.capacity !== null ? [[t('infra.ivCapacity'), p.capacity] as [string, string]] : []),
         ]}
       />
       <Notice tone={p.impacted.length ? (p.critical ? 'warn' : 'info') : 'ok'}>
         <span data-testid="asset-impact">{p.impactText}</span>
       </Notice>
-      <h3 className="ws-passport__h">От чего зависит</h3>
-      <LinkedList items={p.dependsOn} empty="Не зависит от других активов модели." onSelect={onSelect} />
-      <h3 className="ws-passport__h">Что от него зависит</h3>
-      <LinkedList items={p.dependents} empty="Другие активы от него не зависят." onSelect={onSelect} />
+      <h3 className="ws-passport__h">{t('infra.ivDependsOnH')}</h3>
+      <LinkedList items={p.dependsOn} empty={t('infra.ivDependsOnEmpty')} onSelect={onSelect} />
+      <h3 className="ws-passport__h">{t('infra.ivDependentsH')}</h3>
+      <LinkedList items={p.dependents} empty={t('infra.ivDependentsEmpty')} onSelect={onSelect} />
       {services && <AssetServices assetId={asset.id} services={services} />}
       {scenarios && <AssetScenarios asset={asset} scenarios={scenarios} canLaunch={!!canLaunch} />}
       {risks && <AssetRisks assetId={asset.id} risks={risks} />}
@@ -384,18 +385,18 @@ function AssetServices({ assetId, services }: { assetId: string; services: reado
     .filter((x): x is { s: BusinessServiceRead; link: BusinessServiceRead['components'][number] } => !!x.link);
   return (
     <div data-testid="asset-services">
-      <h3 className="ws-passport__h">Бизнес-сервисы</h3>
+      <h3 className="ws-passport__h">{t('infra.ivServices')}</h3>
       {own.length ? (
         <ul className="linked-assets">
           {own.map(({ s, link }) => (
             <li key={s.id}>
               {s.name}
-              <span className="muted small"> — {link.mandatory ? 'обязательный актив' : 'вспомогательный актив'}, критичность сервиса: {label(CRITICALITY_LABEL, s.criticality)}</span>
+              <span className="muted small"> — {t(link.mandatory ? 'infra.ivSvcMandatory' : 'infra.ivSvcAuxiliary', { crit: label(CRITICALITY_LABEL, s.criticality) })}</span>
             </li>
           ))}
         </ul>
       ) : (
-        <p className="muted small">Актив не входит в описанные бизнес-сервисы модели.</p>
+        <p className="muted small">{t('infra.ivSvcNone')}</p>
       )}
     </div>
   );
@@ -406,22 +407,22 @@ function AssetScenarios({ asset, scenarios, canLaunch }: { asset: ComponentRead;
   const own = scenarios.filter((s) => s.seeds.some((x) => x.component_id === asset.id) || s.common_cause_events.some((e) => e.target_component_ids.includes(asset.id)));
   return (
     <div data-testid="asset-scenarios">
-      <h3 className="ws-passport__h">Сценарии атак с этого актива</h3>
+      <h3 className="ws-passport__h">{t('infra.ivScenariosH')}</h3>
       {own.length ? (
         <ul className="linked-assets">
           {own.map((s) => (
             <li key={s.version_id}>
               {canLaunch ? (
-                <Link to={workspaceUrl.newRun(new URLSearchParams({ model: asset.model_id, scenario: s.version_id }))} title="Открыть мастер запуска с этим сценарием">{s.name}</Link>
+                <Link to={workspaceUrl.newRun(new URLSearchParams({ model: asset.model_id, scenario: s.version_id }))} title={t('infra.ivScenarioOpen')}>{s.name}</Link>
               ) : (
                 s.name
               )}
-              <span className="muted small"> — {s.seeds.some((x) => x.component_id === asset.id) ? 'атака начинается с этого актива' : 'актив задет общей причиной отказа'}</span>
+              <span className="muted small"> — {s.seeds.some((x) => x.component_id === asset.id) ? t('infra.ivScenarioSeed') : t('infra.ivScenarioCommon')}</span>
             </li>
           ))}
         </ul>
       ) : (
-        <p className="muted small">Опубликованных сценариев, начинающихся с этого актива, нет.</p>
+        <p className="muted small">{t('infra.ivScenariosNone')}</p>
       )}
     </div>
   );
@@ -432,7 +433,7 @@ function AssetRisks({ assetId, risks }: { assetId: string; risks: readonly RiskR
   const own = risks.filter((r) => r.asset_ids.includes(assetId));
   return (
     <div data-testid="asset-risks">
-      <h3 className="ws-passport__h">Риски</h3>
+      <h3 className="ws-passport__h">{t('infra.ivRisksH')}</h3>
       {own.length ? (
         <ul className="linked-assets">
           {own.map((r) => {
@@ -440,17 +441,17 @@ function AssetRisks({ assetId, risks }: { assetId: string; risks: readonly RiskR
             return (
               <li key={r.id}>
                 <Link to={workspaceUrl.risk(r.id)}>{r.title}</Link>
-                <span className="muted small"> — {band ? `уровень ${label(BAND_LABEL, band)}` : 'не оценён'}</span>
+                <span className="muted small"> — {band ? t('infra.ivRiskLevel', { band: label(BAND_LABEL, band) }) : t('infra.ivRiskUnassessed')}</span>
               </li>
             );
           })}
         </ul>
       ) : (
-        <p className="muted small">С этим активом риски не связаны.</p>
+        <p className="muted small">{t('infra.ivRisksNone')}</p>
       )}
     </div>
   );
 }
 
-export const MAP_HINT =
-  'Стрелка ведёт от актива к тем, кто от него зависит. Выберите актив: откроется паспорт, а цветом выделится всё, что потенциально затрагивается по связям зависимостей (без учёта вероятностей).';
+/** Подсказка над картой зависимостей (функция: текст зависит от языка). */
+export const mapHint = () => t('infra.ivMapHint');

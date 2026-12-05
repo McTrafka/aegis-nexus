@@ -2,6 +2,7 @@
 // control_set_id, model_id) — чтобы вместо UUID и «?» показывать имя и версию.
 
 import { useMemo } from 'react';
+import { t } from '../i18n/core';
 import { useControlSets, useModels, useParameterSets, useScenarios } from './queries';
 import type { ControlSetRead, ModelRead, ParameterSetRead, RunRead, ScenarioVersionRead } from './types';
 
@@ -41,7 +42,7 @@ export function useLabels(): Labels {
       return x ? `${x.name} · v${x.version_no}` : short(id);
     };
     const controlSet = (id: string | null | undefined) => {
-      if (!id) return 'без мер';
+      if (!id) return t('common.lblNoControls');
       const x = controlSets.get(id);
       return x ? `${x.name} · v${x.version_no}` : short(id);
     };
@@ -51,7 +52,7 @@ export function useLabels(): Labels {
       return x ? `${x.name} · v${x.version_no}` : short(id);
     };
     const run = (r: RunRead) =>
-      `${scenario(r.scenario_version_id)} · ${r.mode === 'deterministic' ? 'пошаговый' : 'вероятностный'} · ${r.control_set_id ? `с мерами (${controlSet(r.control_set_id)})` : 'без мер'} · seed ${r.master_seed} · ${short(r.id)}`;
+      `${scenario(r.scenario_version_id)} · ${r.mode === 'deterministic' ? t('common.runModeStep') : t('common.runModeProb')} · ${r.control_set_id ? t('common.lblWithControls', { name: controlSet(r.control_set_id) }) : t('common.lblNoControls')} · seed ${r.master_seed} · ${short(r.id)}`;
     return { scenario, parameterSet, controlSet, model, run, scenarios, parameterSets, controlSets, models };
   }, [sc.data, ps.data, cs.data, md.data]);
 }

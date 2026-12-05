@@ -18,7 +18,7 @@ import { Card, EmptyState, KeyValue, Notice, PageHeader, Spinner } from '../comp
 import { useToast } from '../components/Toast';
 import { roleLabel } from '../lib/labels';
 import { clearLaunchDraft, loadLaunchDraft, saveLaunchDraft } from '../lib/launchDraftStorage';
-import { TO_CONSOLE } from '../lib/overview';
+import { t } from '../i18n/core';
 import {
   bodyFingerprint,
   buildRunCreate,
@@ -38,27 +38,26 @@ import {
   type RunKind,
 } from '../lib/simulationLaunch';
 import { ROUTES, workspaceUrl } from '../routes';
-import { DETERMINISTIC_NOTE, DETERMINISTIC_TITLE, MONTE_CARLO_NOTE } from '../lib/executionSemantics';
+import { deterministicNote, deterministicTitle, monteCarloNote } from '../lib/executionSemantics';
 
 type StepId = 'model' | 'scenario' | 'parameters' | 'measures' | 'confirm';
 
 const STEPS: Array<{ id: StepId; title: string; question: string; fields: LaunchField[] }> = [
-  { id: 'model', title: 'Модель инфраструктуры', question: 'Где моделируем атаку', fields: ['model'] },
-  { id: 'scenario', title: 'Сценарий атаки', question: 'Что проверяем', fields: ['scenario'] },
-  { id: 'parameters', title: 'Параметры расчёта', question: 'Как считаем', fields: ['parameterSet', 'seed', 'iterations'] },
-  { id: 'measures', title: 'Меры защиты', question: 'Без мер или с мерами', fields: ['controlSet'] },
-  { id: 'confirm', title: 'Проверка и запуск', question: 'Всё ли верно', fields: ['model', 'scenario', 'parameterSet', 'controlSet', 'seed', 'iterations'] },
+  { id: 'model', get title() { return t('sim.nsStepModel'); }, get question() { return t('sim.nsStepModelQ'); }, fields: ['model'] },
+  { id: 'scenario', get title() { return t('sim.nsStepScenario'); }, get question() { return t('sim.nsStepScenarioQ'); }, fields: ['scenario'] },
+  { id: 'parameters', get title() { return t('sim.nsStepParams'); }, get question() { return t('sim.nsStepParamsQ'); }, fields: ['parameterSet', 'seed', 'iterations'] },
+  { id: 'measures', get title() { return t('sim.nsStepMeasures'); }, get question() { return t('sim.nsStepMeasuresQ'); }, fields: ['controlSet'] },
+  { id: 'confirm', get title() { return t('sim.nsStepConfirm'); }, get question() { return t('sim.nsStepConfirmQ'); }, fields: ['model', 'scenario', 'parameterSet', 'controlSet', 'seed', 'iterations'] },
 ];
 
 const MODE_TEXT: Record<string, { title: string; text: string }> = {
-  deterministic: { title: 'Пошаговый расчёт', text: DETERMINISTIC_NOTE },
-  monte_carlo: { title: 'Вероятностный расчёт', text: `${MONTE_CARLO_NOTE} Показывает разброс исходов и долю повторов без последствий.` },
+  deterministic: { get title() { return t('sim.nsModeDet'); }, get text() { return deterministicNote(); } },
+  monte_carlo: { get title() { return t('sim.nsModeMc'); }, get text() { return `${monteCarloNote()} ${t('sim.nsMcExtra')}`; } },
 };
 
-const SAFE_NOTE =
-  'Моделирование выполняется только на цифровой модели инфраструктуры. Реальные атаки не выполняются, рабочие системы и сети не затрагиваются.';
+const safeNote = () => t('sim.nsSafeNote');
 
-const ToConsole = () => <span className="to-console">{TO_CONSOLE}</span>;
+const ToConsole = () => <span className="to-console">{t('sim.ovToConsole')}</span>;
 
 function Choice({ pressed, disabled, onClick, title, meta, note, testId }: {
   pressed: boolean;
@@ -87,15 +86,15 @@ function ScenarioStart({ scenario, names }: { scenario: ScenarioVersionRead; nam
   if (detail.isLoading || detail.error || !detail.data) return null;
   const starts = detail.data.seeds.map((s) => {
     const p = s.initial_failure_probability === null ? null : Number(s.initial_failure_probability);
-    const state = s.initial_state === 'failed' ? 'отказ' : 'работа с ограничениями';
-    return `${names.get(s.component_id) ?? 'актив модели'} (${state}${p !== null && p < 1 ? `, вероятность ${Math.round(p * 100)} %` : ''})`;
+    const state = s.initial_state === 'failed' ? t('sim.nsFailed') : t('sim.nsDegraded');
+    return `${names.get(s.component_id) ?? t('sim.nsModelAsset')} (${state}${p !== null && p < 1 ? `, ${t('sim.nsProb', { p: Math.round(p * 100) })}` : ''})`;
   });
   const shocks = detail.data.common_cause_events.length;
   if (!starts.length && !shocks) return null;
   return (
     <span data-testid="scenario-start">
-      Начинается с: {starts.join('; ') || '—'}
-      {shocks ? ` · общих причин отказа: ${shocks}` : ''}
+      {t('sim.nsStartsWith')} {starts.join('; ') || '—'}
+      {shocks ? ` · ${t('sim.nsCommonCause', { n: shocks })}` : ''}
     </span>
   );
 }
@@ -104,12 +103,12 @@ function ScenarioStart({ scenario, names }: { scenario: ScenarioVersionRead; nam
 function ControlSetMeasures({ controlSet, names }: { controlSet: ControlSetRead; names: ReadonlyMap<string, string> }) {
   const effects = useControlSetEffects(controlSet.id);
   const controls = useProtectiveControls();
-  if (!effects.data) return <>Эффектов мер в наборе: {controlSet.effect_count}</>;
+  if (!effects.data) return <>{t('sim.nsEffects', { n: controlSet.effect_count })}</>;
   const controlName = new Map((controls.data?.items ?? []).map((c) => [c.id, c.name] as const));
   const byControl = new Map<string, string[]>();
   for (const e of effects.data.items) {
-    const key = controlName.get(e.protective_control_id) ?? 'Мера защиты';
-    const target = e.target_type === 'component' ? names.get(e.target_id) ?? 'актив модели' : e.target_type === 'dependency' ? 'связь модели' : 'группа резервирования';
+    const key = controlName.get(e.protective_control_id) ?? t('sim.nsMeasure');
+    const target = e.target_type === 'component' ? names.get(e.target_id) ?? t('sim.nsModelAsset') : e.target_type === 'dependency' ? t('sim.nsLinkModel') : t('sim.nsRedGroup');
     byControl.set(key, [...(byControl.get(key) ?? []), target]);
   }
   return (
@@ -122,9 +121,9 @@ function ControlSetMeasures({ controlSet, names }: { controlSet: ControlSetRead;
 function SourceError({ name, error, onRetry }: { name: string; error: unknown; onRetry: () => void }) {
   return (
     <div className="source-error" role="alert">
-      <strong>Не удалось загрузить: {name}.</strong>
+      <strong>{t('sim.nsLoadFail', { name })}</strong>
       <ErrorPanel error={error} compact />
-      <button type="button" className="btn btn--sm" onClick={onRetry}>Повторить</button>
+      <button type="button" className="btn btn--sm" onClick={onRetry}>{t('sim.nsRetry')}</button>
     </div>
   );
 }
@@ -133,13 +132,13 @@ function NoLaunchAccess() {
   const roles = rolesAllowed('POST /api/v1/simulation-runs').map(roleLabel).join(', ');
   return (
     <>
-      <PageHeader title="Новый запуск моделирования" subtitle="Проверка последствий атаки на цифровой модели инфраструктуры." />
+      <PageHeader title={t('sim.nsTitle')} subtitle={t('sim.nsSubtitleNo')} />
       <Card>
         <Notice tone="warn">
-          У вашей роли нет права запускать моделирование. Запуск выполняют: {roles || '—'}.
+          {t('sim.nsNoAccess', { roles: roles || '—' })}
         </Notice>
-        <p className="small muted">{SAFE_NOTE}</p>
-        <Link to={ROUTES.workspace} className="btn">Вернуться к обзору</Link>
+        <p className="small muted">{safeNote()}</p>
+        <Link to={ROUTES.workspace} className="btn">{t('sim.nsBackOverview')}</Link>
       </Card>
     </>
   );
@@ -258,7 +257,7 @@ function LaunchWizard() {
       const accepted = await create.mutateAsync({ body, idempotencyKey: idem.current.key });
       idem.current = null;
       clearLaunchDraft();
-      toast('Запуск создан: расчёт выполняется на модели');
+      toast(t('sim.nsToast'));
       navigate(workspaceUrl.run(accepted.run_id));
     } catch (e) {
       // ключ уже использован для другого тела — следующий запуск получит новый
@@ -273,10 +272,10 @@ function LaunchWizard() {
   };
 
   const sources = [
-    { name: 'модели инфраструктуры', q: models },
-    { name: 'сценарии', q: scenarios },
-    { name: 'наборы параметров', q: parameterSets },
-    { name: 'наборы мер защиты', q: controlSets },
+    { name: t('sim.nsSrcModels'), q: models },
+    { name: t('sim.nsSrcScenarios'), q: scenarios },
+    { name: t('sim.nsSrcParams'), q: parameterSets },
+    { name: t('sim.nsSrcControlSets'), q: controlSets },
   ];
   const failedSources = sources.filter((s) => s.q.error && !s.q.data);
   const loading = sources.some((s) => s.q.isLoading);
@@ -287,14 +286,14 @@ function LaunchWizard() {
   return (
     <>
       <PageHeader
-        title="Новый запуск моделирования"
-        subtitle="Проверим, как выбранная атака повлияет на активы и бизнес-сервисы вашей модели инфраструктуры, — без мер защиты или с опубликованным набором мер."
+        title={t('sim.nsTitle')}
+        subtitle={t('sim.nsSubtitle')}
       />
       <Notice tone="ok">
-        <strong>Безопасно.</strong> {SAFE_NOTE}
+        <strong>{t('sim.nsSafeBold')}</strong> {safeNote()}
       </Notice>
 
-      <ol className="stepper" aria-label="Шаги запуска">
+      <ol className="stepper" aria-label={t('sim.nsStepsAria')}>
         {STEPS.map((s, i) => {
           const state = i === stepIndex ? 'current' : i < stepIndex ? 'done' : 'todo';
           return (
@@ -302,7 +301,7 @@ function LaunchWizard() {
               <button
                 type="button"
                 className="stepper__btn"
-                aria-label={`Шаг ${i + 1}: ${s.title}`}
+                aria-label={t('sim.nsStepAria', { n: i + 1, title: s.title })}
                 disabled={i === stepIndex || !reachable(i) || !loaded}
                 onClick={() => go(s.id)}
               >
@@ -321,16 +320,16 @@ function LaunchWizard() {
         <SourceError key={s.name} name={s.name} error={s.q.error} onRetry={() => s.q.refetch()} />
       ))}
 
-      <Card title={`Шаг ${stepIndex + 1} из ${STEPS.length}. ${stepDef.title}`} className="wizard">
+      <Card title={t('sim.nsCardTitle', { n: stepIndex + 1, total: STEPS.length, title: stepDef.title })} className="wizard">
         {loading && !loaded ? (
-          <Spinner label="Загрузка опубликованных моделей, сценариев и наборов…" />
+          <Spinner label={t('sim.nsLoading')} />
         ) : !loaded ? (
-          <EmptyState>Без этих данных запуск подготовить нельзя — повторите загрузку выше.</EmptyState>
+          <EmptyState>{t('sim.nsNoData')}</EmptyState>
         ) : step === 'model' ? (
-          <section aria-label="Выбор модели">
-            <p className="wizard__lead">Модель — цифровое описание активов и связей между ними. Запуск возможен только на опубликованной модели.</p>
+          <section aria-label={t('sim.nsModelAria')}>
+            <p className="wizard__lead">{t('sim.nsModelLead')}</p>
             {hiddenModels > 0 && (
-              <p className="small muted" data-testid="hidden-models">Неопубликованные и архивные версии моделей ({hiddenModels}) не показаны — на них запуск невозможен.</p>
+              <p className="small muted" data-testid="hidden-models">{t('sim.nsHiddenModels', { n: hiddenModels })}</p>
             )}
             {launchable.length ? (
               <div className="choices">
@@ -344,21 +343,21 @@ function LaunchWizard() {
                       onClick={() => chooseModel(m)}
                       title={`${m.name} · v${m.version_no}`}
                       meta={m.description ?? undefined}
-                      note={blocker ?? `Сценариев к запуску: ${scenariosFor(m.id, catalog.scenarios, catalog.models).length}`}
+                      note={blocker ?? t('sim.nsScenCount', { n: scenariosFor(m.id, catalog.scenarios, catalog.models).length })}
                     />
                   );
                 })}
               </div>
             ) : (
               <EmptyState>
-                Опубликованных моделей инфраструктуры пока нет. <Link to={ROUTES.models}>Модели инфраструктуры <ToConsole /></Link>
+                {t('sim.nsNoModels')} <Link to={ROUTES.models}>{t('sim.nsModelsLink')} <ToConsole /></Link>
               </EmptyState>
             )}
             {show('model') && <div className="field__error">{issues.model}</div>}
           </section>
         ) : step === 'scenario' ? (
-          <section aria-label="Выбор сценария">
-            <p className="wizard__lead">Сценарий описывает атаку: с каких активов она начинается и как распространяется по связям модели «{model?.name}».</p>
+          <section aria-label={t('sim.nsScenAria')}>
+            <p className="wizard__lead">{t('sim.nsScenLead', { name: model?.name ?? '' })}</p>
             {scenarioOptions.length ? (
               <div className="choices">
                 {scenarioOptions.map((s) => (
@@ -366,13 +365,13 @@ function LaunchWizard() {
                 ))}
               </div>
             ) : (
-              <EmptyState>Для модели нет опубликованных проверенных сценариев.</EmptyState>
+              <EmptyState>{t('sim.nsNoScen')}</EmptyState>
             )}
             {show('scenario') && <div className="field__error">{issues.scenario}</div>}
           </section>
         ) : step === 'parameters' ? (
-          <section aria-label="Параметры расчёта">
-            <p className="wizard__lead">Набор параметров задаёт способ расчёта: число шагов распространения и режим.</p>
+          <section aria-label={t('sim.nsStepParams')}>
+            <p className="wizard__lead">{t('sim.nsParamsLead')}</p>
             {psOptions.length ? (
               <div className="choices">
                 {psOptions.map((p) => {
@@ -383,75 +382,75 @@ function LaunchWizard() {
                       pressed={p.id === draft.parameterSetId}
                       onClick={() => chooseParameterSet(p)}
                       title={`${p.name} · v${p.version_no}`}
-                      meta={`${mt?.title ?? p.mode} · шагов: ${p.max_steps} · шаг: ${p.step_duration_minutes} мин${p.mode === 'monte_carlo' && p.monte_carlo_iterations ? ` · повторов: ${p.monte_carlo_iterations}` : ''}`}
+                      meta={`${mt?.title ?? p.mode} · ${t('sim.nsMetaSteps', { n: p.max_steps })} · ${t('sim.nsMetaStep', { n: p.step_duration_minutes })}${p.mode === 'monte_carlo' && p.monte_carlo_iterations ? ` · ${t('sim.nsMetaIter', { n: p.monte_carlo_iterations })}` : ''}`}
                       note={mt?.text}
                     />
                   );
                 })}
               </div>
             ) : (
-              <EmptyState>Для модели сценария нет опубликованных наборов параметров.</EmptyState>
+              <EmptyState>{t('sim.nsNoPs')}</EmptyState>
             )}
             {show('parameterSet') && <div className="field__error">{issues.parameterSet}</div>}
 
             <div className="wizard__fields">
               <div className={`field ${show('seed') ? 'field--error' : ''}`}>
-                <label htmlFor="ws-seed">Число для повтора расчёта (seed)</label>
+                <label htmlFor="ws-seed">{t('sim.rdSeed')}</label>
                 <input id="ws-seed" inputMode="numeric" value={draft.seed} onChange={(e) => update({ seed: e.target.value })} aria-invalid={!!show('seed')} aria-describedby="ws-seed-hint" />
                 <span id="ws-seed-hint" className="field__hint">
-                  Задаёт случайные события расчёта. С тем же числом расчёт повторится точь-в-точь — поэтому запуски без мер и с мерами с одним и тем же числом можно честно сравнить.
+                  {t('sim.nsSeedHint')}
                 </span>
                 {show('seed') && <span className="field__error">{issues.seed}</span>}
               </div>
               {parameterSet?.mode === 'monte_carlo' && (
                 <div className={`field ${show('iterations') ? 'field--error' : ''}`}>
-                  <label htmlFor="ws-iter">Число повторов</label>
+                  <label htmlFor="ws-iter">{t('sim.nsIterLabel')}</label>
                   <input
                     id="ws-iter"
                     inputMode="numeric"
                     value={draft.iterations}
-                    placeholder={parameterSet.monte_carlo_iterations ? `как в наборе: ${parameterSet.monte_carlo_iterations}` : 'как в наборе'}
+                    placeholder={parameterSet.monte_carlo_iterations ? t('sim.nsIterPh', { n: parameterSet.monte_carlo_iterations }) : t('sim.nsIterPhPlain')}
                     onChange={(e) => update({ iterations: e.target.value })}
                     aria-invalid={!!show('iterations')}
                     aria-describedby="ws-iter-hint"
                   />
                   <span id="ws-iter-hint" className="field__hint">
-                    Сколько раз повторить расчёт со случайными отклонениями: больше повторов — устойчивее оценка, но дольше расчёт. От 1 до {limit}; пусто — как в наборе параметров.
+                    {t('sim.nsIterHint', { limit: limit ?? '—' })}
                   </span>
                   {show('iterations') && <span className="field__error">{issues.iterations}</span>}
                 </div>
               )}
               <p className="small muted">
-                Для пошагового расчёта на странице результата будет видна цепочка распространения атаки по шагам.
+                {t('sim.nsStepNote')}
               </p>
             </div>
           </section>
         ) : step === 'measures' ? (
-          <section aria-label="Меры защиты">
+          <section aria-label={t('sim.nsStepMeasures')}>
             <p className="wizard__lead">
-              Чтобы понять пользу мер защиты, нужны два сопоставимых запуска одного сценария: <strong>без мер</strong> (исходный уровень) и{' '}
-              <strong>с мерами</strong> (тот же расчёт с опубликованным набором мер). Один запуск сам по себе пользу мер не показывает.
+              {t('sim.nsMeasLead1')} <strong>{t('sim.nsWithout')}</strong> {t('sim.nsMeasLead2')}{' '}
+              <strong>{t('sim.nsWith')}</strong> {t('sim.nsMeasLead3')}
             </p>
             <div className="choices choices--two">
               <Choice
                 pressed={draft.kind === 'baseline'}
                 onClick={() => chooseKind('baseline')}
-                title="Без мер защиты"
-                note="Исходный уровень последствий — точка отсчёта для сравнения."
+                title={t('sim.nsKindBase')}
+                note={t('sim.nsKindBaseNote')}
                 testId="kind-baseline"
               />
               <Choice
                 pressed={draft.kind === 'treated'}
                 disabled={!csOptions.length}
                 onClick={() => chooseKind('treated')}
-                title="С опубликованным набором мер"
-                note={csOptions.length ? 'Тот же расчёт с учётом действия мер защиты.' : 'Для модели сценария нет опубликованных наборов мер.'}
+                title={t('sim.nsKindTreated')}
+                note={csOptions.length ? t('sim.nsKindTreatedNote') : t('sim.nsKindTreatedNone')}
                 testId="kind-treated"
               />
             </div>
             {draft.kind === 'treated' && (
               <>
-                <h3 className="wizard__sub">Набор мер защиты</h3>
+                <h3 className="wizard__sub">{t('sim.nsCsTitle')}</h3>
                 <div className="choices">
                   {csOptions.map((c) => (
                     <Choice key={c.id} pressed={c.id === draft.controlSetId} onClick={() => chooseControlSet(c)} title={`${c.name} · v${c.version_no}`} meta={<ControlSetMeasures controlSet={c} names={componentNames} />} />
@@ -462,33 +461,33 @@ function LaunchWizard() {
             {show('controlSet') && <div className="field__error">{issues.controlSet}</div>}
           </section>
         ) : (
-          <section aria-label="Проверка перед запуском">
-            <p className="wizard__lead">Проверьте выбор. После запуска расчёт выполняется на сервере; результат откроется автоматически.</p>
+          <section aria-label={t('sim.nsConfirmAria')}>
+            <p className="wizard__lead">{t('sim.nsConfirmLead')}</p>
             <KeyValue
               items={[
-                ['Модель инфраструктуры', model ? `${model.name} · v${model.version_no}` : '—'],
-                ['Сценарий атаки', scenario ? `${scenario.name} · v${scenario.version_no}` : '—'],
-                ['Набор параметров', parameterSet ? `${parameterSet.name} · v${parameterSet.version_no} · ${MODE_TEXT[parameterSet.mode]?.title ?? parameterSet.mode}` : '—'],
-                ['Меры защиты', draft.kind === 'treated' ? (controlSet ? `С мерами: ${controlSet.name} · v${controlSet.version_no}` : '—') : 'Без мер защиты'],
-                ['Число для повтора расчёта (seed)', <span className="mono">{draft.seed.trim()}</span>],
+                [t('sim.nsStepModel'), model ? `${model.name} · v${model.version_no}` : '—'],
+                [t('sim.nsStepScenario'), scenario ? `${scenario.name} · v${scenario.version_no}` : '—'],
+                [t('sim.rdParamSet'), parameterSet ? `${parameterSet.name} · v${parameterSet.version_no} · ${MODE_TEXT[parameterSet.mode]?.title ?? parameterSet.mode}` : '—'],
+                [t('sim.nsStepMeasures'), draft.kind === 'treated' ? (controlSet ? t('sim.nsWithCs', { name: controlSet.name, version: controlSet.version_no }) : '—') : t('sim.nsKindBase')],
+                [t('sim.rdSeed'), <span className="mono">{draft.seed.trim()}</span>],
                 ...(parameterSet?.mode === 'monte_carlo'
-                  ? [['Число повторов', draft.iterations.trim() || `как в наборе (${parameterSet.monte_carlo_iterations ?? '—'})`] as [ReactNode, ReactNode]]
+                  ? [[t('sim.nsIterLabel'), draft.iterations.trim() || t('sim.nsAsInSet', { n: parameterSet.monte_carlo_iterations ?? '—' })] as [ReactNode, ReactNode]]
                   : []),
               ]}
             />
             {Object.keys(issues).length > 0 && (
               <Notice tone="warn">
-                Перед запуском исправьте:
+                {t('sim.nsFixBefore')}
                 <ul>{Object.values(issues).map((m, i) => <li key={i}>{m}</li>)}</ul>
               </Notice>
             )}
             {parameterSet?.mode === 'deterministic' && (
-              <div data-testid="deterministic-semantics"><Notice tone="info"><strong>{DETERMINISTIC_TITLE}.</strong> {DETERMINISTIC_NOTE}</Notice></div>
+              <div data-testid="deterministic-semantics"><Notice tone="info"><strong>{deterministicTitle()}.</strong> {deterministicNote()}</Notice></div>
             )}
-            <Notice tone="info">{SAFE_NOTE} Результат — расчётная оценка на модели, а не данные реального инцидента.</Notice>
+            <Notice tone="info">{safeNote()} {t('sim.nsSafeExtra')}</Notice>
             {body && (
               <details className="tech-details">
-                <summary>Что будет отправлено на сервер</summary>
+                <summary>{t('sim.nsWhatSent')}</summary>
                 <pre className="mono small">{JSON.stringify(body, null, 2)}</pre>
               </details>
             )}
@@ -499,7 +498,7 @@ function LaunchWizard() {
                 </Notice>
                 <ErrorPanel error={err} compact />
                 {!errInfo.retryable && (isApiError(err) && (err.status === 404 || err.status === 409)) && (
-                  <button type="button" className="btn btn--sm" onClick={refetchAll}>Обновить данные</button>
+                  <button type="button" className="btn btn--sm" onClick={refetchAll}>{t('sim.nsRefresh')}</button>
                 )}
               </div>
             )}
@@ -510,21 +509,21 @@ function LaunchWizard() {
           <div className="wizard__nav">
             {stepIndex > 0 && (
               <button type="button" className="btn" onClick={() => go(STEPS[stepIndex - 1].id)} disabled={create.isPending}>
-                Назад
+                {t('sim.nsBack')}
               </button>
             )}
             {step !== 'confirm' ? (
               <button type="button" className="btn btn--primary" onClick={next}>
-                Далее <Icon name="chevronRight" size={16} />
+                {t('sim.nsNext')} <Icon name="chevronRight" size={16} />
               </button>
             ) : (
               <button type="button" className="btn btn--primary" onClick={launch} disabled={!body || create.isPending}>
-                {create.isPending ? <Spinner inline label="Создание запуска…" /> : <><Icon name="play" /> Запустить моделирование</>}
+                {create.isPending ? <Spinner inline label={t('sim.nsCreating')} /> : <><Icon name="play" /> {t('sim.spLaunch')}</>}
               </button>
             )}
           </div>
         )}
-        {touched && !stepOk && loaded && step !== 'confirm' && <p className="small muted" role="status">Выберите вариант, чтобы продолжить.</p>}
+        {touched && !stepOk && loaded && step !== 'confirm' && <p className="small muted" role="status">{t('sim.nsPick')}</p>}
       </Card>
     </>
   );

@@ -14,7 +14,6 @@ import { ErrorPanel } from '../components/ErrorPanel';
 import { Icon } from '../components/Icon';
 import { Card, EmptyState, Notice, PageHeader, Spinner, StatusBadge } from '../components/ui';
 import { labelCap, RISK_CATEGORY_LABEL, RISK_STATUS_LABEL, roleLabel } from '../lib/labels';
-import { TO_CONSOLE } from '../lib/overview';
 import {
   attentionText,
   bandText,
@@ -30,22 +29,23 @@ import {
 } from '../lib/riskCard';
 import { consoleAvailable } from '../navigation';
 import { ROUTES, workspaceUrl } from '../routes';
+import { lazyRecord, t } from '../i18n/core';
 
-const ToConsole = () => <span className="to-console">{TO_CONSOLE}</span>;
+const ToConsole = () => <span className="to-console">{t('sim.ovToConsole')}</span>;
 
-const EMPTY_VIEW: Record<RiskView, string> = {
-  active: 'Активных рисков нет.',
-  attention: 'Рисков, требующих внимания, нет.',
-  settled: 'Принятых и закрытых рисков нет.',
-  all: 'Риски пока не зарегистрированы.',
-};
+const EMPTY_VIEW: Record<RiskView, string> = lazyRecord<RiskView>({
+  active: () => t('infra.rlEmptyActive'),
+  attention: () => t('infra.rlEmptyAttention'),
+  settled: () => t('infra.rlEmptySettled'),
+  all: () => t('infra.rlEmptyAll'),
+});
 
 function Score({ value, band, title }: { value: number | null; band: string | null; title: string }) {
   return (
     <span className="risk-row__score" title={band ? `${title}: ${band}` : title}>
       <span className="risk-row__score-label">{title}</span>
       {value === null ? (
-        <span className="muted">нет оценки</span>
+        <span className="muted">{t('infra.rlNoScore')}</span>
       ) : (
         <>
           <strong>{scoreText(value)}</strong> <StatusBadge status={band} label={bandText(band)} />
@@ -70,17 +70,17 @@ function RiskRow({ r }: { r: RiskRead }) {
             {' · '}
             <span title={r.status}>{labelCap(RISK_STATUS_LABEL, r.status)}</span>
             {' · '}
-            <span>открытых мер: {r.open_action_count}</span>
+            <span>{t('infra.rlOpenActions', { n: r.open_action_count })}</span>
           </span>
           {attention && (
             <span className="risk-row__attention" data-testid="risk-attention">
-              <Icon name="alert" size={14} /> Требует внимания: {attention}
+              <Icon name="alert" size={14} /> {t('infra.rlNeedsAttention', { text: attention })}
             </span>
           )}
         </span>
-        <span className="risk-row__scores" title={`Текущий уровень: ${band ? bandText(band) : 'нет оценки'}`}>
-          <Score value={r.latest_inherent_score} band={r.latest_inherent_band} title="До мер" />
-          <Score value={r.latest_residual_score} band={r.latest_residual_band} title="После мер" />
+        <span className="risk-row__scores" title={t('infra.rlCurrentLevel', { v: band ? bandText(band) : t('infra.rlNoScore') })}>
+          <Score value={r.latest_inherent_score} band={r.latest_inherent_band} title={t('infra.rpBefore')} />
+          <Score value={r.latest_residual_score} band={r.latest_residual_band} title={t('infra.rpAfter')} />
         </span>
         <Icon name="chevronRight" />
       </Link>
@@ -94,10 +94,10 @@ export function WorkspaceRisksPage() {
     const roles = rolesAllowed('GET /api/v1/risks').map(roleLabel).join(', ');
     return (
       <>
-        <PageHeader title="Риски" />
+        <PageHeader title={t('infra.rlTitle')} />
         <Card>
-          <Notice tone="warn">У вашей роли нет права просматривать реестр рисков. Просмотр доступен: {roles || '—'}.</Notice>
-          <Link to={ROUTES.workspace} className="btn">Вернуться к обзору</Link>
+          <Notice tone="warn">{t('infra.rlNoRight', { roles: roles || '—' })}</Notice>
+          <Link to={ROUTES.workspace} className="btn">{t('infra.rlBackOverview')}</Link>
         </Card>
       </>
     );
@@ -124,16 +124,16 @@ function RisksList() {
   };
 
   let body;
-  if (risks.isLoading) body = <Spinner label="Загрузка реестра рисков…" />;
+  if (risks.isLoading) body = <Spinner label={t('infra.rlLoading')} />;
   else if (risks.error && !risks.data) body = <ErrorPanel error={risks.error} onRetry={() => risks.refetch()} />;
   else if (!items.length) {
     body = (
       <EmptyState>
-        Риски пока не зарегистрированы.
+        {t('infra.rlEmptyAll')}
         {toConsole && (
           <>
             {' '}
-            Реестр рисков ведётся в <Link to={ROUTES.risks}>Технической консоли <ToConsole /></Link>.
+            {t('infra.rlRegisterPre')} <Link to={ROUTES.risks}>{t('infra.rlRegisterLink')} <ToConsole /></Link>{t('infra.rlRegisterPost')}
           </>
         )}
       </EmptyState>
@@ -148,7 +148,7 @@ function RisksList() {
           </p>
         )}
         {shown.length ? (
-          <ul className="risk-list" aria-label="Риски">
+          <ul className="risk-list" aria-label={t('infra.rlTitle')}>
             {shown.map((r) => (
               <RiskRow key={r.id} r={r} />
             ))}
@@ -162,9 +162,9 @@ function RisksList() {
 
   return (
     <>
-      <PageHeader title="Риски" subtitle="Оценки до и после мер, меры реагирования и что требует внимания" />
+      <PageHeader title={t('infra.rlTitle')} subtitle={t('infra.rlSubtitle')} />
       <Card>
-        <div className="seg" role="group" aria-label="Какие риски показать">
+        <div className="seg" role="group" aria-label={t('infra.rlViewsAria')}>
           {RISK_VIEWS.map((v) => (
             <button
               key={v.id}
@@ -178,10 +178,7 @@ function RisksList() {
             </button>
           ))}
         </div>
-        <p className="small muted">
-          Порядок: активные критические, высокие, без оценки, без открытых мер, остальные активные; принятые и закрытые — в конце. Уровень — после мер, если
-          остаточный риск оценён, иначе до мер. Просроченные меры видны в карточке риска.
-        </p>
+        <p className="small muted">{t('infra.rlOrderNote')}</p>
         {body}
       </Card>
     </>

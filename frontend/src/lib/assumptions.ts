@@ -2,35 +2,35 @@
 // и хранит в документе результата на английском: строки менять нельзя — от них зависит контрольная
 // сумма сохранённых результатов. Здесь — только перевод для показа; неизвестные строки не меняются.
 
-const EXACT: Record<string, string> = {
-  'synthetic deterministic execution': 'Пошаговый расчёт на синтетических данных.',
-  'synthetic Monte Carlo execution': 'Расчёт методом Монте-Карло на синтетических данных.',
-  'IMPACT-1.0 is a criticality-weighted time-severity score':
-    'Показатель последствий IMPACT-1.0 учитывает критичность активов, а также длительность и тяжесть нарушений.',
-  'redundancy affects mapped business-service availability':
-    'Резервирование влияет на доступность связанных бизнес-сервисов.',
-  'data loss (RPO) is not modelled: simulated_data_loss_minutes is null':
-    'Потеря данных (RPO) не моделируется: расчётная потеря данных не определена.',
+import { getLang, lazyRecord, t } from '../i18n/core';
+
+const EXACT: Record<string, string> = lazyRecord<string>({
+  'synthetic deterministic execution': () => t('common.asmDeterministic'),
+  'synthetic Monte Carlo execution': () => t('common.asmMonteCarlo'),
+  'IMPACT-1.0 is a criticality-weighted time-severity score': () => t('common.asmImpact'),
+  'redundancy affects mapped business-service availability': () => t('common.asmRedundancy'),
+  'data loss (RPO) is not modelled: simulated_data_loss_minutes is null': () => t('common.asmRpo'),
   'service recovery time is outage duration from first service impairment; a service is restored only when all mandatory links are up':
-    'Время восстановления сервиса — длительность простоя с первого нарушения; сервис считается восстановленным, только когда работают все обязательные связи.',
-  'seed and dependency occurrence sampled independently':
-    'Начальный отказ и срабатывание зависимостей разыгрываются независимо.',
-  'common-cause occurrence and target shock sampled independently':
-    'Отказ по общей причине и целевое воздействие разыгрываются независимо.',
-  'representative trace is closest to the P50 impact score':
-    'Показанный каскад событий — тот повтор, чей показатель ближе всего к медиане (p50).',
-  'zero impact: an iteration whose impact_score (the value of the quantiles) is 0.000000':
-    'Нулевые последствия: повтор, у которого показатель последствий равен 0.000000.',
-  'published control-set multipliers applied': 'Применены множители опубликованного набора мер защиты.',
-  'baseline and treated runs use identical immutable inputs and master seed':
-    'Запуски без мер и с мерами используют одинаковые неизменяемые входные данные и одно и то же число для повтора расчёта (seed).',
-  'positive reduction means the treated result has lower simulated impact':
-    'Положительное снижение означает, что с мерами защиты расчётные последствия меньше.',
-  'comparison is synthetic-only': 'Сравнение выполнено только на синтетических данных.',
-};
+    () => t('common.asmRecoveryTime'),
+  'seed and dependency occurrence sampled independently': () => t('common.asmSeedDeps'),
+  'common-cause occurrence and target shock sampled independently': () => t('common.asmCommonCause'),
+  'representative trace is closest to the P50 impact score': () => t('common.asmTrace'),
+  'zero impact: an iteration whose impact_score (the value of the quantiles) is 0.000000': () => t('common.asmZeroImpact'),
+  'published control-set multipliers applied': () => t('common.asmControlMultipliers'),
+  'baseline and treated runs use identical immutable inputs and master seed': () => t('common.asmIdenticalInputs'),
+  'positive reduction means the treated result has lower simulated impact': () => t('common.asmPositiveReduction'),
+  'comparison is synthetic-only': () => t('common.asmSyntheticCompare'),
+});
 
 const PATTERNS: Array<[RegExp, (m: RegExpExecArray) => string]> = [
-  [/^propagation threshold=(.+)$/, (m) => `Порог распространения отказа по зависимостям: ${(m[1] ?? '').replace('.', ',')}.`],
+  [
+    /^propagation threshold=(.+)$/,
+    (m) => {
+      const v = m[1] ?? '';
+      // десятичный разделитель: запятая в русском и казахском, точка в английском
+      return t('common.asmThreshold', { value: getLang() === 'en' ? v : v.replace('.', ',') });
+    },
+  ],
 ];
 
 export interface TranslatedAssumption {

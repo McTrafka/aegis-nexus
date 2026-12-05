@@ -1,10 +1,9 @@
 "use strict";
 
 const byId = (id) => document.getElementById(id);
-const EXAMPLE = "Платёжный шлюз зависит от процессинга. Процессинг использует основную базу данных процессинга. " +
-  "Без HSM процессинг работать не может. Межсетевой экран обеспечивает работу платёжного шлюза. " +
-  "Антифрод-система использует очередь сообщений. Процессинг использует антифрод-систему.";
+const t = (key, params) => window.AegisI18n.t(key, params);
 let lastDraft = null;
+let lastData = null;
 
 function csrfToken() {
   const pair = document.cookie.split("; ").find((item) => item.startsWith("aegis_csrf="));
@@ -42,14 +41,15 @@ function showError(message) {
 
 function render(data) {
   lastDraft = data.draft;
+  lastData = data;
   const names = {};
   data.draft.components.forEach((item) => { names[item.external_key] = item.name; });
   const summary = byId("draftSummary");
   const entries = [
-    ["Проверка", data.validation && data.validation.status],
-    ["Компонентов", data.counts && data.counts.components],
-    ["Зависимостей", data.counts && data.counts.dependencies],
-    ["Модель", data.llm_model],
+    [t("draft.validation"), data.validation && data.validation.status],
+    [t("draft.componentsCount"), data.counts && data.counts.components],
+    [t("draft.dependenciesCount"), data.counts && data.counts.dependencies],
+    [t("draft.model"), data.llm_model],
   ];
   summary.replaceChildren(...entries.map(([label, value]) => {
     const article = document.createElement("article");
@@ -64,8 +64,8 @@ function render(data) {
   fill(byId("dependencyRows"), data.draft.dependencies.map((d) => [
     names[d.provider_id] || d.provider_id, names[d.dependent_id] || d.dependent_id, d.dependency_type || d.type || "",
   ]));
-  fillList(byId("warningList"), data.warnings || [], "Нет");
-  fillList(byId("defaultsList"), data.defaults_applied || [], "Нет");
+  fillList(byId("warningList"), data.warnings || [], t("draft.none"));
+  fillList(byId("defaultsList"), data.defaults_applied || [], t("draft.none"));
   byId("draftResult").classList.remove("hidden");
 }
 
@@ -88,8 +88,8 @@ async function submit(event) {
     if (!response.ok) {
       let problem = {};
       try { problem = await response.json(); } catch (_) { problem = {}; }
-      if (response.status === 401) throw new Error("Нужен вход: откройте /ui/, войдите и вернитесь на эту страницу.");
-      throw new Error(problem.detail || `Ошибка HTTP ${response.status}`);
+      if (response.status === 401) throw new Error(t("draft.needLogin"));
+      throw new Error(problem.detail || t("draft.httpError", { status: response.status }));
     }
     render(await response.json());
   } catch (error) {
@@ -111,5 +111,6 @@ function download() {
 }
 
 byId("draftForm").addEventListener("submit", submit);
-byId("draftExample").addEventListener("click", () => { byId("draftText").value = EXAMPLE; });
+byId("draftExample").addEventListener("click", () => { byId("draftText").value = t("draft.exampleText"); });
 byId("draftDownload").addEventListener("click", download);
+document.addEventListener("aegis:langchange", () => { if (lastData) render(lastData); });
