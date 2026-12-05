@@ -11,14 +11,16 @@ import { breadcrumbs, consoleAvailable, CONTOUR, pageTitle, visibleSections, typ
 import type { Contour } from '../routes';
 import { useTitleDetailValue } from '../lib/titleDetail';
 import { Icon } from './Icon';
+import { LangSwitch } from './LangSwitch';
+import { t } from '../i18n/core';
 
 /** Состояние сервера понятными словами; технические детали — в подсказке. */
-const SERVER_TEXT: Record<'ok' | 'warn' | 'error' | 'muted', string> = {
-  ok: 'доступен',
-  warn: 'требует внимания',
-  error: 'недоступен',
-  muted: 'проверка…',
-};
+const SERVER_TEXT = {
+  ok: () => t('shell.serverOk'),
+  warn: () => t('shell.serverWarn'),
+  error: () => t('shell.serverError'),
+  muted: () => t('shell.serverChecking'),
+} as const;
 
 function ServerHealth() {
   const ready = useReady();
@@ -30,7 +32,7 @@ function ServerHealth() {
   return (
     <div className="api-health" title={tech}>
       <span className={`dot dot--${st.tone}`} aria-hidden="true" />
-      <span>Сервер: {SERVER_TEXT[st.tone]}</span>
+      <span>{t('shell.server', { state: SERVER_TEXT[st.tone]() })}</span>
     </div>
   );
 }
@@ -43,11 +45,11 @@ function initials(name: string) {
 function UserMenu() {
   const { user, roles, logout } = useAuth();
   const navigate = useNavigate();
-  const name = user?.username || 'Пользователь';
-  const roleText = roles.length ? roles.map(roleLabel).join(', ') : 'роль не назначена';
+  const name = user?.username || t('shell.user');
+  const roleText = roles.length ? roles.map(roleLabel).join(', ') : t('shell.noRole');
   return (
     <details className="user-menu">
-      <summary aria-label={`Пользователь ${name}`}>
+      <summary aria-label={t('shell.userAria', { name })}>
         <span className="user-menu__who" aria-hidden="true">
           <span className="user-menu__login">{name}</span>
           <span className="user-menu__role">{roleText}</span>
@@ -68,7 +70,7 @@ function UserMenu() {
             navigate('/login', { replace: true });
           }}
         >
-          Выйти
+          {t('shell.logout')}
         </button>
       </div>
     </details>
@@ -86,7 +88,7 @@ export function ContourSwitch({ current }: { current: Contour }) {
   const consoleOk = consoleAvailable(can);
   const contours = (['workspace', 'console'] as const).filter((c) => c === 'workspace' || consoleOk || c === current);
   return (
-    <nav className="contour-switch" aria-label="Переключение контура">
+    <nav className="contour-switch" aria-label={t('shell.contourSwitch')}>
       {contours.map((c) => {
         const cls = `contour-switch__link ${c === current ? 'contour-switch__link--current' : ''}`;
         const body = (
@@ -118,7 +120,7 @@ function Breadcrumbs() {
   const crumbs = breadcrumbs(pathname);
   if (!crumbs.length) return null;
   return (
-    <nav className="crumbs" aria-label="Расположение">
+    <nav className="crumbs" aria-label={t('shell.breadcrumbs')}>
       <ol>
         {crumbs.map((c, i) => (
           <li key={`${i}-${c.label}`}>
@@ -167,9 +169,9 @@ export function Shell({ contour, nav, navLabel }: { contour: Contour; nav: NavSe
           document.getElementById('main')?.focus();
         }}
       >
-        К содержимому
+        {t('shell.skipToContent')}
       </a>
-      <aside className="sidebar" aria-label={`Навигация: ${c.label.toLowerCase()}`}>
+      <aside className="sidebar" aria-label={t('shell.sidebarNav', { contour: c.label.toLowerCase() })}>
         <Link to={c.home} className="brand" aria-label={`${c.title} — ${c.label}`}>
           <img src="/favicon.svg" alt="" width={36} height={36} />
           <span aria-hidden="true">
@@ -198,7 +200,10 @@ export function Shell({ contour, nav, navLabel }: { contour: Contour; nav: NavSe
           <div className="topbar__context">
             <Breadcrumbs />
           </div>
-          <UserMenu />
+          <div className="topbar__actions">
+            <LangSwitch />
+            <UserMenu />
+          </div>
         </header>
         <main id="main" className="content" tabIndex={-1}>
           <Outlet />

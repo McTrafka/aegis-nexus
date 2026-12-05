@@ -31,6 +31,7 @@ import { RISK_NAV, RisksPage } from './pages/RisksPage';
 import { ExternalDatasetsPage } from './pages/ExternalDatasetsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { NotFoundPage } from './pages/NotFoundPage';
+import { t, useLang } from './i18n/core';
 
 function RequireAuth() {
   const { state } = useAuth();
@@ -38,7 +39,7 @@ function RequireAuth() {
   if (state === 'loading') {
     return (
       <div className="fullscreen-center">
-        <Spinner label="Проверка сессии…" />
+        <Spinner label={t('shell.sessionCheck')} />
       </div>
     );
   }
@@ -51,10 +52,13 @@ function RequireAuth() {
 }
 
 function Root() {
+  // Смена языка перемонтирует страницы: тексты, вычисленные при рендере, обновляются,
+  // а сессия (AuthProvider) и кэш запросов сохраняются.
+  const lang = useLang();
   return (
     <AuthProvider>
       <ToastProvider>
-        <Outlet />
+        <Outlet key={lang} />
       </ToastProvider>
     </AuthProvider>
   );
@@ -69,9 +73,9 @@ function Section({ nav, label, children }: { nav: NavItem[]; label: string; chil
     </>
   );
 }
-const infra = (el: ReactNode) => <Section nav={INFRA_NAV} label="Подразделы: активы и модели">{el}</Section>;
-const risk = (el: ReactNode) => <Section nav={RISK_NAV} label="Подразделы: риски и реагирование">{el}</Section>;
-const sim = (el: ReactNode) => <Section nav={SIM_NAV} label="Подразделы: моделирование атак">{el}</Section>;
+const infra = (el: ReactNode) => <Section nav={INFRA_NAV} label={t('shell.subnavInfra')}>{el}</Section>;
+const risk = (el: ReactNode) => <Section nav={RISK_NAV} label={t('shell.subnavRisk')}>{el}</Section>;
+const sim = (el: ReactNode) => <Section nav={SIM_NAV} label={t('shell.subnavSim')}>{el}</Section>;
 
 /** Старые адреса (до разделения на контуры) → консоль; ID, вложенный путь, query и hash сохраняются. */
 function LegacyRedirect() {
