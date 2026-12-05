@@ -387,26 +387,36 @@ def test_bundle_markers() -> None:
     assert "'Открыть в консоли'" not in text
     # The markers are real strings of the sources (the Playwright check runs them on the real bundle).
     src = ROOT / "frontend" / "src"
+    # Since the RU/EN/KK interface the Russian text lives in the ru dictionaries (frontend/src/i18n/messages);
+    # the code calls t('section.key'). The bundle carries the dictionaries, so the markers are checked there.
+    ru = "\n".join(p.read_text(encoding="utf-8") for p in sorted((src / "i18n" / "messages").glob("*.ts")))
     routes = (src / "routes.ts").read_text(encoding="utf-8")
     card = (src / "pages" / "WorkspaceRiskPage.tsx").read_text(encoding="utf-8")
     logic = (src / "lib" / "riskCard.ts").read_text(encoding="utf-8")
     assert "workspaceRisks: '/workspace/risks'" in routes and "workspaceRisk: '/workspace/risks/:riskId'" in routes
-    assert "Следующее действие" in card and "Затронутые активы" in card and "Открыть в Технической консоли" in card
-    assert "`Назначить меры реагирования: уровень риска ${bandLower(currentBand(risk))}.`" in logic
-    assert "уровень риска высокий." not in logic
+    assert "t('infra.rpNextAction')" in card and "t('infra.rpOpenInConsole')" in card
+    assert "Следующее действие" in ru and "Затронутые активы" in ru and "Открыть в Технической консоли" in ru
+    assert "t('infra.rcNextAssign', { band: bandLower(currentBand(risk)) })" in logic
+    assert "`Назначить меры реагирования: уровень риска ${band}.`" in ru
+    assert "уровень риска высокий." not in logic and "уровень риска высокий." not in ru
     infra = (src / "pages" / "WorkspaceInfrastructurePage.tsx").read_text(encoding="utf-8")
     view = (src / "lib" / "infrastructureView.ts").read_text(encoding="utf-8")
     outcome = (src / "lib" / "runOutcome.ts").read_text(encoding="utf-8")
     labels = (src / "lib" / "labels.ts").read_text(encoding="utf-8")
     assert "workspaceInfrastructure: '/workspace/infrastructure'" in routes
-    assert "description: 'Цифровая модель и связи'" in (src / "navigation.ts").read_text(encoding="utf-8")
-    assert "Открыть цифровую модель" in (src / "pages" / "OverviewPage.tsx").read_text(encoding="utf-8")
-    assert 'title="Паспорт актива"' in infra and "Загрузить инфраструктуру" in infra
+    assert "t('common.navInfraDesc')" in (src / "navigation.ts").read_text(encoding="utf-8")
+    assert "navInfraDesc: 'Цифровая модель и связи'" in ru
+    assert "t('sim.ovOpenModel')" in (src / "pages" / "OverviewPage.tsx").read_text(encoding="utf-8")
+    assert "ovOpenModel: 'Открыть цифровую модель'" in ru
+    assert "title={t('infra.pgPassportTitle')}" in infra and "t('infra.pgUploadInfra')" in infra
+    assert "pgPassportTitle: 'Паспорт актива'" in ru and "pgUploadInfra: 'Загрузить инфраструктуру'" in ru
     # The 0.9.0 marker text exists only in the 0.9.0 release; the audit reworded it (0.10.0 marker).
     assert "`При отказе пострадают ${" in at_0_9_0_release("frontend/src/lib/infrastructureView.ts")
-    assert "`При отказе пострадают ${" not in view and "`Потенциально затрагиваемых активов: ${" in view
-    assert "'Название актива недоступно'" in outcome
-    assert "recovering: 'восстанавливается'" in labels and "degraded: 'работает с ограничениями'" in labels
+    assert "`При отказе пострадают ${" not in view and "`При отказе пострадают ${" not in ru
+    assert "t('infra.viewImpactSome'" in view and "`Потенциально затрагиваемых активов: ${" in ru
+    assert "'Название актива недоступно'" in outcome and "roAssetUnavailable: 'Название актива недоступно'" in ru
+    assert "t('common.recovering')" in labels and "t('common.degraded')" in labels
+    assert "recovering: 'восстанавливается'" in ru and "degraded: 'работает с ограничениями'" in ru
     spec = (ROOT / "frontend" / "e2e" / "release-bundle.spec.ts").read_text(encoding="utf-8")
     for name in ("install_frontend_0_6_1.sh", "install_frontend_0_7_0.sh", "install_frontend_0_8_0.sh", "install_frontend_0_9_0.sh"):
         assert name in spec, name
