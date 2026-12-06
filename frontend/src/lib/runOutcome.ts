@@ -7,6 +7,7 @@
 // Если показателя нет в ответе, он не показывается и не заменяется оценкой. Эффективность мер
 // защиты здесь не утверждается: она определяется только сравнением сопоставимой пары запусков.
 
+import { localizeErrorText } from '../api/problem';
 import type { RunRead } from '../api/types';
 import { compareText, getLang, t } from '../i18n/core';
 import { formatMinutes } from './format';
@@ -94,8 +95,7 @@ export function runProgress(run: Pick<RunRead, 'progress_percent' | 'iterations_
 export function runErrorText(run: Pick<RunRead, 'error'>): string | null {
   const e = run.error as Record<string, unknown> | null;
   if (!e) return null;
-  const v = e.detail ?? e.message ?? e.title;
-  return typeof v === 'string' && v ? v : JSON.stringify(e);
+  return localizeErrorText(e) ?? JSON.stringify(e);
 }
 
 /**

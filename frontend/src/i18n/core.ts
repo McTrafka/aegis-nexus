@@ -110,6 +110,34 @@ export function tIn(lang: Lang, key: MsgKey, params?: Params): string {
   return params ? interpolate(m, params) : m;
 }
 
+/** Разделы со словарями серверных сообщений: ключ — code или английский текст сервера, не идентификатор. */
+export type ServerSection = 'problemTitle' | 'problemDetail' | 'problemFallback';
+
+type SectionDict = Record<Lang, Record<string, Msg>>;
+
+function serverSection(section: ServerSection): SectionDict {
+  return (MESSAGES as unknown as Record<string, SectionDict>)[section];
+}
+
+const hasOwn = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
+
+/** Все ключи раздела серверных сообщений (русский словарь — источник ключей). */
+export function serverKeys(section: ServerSection): string[] {
+  return Object.keys(serverSection(section).ru);
+}
+
+/**
+ * Перевод по произвольному ключу раздела на заданный язык (по умолчанию — текущий).
+ * Возвращает undefined, если ключа нет: серверный code или текст может быть новым.
+ */
+export function tryT(section: ServerSection, key: string, params?: Params, lang: Lang = current): string | undefined {
+  const sec = serverSection(section);
+  if (!hasOwn(sec.ru, key)) return undefined;
+  const m = (hasOwn(sec[lang], key) ? sec[lang][key] : undefined) ?? sec.ru[key];
+  if (typeof m === 'function') return m(params ?? {});
+  return params ? interpolate(m, params) : m;
+}
+
 /**
  * Объект-словарь, значения которого переводятся при каждом обращении.
  * Для прежних констант вида `const X_LABEL: Record<K, string> = {...}`:

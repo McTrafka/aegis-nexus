@@ -4,6 +4,7 @@
 // и только тогда пакет уходит в обычный импорт (загрузка → проверка → предпросмотр → commit).
 
 import { useMemo, useState } from 'react';
+import { localizeErrorText } from '../api/problem';
 import { useImportUpload, useLlmDraftAccept, useLlmDraftCreate, useLlmDraftJob } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { DataTable, type Column } from './DataTable';
@@ -131,7 +132,7 @@ export function LlmDraftPanel({ onImported }: { onImported: (importId: string) =
         </button>
       </div>
       {running && <Spinner label={t('sim.ldStatus', { s: STATUS_LABEL[data?.status ?? 'queued'] })} />}
-      {data?.status === 'failed' && <Notice tone="error">{t('sim.ldFailed')} {data.error?.detail ?? data.error?.code ?? t('sim.ldModelError')}</Notice>}
+      {data?.status === 'failed' && <Notice tone="error">{t('sim.ldFailed')} {localizeErrorText(data.error) ?? data.error?.code ?? t('sim.ldModelError')}</Notice>}
       {draft && <Review key={jobId} jobId={jobId} draft={draft} onImported={onImported} />}
     </Card>
   );

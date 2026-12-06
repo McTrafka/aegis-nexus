@@ -1,5 +1,5 @@
 import { Link } from 'react-router';
-import { fieldErrors, normalizeError, statusHint } from '../api/problem';
+import { fieldErrors, localizeProblem, normalizeError, statusHint } from '../api/problem';
 import { t } from '../i18n/core';
 import { CopyButton } from './ui';
 
@@ -11,17 +11,25 @@ export function ErrorPanel({ error, onRetry, compact = false }: { error: unknown
   if (!error) return null;
   const e = normalizeError(error);
   const p = e.problem;
+  const shown = localizeProblem(p);
   const hint = statusHint(e.status);
   const fields = e.status === 422 || e.status === 400 ? fieldErrors(p) : [];
   const tone = e.status === 403 || e.status === 409 || e.status === 428 || e.status === 429 ? 'warn' : 'error';
-  const techText = [`status: ${e.status}`, `code: ${e.code}`, p.type ? `type: ${p.type}` : '', e.correlationId ? `correlation_id: ${e.correlationId}` : '']
+  const techText = [
+    `status: ${e.status}`,
+    `code: ${e.code}`,
+    p.type ? `type: ${p.type}` : '',
+    e.correlationId ? `correlation_id: ${e.correlationId}` : '',
+    shown.serverTitle ? `${t('common.errServerText')} (title): ${shown.serverTitle}` : '',
+    shown.serverDetail ? `${t('common.errServerText')} (detail): ${shown.serverDetail}` : '',
+  ]
     .filter(Boolean)
     .join('\n');
 
   return (
     <div className={`error-panel error-panel--${tone} ${compact ? 'error-panel--compact' : ''}`} role="alert">
-      <div className="error-panel__title">{p.title}</div>
-      {p.detail && <div className="error-panel__detail">{p.detail}</div>}
+      <div className="error-panel__title">{shown.title}</div>
+      {shown.detail && <div className="error-panel__detail">{shown.detail}</div>}
       {e.status >= 500 && e.correlationId && (
         <div className="error-panel__hint">
           Correlation ID: <code>{e.correlationId}</code> <CopyButton value={e.correlationId} label={t('common.errCopyCorrelation')} />

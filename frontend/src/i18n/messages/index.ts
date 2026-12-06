@@ -6,5 +6,6 @@ import { common } from './common';
 import { sim } from './sim';
 import { infra } from './infra';
 import { ml } from './ml';
+import { problemTitle, problemDetail, problemFallback } from './problems';
 
-export const MESSAGES = { shell, common, sim, infra, ml };
+export const MESSAGES = { shell, common, sim, infra, ml, problemTitle, problemDetail, problemFallback };
