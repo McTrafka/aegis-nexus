@@ -742,7 +742,7 @@ def test_dry_run_prints_the_exact_plan_and_changes_nothing(server) -> None:
     assert "0.8.0 markers /workspace/risks /workspace/risks/ Риски" in out
     assert "0.10.0 markers Потенциально затрагиваемых активов Целевое RTO не рассчитывается" in out
     assert "0.11.1 markers Текст сервера Сервер мәтіні Не удалось войти Кіру мүмкін болмады Обязательное поле Міндетті өріс" in out
-    assert "0.11.1 markers aegis.lang Қазақша English Язык интерфейса Interface language Интерфейс тілі" in out
+    assert "0.11.0 markers aegis.lang Қазақша English Язык интерфейса Interface language Интерфейс тілі" in out
     assert "absent: Обновите frontend уровень риска высокий. При отказе пострадают " in out
     assert "layout: LAN, published frontend port 192.168.1.192:8080" in out
     assert f"keep: {OLD_FRONTEND} is not rebuilt or retagged" in out
@@ -944,7 +944,7 @@ def test_full_install_upgrades_only_the_frontend(server) -> None:
     assert "PASS: API container, version 0.16.2-working and OpenAPI unchanged; postgres not recreated" in out
     assert f"PASS: {OLD_FRONTEND} not rebuilt or moved ({RUNNING_ID})" in out
     assert "PASS: 17 routes serve index.html with one set of security headers" in out
-    assert "the 0.9.0 Workspace Infrastructure screen, the 0.11.0 map text and minutes and the 0.11.1 language switch; no stale strings" in out
+    assert "the 0.9.0 Workspace Infrastructure screen, the 0.10.0 map text and minutes, the 0.11.0 language switch and the 0.11.1 translated server messages; no stale strings" in out
     assert "PASS: container hardening" in out
     assert "PASS: no aegis-ml-worker container, aegis_worker NOLOGIN" in out
     assert "PASS: migration registry unchanged" in out
