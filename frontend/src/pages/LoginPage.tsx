@@ -8,6 +8,7 @@ import { isApiError } from '../api/problem';
 import { ErrorPanel } from '../components/ErrorPanel';
 import { Field, Notice, Spinner } from '../components/ui';
 import { t } from '../i18n/core';
+import { LangSwitch } from '../components/LangSwitch';
 
 /** Сообщения проверки зависят от языка, поэтому схема строится при рендере. */
 const makeSchema = () => z.object({
@@ -65,6 +66,9 @@ export function LoginPage() {
 
   return (
     <div className="login">
+      <div className="login__lang">
+        <LangSwitch />
+      </div>
       <form className="login__card" onSubmit={onSubmit} noValidate aria-labelledby="login-title">
         <div className="brand brand--center">
           <img src="/favicon.svg" alt="" width={40} height={40} />
