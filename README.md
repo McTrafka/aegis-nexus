@@ -51,7 +51,7 @@ AEGIS NEXUS строит цифровую модель инфраструкту�
 | Область | В `main` | На стенде (03.12.2026) |
 |---|---|---|
 | Backend/API | `0.16.2-working`, контракт OpenAPI `0.22.0-working`, симулятор `0.11.0` | развёрнут установщиком [`install_backend_0_22_0.sh`](README_RELEASE_BACKEND_0_22_0.md) |
-| Frontend | `0.11.1-working` (RU / EN / KK, тексты ошибок сервера переведены; установщик [`install_frontend_0_11_1.sh`](README_RELEASE_FRONTEND_0_11_1.md)) | `0.10.0-working` развёрнут установщиком [`install_frontend_0_10_0.sh`](README_RELEASE_FRONTEND_0_10_0.md); `0.11.0-working` (установщик [`install_frontend_0_11_0.sh`](README_RELEASE_FRONTEND_0_11_0.md)) и `0.11.1-working` подготовлены, не развёрнуты |
+| Frontend | `0.11.1-working` (RU / EN / KK, тексты ошибок сервера переведены; установщик [`install_frontend_0_11_1.sh`](README_RELEASE_FRONTEND_0_11_1.md)) | `0.11.0-working` развёрнут установщиком [`install_frontend_0_11_0.sh`](README_RELEASE_FRONTEND_0_11_0.md); `0.11.1-working` подготовлен, не развёрнут |
 | База данных | миграции `0001`–`0017` | `0001`–`0017` |
 | Доступ | — | только HTTPS через шлюз ([docs/deploy-lan-https.md](docs/deploy-lan-https.md)), прямой доступ к API закрыт |
 | ML и LLM | экспериментальные, по умолчанию выключены | выключены |
