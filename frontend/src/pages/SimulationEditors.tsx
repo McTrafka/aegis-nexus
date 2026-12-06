@@ -15,6 +15,7 @@ import { Icon } from '../components/Icon';
 import { Card, Checksum, Field, Id, KeyValue, Notice, Spinner, StatusBadge } from '../components/ui';
 import { useToast } from '../components/Toast';
 import { t } from '../i18n/core';
+import { localizeData } from '../i18n/demoData';
 
 function Errors({ list }: { list: string[] }) {
   if (!list.length) return null;
@@ -38,7 +39,7 @@ export function ScenarioEditor({ onCreated }: { onCreated: (v: ScenarioVersionRe
   const [ccs, setCcs] = useState<CcRow[]>([]);
   const [errors, setErrors] = useState<string[]>([]);
   const components = comps.data?.items ?? [];
-  const options = useMemo(() => components.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.external_key})</option>), [components]);
+  const options = useMemo(() => components.map((c) => <option key={c.id} value={c.id}>{localizeData(c.name)} ({c.external_key})</option>), [components]);
 
   const upd = <T,>(list: T[], set: (v: T[]) => void, i: number, patch: Partial<T>) => set(list.map((x, j) => (j === i ? { ...x, ...patch } : x)));
 
@@ -54,7 +55,7 @@ export function ScenarioEditor({ onCreated }: { onCreated: (v: ScenarioVersionRe
         <Field label={t('sim.cnModelPublished')} htmlFor="sc-model" hint={!models.isLoading && !published.length ? t('sim.seNoModels') : undefined}>
           <select id="sc-model" value={modelId} onChange={(e) => { setModelId(e.target.value); setSeeds([{ component_id: '', initial_state: 'failed', start_step: '0', p: '' }]); setRecs([]); setCcs([]); }}>
             <option value="">{t('sim.gChoose')}</option>
-            {published.map((m) => <option key={m.id} value={m.id}>{m.name} · v{m.version_no}</option>)}
+            {published.map((m) => <option key={m.id} value={m.id}>{localizeData(m.name)} · v{m.version_no}</option>)}
           </select>
         </Field>
         <Field label={t('sim.cnName')} htmlFor="sc-name">
@@ -144,7 +145,7 @@ export function ParameterSetEditor({ onCreated }: { onCreated: (v: ParameterSetR
         <Field label={t('sim.cnModelPublished')} htmlFor="ps-model">
           <select id="ps-model" value={f.model_id} onChange={(e) => set({ model_id: e.target.value })}>
             <option value="">{t('sim.gChoose')}</option>
-            {published.map((m) => <option key={m.id} value={m.id}>{m.name} · v{m.version_no}</option>)}
+            {published.map((m) => <option key={m.id} value={m.id}>{localizeData(m.name)} · v{m.version_no}</option>)}
           </select>
         </Field>
         <Field label={t('sim.cnName')} htmlFor="ps-name"><input id="ps-name" value={f.name} maxLength={200} onChange={(e) => set({ name: e.target.value })} /></Field>

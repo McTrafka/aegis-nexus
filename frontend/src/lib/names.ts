@@ -4,6 +4,7 @@
 import { t } from '../i18n/core';
 import { shortId } from './format';
 import type { NormalizedResult } from './result';
+import { localizeData } from '../i18n/demoData';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -16,9 +17,9 @@ export function serviceLabel(
   names?: ReadonlyMap<string, string>,
 ): string {
   const known = names?.get(s.id)?.trim();
-  if (known) return known;
+  if (known) return localizeData(known);
   const own = s.name?.trim();
-  if (own && own !== s.id && !UUID_RE.test(own)) return own;
+  if (own && own !== s.id && !UUID_RE.test(own)) return localizeData(own);
   return `${t('common.serviceFallback')} ${shortId(s.id)}`;
 }
 

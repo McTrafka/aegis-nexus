@@ -26,6 +26,7 @@ import { formatMinutes, formatNumber } from '../lib/format';
 import { assetTypeLabel } from '../lib/infrastructureView';
 import { DEPENDENCY_TYPE_LABEL, label } from '../lib/labels';
 import { t } from '../i18n/core';
+import { localizeData } from '../i18n/demoData';
 
 // ---------- lifecycle ----------
 interface ActionDef {
@@ -199,7 +200,7 @@ function DependencyEditor({
       delay_steps: initial ? String(initial.delay_steps) : '0',
     },
   });
-  const opts = components.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.external_key})</option>);
+  const opts = components.map((c) => <option key={c.id} value={c.id}>{localizeData(c.name)} ({c.external_key})</option>);
   return (
     <form
       className="form"
@@ -306,7 +307,7 @@ export function ModelDetailPage() {
   const etag = q.data.etag;
   const editable = model.status === 'draft' && can('POST /api/v1/models/{model_id}/components');
   const components = comps.data?.items ?? [];
-  const compName = new Map(components.map((c) => [c.id, c.name] as const));
+  const compName = new Map(components.map((c) => [c.id, localizeData(c.name)] as const));
   const close = () => setDialog(null);
 
   const runAction = (def: ActionDef) =>
@@ -324,7 +325,7 @@ export function ModelDetailPage() {
 
   const compCols: Column<ComponentRead>[] = [
     { key: 'key', header: t('infra.pgColImportKey'), render: (c) => <span className="mono">{c.external_key}</span> },
-    { key: 'name', header: t('infra.mpName'), render: (c) => c.name },
+    { key: 'name', header: t('infra.mpName'), render: (c) => localizeData(c.name) },
     { key: 'type', header: t('infra.pgColType'), render: (c) => assetTypeLabel(c.component_type) },
     { key: 'crit', header: t('infra.ivCriticality'), render: (c) => <StatusBadge status={c.criticality} /> },
     { key: 'cap', header: t('infra.ivCapacity'), align: 'right', render: (c) => (c.capacity === null ? '—' : formatNumber(Number(c.capacity))) },
@@ -341,7 +342,7 @@ export function ModelDetailPage() {
     },
   ];
   const svcCols: Column<BusinessServiceRead>[] = [
-    { key: 'name', header: t('infra.mdColService'), render: (x) => x.name },
+    { key: 'name', header: t('infra.mdColService'), render: (x) => localizeData(x.name) },
     { key: 'crit', header: t('infra.ivCriticality'), render: (x) => <StatusBadge status={x.criticality} /> },
     { key: 'rto', header: t('infra.mdColRto'), align: 'right', render: (x) => formatMinutes(x.rto_target_minutes) },
     { key: 'rpo', header: t('infra.mdColRpo'), align: 'right', render: (x) => formatMinutes(x.rpo_target_minutes) },
@@ -379,7 +380,7 @@ export function ModelDetailPage() {
   return (
     <>
       <PageHeader
-        title={model.name}
+        title={localizeData(model.name)}
         subtitle={<><Link to="/console/infrastructure/models">{t('infra.mdModels')}</Link> / v{model.version_no}</>}
         actions={
           <>
@@ -419,7 +420,7 @@ export function ModelDetailPage() {
               [t('infra.mpUpdated'), <DateTime value={model.updated_at} />],
               [t('infra.pgPublished'), <DateTime value={model.published_at} />],
               [t('infra.mdArchived'), <DateTime value={model.archived_at} />],
-              [t('infra.mpDescription'), model.description || '—'],
+              [t('infra.mpDescription'), localizeData(model.description) || '—'],
             ]}
           />
         </Card>
@@ -483,7 +484,7 @@ export function ModelDetailPage() {
         onConfirm={() => dialog?.kind === 'action' && runAction(dialog.def)}
       >
         <p>{dialog?.kind === 'action' ? dialog.def.confirm : ''}</p>
-        <p className="muted small">{t('infra.mdModelLine', { name: model.name, v: model.version_no })}</p>
+        <p className="muted small">{t('infra.mdModelLine', { name: localizeData(model.name), v: model.version_no })}</p>
       </ConfirmDialog>
 
       <ConfirmDialog
@@ -499,7 +500,7 @@ export function ModelDetailPage() {
         }}
       >
         <p>
-          {dialog?.kind === 'delete-component' && t('infra.mdDeleteComponentNote', { name: dialog.item.name, key: dialog.item.external_key })}
+          {dialog?.kind === 'delete-component' && t('infra.mdDeleteComponentNote', { name: localizeData(dialog.item.name), key: dialog.item.external_key })}
           {dialog?.kind === 'delete-dependency' && `${compName.get(dialog.item.provider_id) ?? dialog.item.provider_id} → ${compName.get(dialog.item.dependent_id) ?? dialog.item.dependent_id}`}
         </p>
       </ConfirmDialog>

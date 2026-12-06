@@ -13,6 +13,7 @@ import { Icon, type IconName } from '../components/Icon';
 import { Card, DateTime, EmptyState, PageHeader, Spinner, StatusBadge } from '../components/ui';
 import { label, roleLabel, RUN_STATUS_LABEL } from '../lib/labels';
 import { activeBandBreakdown, attentionItems, bandBreakdown, SOURCE_LABEL, workflowSteps, type Severity, type SourceId, type StepState, type WorkflowStep } from '../lib/overview';
+import { localizeData } from '../i18n/demoData';
 
 const ATTENTION_LIMIT = 6;
 
@@ -99,7 +100,7 @@ export function OverviewPage() {
   const scenarioById = new Map((scenarios.data?.items ?? []).map((s) => [s.version_id, s] as const));
   const scenarioName = (id: string) => {
     const s = scenarioById.get(id);
-    return s ? `${s.name} · v${s.version_no}` : t('sim.ovScenarioFallback');
+    return s ? `${localizeData(s.name)} · v${s.version_no}` : t('sim.ovScenarioFallback');
   };
 
   const data = {

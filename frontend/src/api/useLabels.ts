@@ -5,6 +5,7 @@ import { useMemo } from 'react';
 import { t } from '../i18n/core';
 import { useControlSets, useModels, useParameterSets, useScenarios } from './queries';
 import type { ControlSetRead, ModelRead, ParameterSetRead, RunRead, ScenarioVersionRead } from './types';
+import { localizeData } from '../i18n/demoData';
 
 export interface Labels {
   scenario: (versionId: string | null | undefined) => string;
@@ -34,22 +35,22 @@ export function useLabels(): Labels {
     const scenario = (id: string | null | undefined) => {
       if (!id) return '—';
       const x = scenarios.get(id);
-      return x ? `${x.name} · v${x.version_no}` : short(id);
+      return x ? `${localizeData(x.name)} · v${x.version_no}` : short(id);
     };
     const parameterSet = (id: string | null | undefined) => {
       if (!id) return '—';
       const x = parameterSets.get(id);
-      return x ? `${x.name} · v${x.version_no}` : short(id);
+      return x ? `${localizeData(x.name)} · v${x.version_no}` : short(id);
     };
     const controlSet = (id: string | null | undefined) => {
       if (!id) return t('common.lblNoControls');
       const x = controlSets.get(id);
-      return x ? `${x.name} · v${x.version_no}` : short(id);
+      return x ? `${localizeData(x.name)} · v${x.version_no}` : short(id);
     };
     const model = (id: string | null | undefined) => {
       if (!id) return '—';
       const x = models.get(id);
-      return x ? `${x.name} · v${x.version_no}` : short(id);
+      return x ? `${localizeData(x.name)} · v${x.version_no}` : short(id);
     };
     const run = (r: RunRead) =>
       `${scenario(r.scenario_version_id)} · ${r.mode === 'deterministic' ? t('common.runModeStep') : t('common.runModeProb')} · ${r.control_set_id ? t('common.lblWithControls', { name: controlSet(r.control_set_id) }) : t('common.lblNoControls')} · seed ${r.master_seed} · ${short(r.id)}`;

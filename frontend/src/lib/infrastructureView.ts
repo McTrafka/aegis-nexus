@@ -6,12 +6,13 @@ import type { ComponentRead, DependencyRead, ModelRead } from '../api/types';
 import { CRITICALITY_LABEL, DEPENDENCY_TYPE_LABEL, label } from './labels';
 import { compareText, t } from '../i18n/core';
 import { directLinks, impactedBy } from './topology';
+import { localizeData } from '../i18n/demoData';
 
 /** Опубликованные модели — только их показывает пользовательская страница (новые версии первыми). */
 export function publishedModels(models: readonly ModelRead[]): ModelRead[] {
   return models
     .filter((m) => m.status === 'published')
-    .sort((a, b) => compareText(a.name, b.name) || b.version_no - a.version_no);
+    .sort((a, b) => compareText(localizeData(a.name), localizeData(b.name)) || b.version_no - a.version_no);
 }
 
 /** Выбранная модель: запрошенная (если опубликована), иначе первая опубликованная. */
@@ -19,7 +20,7 @@ export function pickModel(published: readonly ModelRead[], requested: string | n
   return published.find((m) => m.id === requested) ?? published[0];
 }
 
-export const modelTitle = (m: Pick<ModelRead, 'name' | 'version_no'>) => `${m.name} · v${m.version_no}`;
+export const modelTitle = (m: Pick<ModelRead, 'name' | 'version_no'>) => `${localizeData(m.name)} · v${m.version_no}`;
 
 export interface InfraSummary {
   assets: number;
@@ -107,10 +108,10 @@ export function assetPassport(asset: ComponentRead, deps: readonly DependencyRea
   const links = directLinks(asset.id, [...deps]);
   const named = (id: string, type: string): LinkedAsset => {
     const c = byId.get(id);
-    return { name: c?.name ?? t('infra.viewAssetOutside'), id: c ? id : null, relation: label(DEPENDENCY_TYPE_LABEL, type) };
+    return { name: localizeData(c?.name) ?? t('infra.viewAssetOutside'), id: c ? id : null, relation: label(DEPENDENCY_TYPE_LABEL, type) };
   };
   const impactedIds = [...impactedBy(asset.id, [...deps])];
-  const impacted = impactedIds.map((id) => byId.get(id)?.name).filter((n): n is string => !!n).sort(compareText);
+  const impacted = impactedIds.map((id) => localizeData(byId.get(id)?.name)).filter((n): n is string => !!n).sort(compareText);
   const unknown = impactedIds.length - impacted.length;
   let impactText = impactedIds.length
     ? t('infra.viewImpactSome', {
@@ -121,7 +122,7 @@ export function assetPassport(asset: ComponentRead, deps: readonly DependencyRea
     : t('infra.viewImpactNone');
   if (unknown) impactText += t('infra.viewImpactUnknown', { n: unknown });
   return {
-    name: asset.name,
+    name: localizeData(asset.name),
     type: assetTypeLabel(asset.component_type),
     criticality: criticalityLabel(asset.criticality),
     critical: asset.criticality === 'critical',

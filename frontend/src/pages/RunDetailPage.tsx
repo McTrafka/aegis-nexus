@@ -12,6 +12,7 @@ import { useToast } from '../components/Toast';
 import { normalizeCascade, normalizeResult } from '../lib/result';
 import { withComponentNames } from '../lib/runOutcome';
 import { t } from '../i18n/core';
+import { localizeData } from '../i18n/demoData';
 
 export function RunDetailPage() {
   const { id = '' } = useParams();
@@ -28,7 +29,7 @@ export function RunDetailPage() {
   const [confirm, setConfirm] = useState<'cancel' | 'approve' | null>(null);
   const [note, setNote] = useState('');
   const services = useBusinessServices(run.data?.model_id, completed);
-  const serviceNames = useMemo(() => new Map((services.data?.items ?? []).map((x) => [x.id, x.name] as const)), [services.data]);
+  const serviceNames = useMemo(() => new Map((services.data?.items ?? []).map((x) => [x.id, localizeData(x.name)] as const)), [services.data]);
   const components = useComponents(completed ? run.data?.model_id ?? '' : '');
   const normalized = useMemo(
     () => (result.data ? withComponentNames(normalizeResult(result.data), components.data?.items) : null),

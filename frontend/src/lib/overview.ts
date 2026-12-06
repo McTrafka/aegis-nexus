@@ -8,6 +8,7 @@ import type { ControlSetRead, ModelRead, RiskDashboard, RiskRead, RunRead, Scena
 import { consoleUrl, ROUTES, workspaceUrl } from '../routes';
 import { lazyRecord, pluralRu, t } from '../i18n/core';
 import { BAND_LABEL, label, RISK_STATUS_LABEL } from './labels';
+import { localizeData } from '../i18n/demoData';
 
 /**
  * Подпись переходов из рабочей панели на технические страницы консоли (русский текст).
@@ -98,7 +99,7 @@ export function attentionItems(d: OverviewData, scenarioName: (id: string) => st
       out.push({
         key: `risk-noaction-${r.id}`,
         severity: band === 'critical' ? 'critical' : 'high',
-        title: `${r.code} · ${r.title}`,
+        title: `${r.code} · ${localizeData(r.title)}`,
         meta: planDone
           ? t('sim.ovAttPlanDone', { band: label(BAND_LABEL, band) })
           : t('sim.ovAttNoAction', { band: label(BAND_LABEL, band) }),
@@ -109,7 +110,7 @@ export function attentionItems(d: OverviewData, scenarioName: (id: string) => st
       out.push({
         key: `risk-unassessed-${r.id}`,
         severity: 'medium',
-        title: `${r.code} · ${r.title}`,
+        title: `${r.code} · ${localizeData(r.title)}`,
         meta: t('sim.ovAttUnassessed', { status: label(RISK_STATUS_LABEL, r.status) }),
         ...riskTo(r.id),
         at: r.updated_at,
@@ -135,7 +136,7 @@ export function attentionItems(d: OverviewData, scenarioName: (id: string) => st
     out.push({
       key: `model-${m.id}`,
       severity: 'medium',
-      title: t('sim.ovAttModelTitle', { name: m.name, version: m.version_no }),
+      title: t('sim.ovAttModelTitle', { name: localizeData(m.name), version: m.version_no }),
       meta: t('sim.ovAttModelMeta'),
       to: consoleUrl.model(m.id),
       console: true,

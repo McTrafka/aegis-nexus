@@ -16,6 +16,7 @@ import { Card, Checksum, DateTime, Field, Id, Modal, Notice, PageHeader, Spinner
 import { buildControlSet, type EffectRow } from '../lib/editors';
 import { DraftCard, type Draft } from './SimulationEditors';
 import { lazyRecord, t } from '../i18n/core';
+import { localizeData } from '../i18n/demoData';
 
 const params = (): Array<[ControlEffectCreate['parameter_name'], string]> => [
   ['failure_probability_multiplier', t('sim.cnPFail')],
@@ -93,7 +94,7 @@ function ControlSetEditor({ controls, onCreated }: { controls: ProtectiveControl
   const [rows, setRows] = useState<EffectRow[]>([]);
   const [errors, setErrors] = useState<string[]>([]);
   const publishedControls = controls.filter((c) => c.status === 'published');
-  const compName = useMemo(() => new Map((comps.data?.items ?? []).map((c) => [c.id, c.name] as const)), [comps.data]);
+  const compName = useMemo(() => new Map((comps.data?.items ?? []).map((c) => [c.id, localizeData(c.name)] as const)), [comps.data]);
   const upd = (i: number, patch: Partial<EffectRow>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const blank = (): EffectRow => ({ control_id: publishedControls[0]?.id ?? '', target_type: 'component', target_id: '', parameter_name: 'failure_probability_multiplier', multiplier: '0.5' });
 
@@ -103,7 +104,7 @@ function ControlSetEditor({ controls, onCreated }: { controls: ProtectiveControl
         <Field label={t('sim.cnModelPublished')} htmlFor="cs-model">
           <select id="cs-model" value={modelId} onChange={(e) => { setModelId(e.target.value); setRows([]); }}>
             <option value="">{t('sim.gChoose')}</option>
-            {published.map((m) => <option key={m.id} value={m.id}>{m.name} · v{m.version_no}</option>)}
+            {published.map((m) => <option key={m.id} value={m.id}>{localizeData(m.name)} · v{m.version_no}</option>)}
           </select>
         </Field>
         <Field label={t('sim.cnSetName')} htmlFor="cs-name"><input id="cs-name" value={name} maxLength={200} onChange={(e) => setName(e.target.value)} /></Field>
@@ -118,7 +119,7 @@ function ControlSetEditor({ controls, onCreated }: { controls: ProtectiveControl
               <div className="rows__row">
                 <select aria-label={t('sim.cnAriaControl', { n: i + 1 })} value={r.control_id} onChange={(e) => upd(i, { control_id: e.target.value })}>
                   <option value="">{t('sim.cnControlOpt')}</option>
-                  {publishedControls.map((c) => <option key={c.id} value={c.id}>{c.name} · v{c.version_no}</option>)}
+                  {publishedControls.map((c) => <option key={c.id} value={c.id}>{localizeData(c.name)} · v{c.version_no}</option>)}
                 </select>
                 <select aria-label={t('sim.cnAriaTargetType', { n: i + 1 })} value={r.target_type} onChange={(e) => upd(i, { target_type: e.target.value as EffectRow['target_type'], target_id: '' })}>
                   <option value="component">{t('sim.cnTargetComponent')}</option>
@@ -136,7 +137,7 @@ function ControlSetEditor({ controls, onCreated }: { controls: ProtectiveControl
                 {r.target_type === 'component' ? (
                   <select aria-label={t('sim.cnAriaTarget', { n: i + 1 })} value={r.target_id} onChange={(e) => upd(i, { target_id: e.target.value })}>
                     <option value="">{t('sim.cnTargetComponent')}</option>
-                    {(comps.data?.items ?? []).map((c) => <option key={c.id} value={c.id}>{c.name} ({c.external_key})</option>)}
+                    {(comps.data?.items ?? []).map((c) => <option key={c.id} value={c.id}>{localizeData(c.name)} ({c.external_key})</option>)}
                   </select>
                 ) : r.target_type === 'dependency' ? (
                   <select aria-label={t('sim.cnAriaTarget', { n: i + 1 })} value={r.target_id} onChange={(e) => upd(i, { target_id: e.target.value })}>
@@ -201,15 +202,15 @@ export function ControlsPage() {
   };
 
   const ctrlCols: Column<ProtectiveControlRead>[] = [
-    { key: 'n', header: t('sim.cnMeasure'), render: (c) => c.name },
+    { key: 'n', header: t('sim.cnMeasure'), render: (c) => localizeData(c.name) },
     { key: 't', header: t('sim.cnColType'), render: (c) => CONTROL_TYPE_LABEL[c.control_type] ?? c.control_type },
     { key: 'v', header: t('sim.gVersion'), render: (c) => `v${c.version_no}` },
     { key: 's', header: t('sim.gStatus'), render: (c) => <StatusBadge status={c.status} /> },
-    { key: 'd', header: t('sim.cnDescription'), render: (c) => c.description ?? '—' },
+    { key: 'd', header: t('sim.cnDescription'), render: (c) => localizeData(c.description) ?? '—' },
     { key: 'id', header: 'ID', render: (c) => <Id value={c.id} /> },
   ];
   const setCols: Column<ControlSetRead>[] = [
-    { key: 'name', header: t('sim.cnSetCol'), render: (x) => x.name },
+    { key: 'name', header: t('sim.cnSetCol'), render: (x) => localizeData(x.name) },
     { key: 'v', header: t('sim.gVersion'), render: (x) => `v${x.version_no}` },
     { key: 'status', header: t('sim.gStatus'), render: (x) => <StatusBadge status={x.status} /> },
     { key: 'eff', header: t('sim.cnEffectsCol'), align: 'right', render: (x) => x.effect_count },

@@ -19,6 +19,7 @@ import { useToast } from '../components/Toast';
 import { normalizeCascade } from '../lib/result';
 import { controlSetsFor, isLaunchableScenario, iterationLimit, iterationsError, parameterSetsFor, seedError } from '../lib/simulationLaunch';
 import { t } from '../i18n/core';
+import { localizeData } from '../i18n/demoData';
 
 /** Подразделы «Моделирование атак» — из общей навигации (src/navigation.ts). */
 export const SIM_NAV = section('simulation').items ?? [];
@@ -155,9 +156,9 @@ export function SimulationPage() {
                 <button key={s.version_id} type="button" className="scenario-card" aria-pressed={s.version_id === scenarioId} onClick={() => selectScenario(s.version_id)}>
                   <Icon name="target" size={28} className="scenario-card__icon" />
                   <span>
-                    <span className="scenario-card__title">{s.name}</span>
+                    <span className="scenario-card__title">{localizeData(s.name)}</span>
                     <br />
-                    <span className="scenario-card__text">v{s.version_no} · {labels.model(s.model_id)}{s.description ? ` · ${s.description}` : ''}</span>
+                    <span className="scenario-card__text">v{s.version_no} · {labels.model(s.model_id)}{s.description ? ` · ${localizeData(s.description)}` : ''}</span>
                   </span>
                 </button>
               ))}
@@ -181,7 +182,7 @@ export function SimulationPage() {
               <label htmlFor="sim-ps">{t('sim.rdParamSet')}</label>
               <select id="sim-ps" value={ps?.id ?? ''} onChange={(e) => setPsId(e.target.value)}>
                 {!psOptions.length && <option value="">{t('sim.spNonePublished')}</option>}
-                {psOptions.map((p) => <option key={p.id} value={p.id}>{p.name} · v{p.version_no} · {statusText(p.mode)}</option>)}
+                {psOptions.map((p) => <option key={p.id} value={p.id}>{localizeData(p.name)} · v{p.version_no} · {statusText(p.mode)}</option>)}
               </select>
             </div>
             {errors.ps && <div className="field__error">{errors.ps}</div>}
@@ -190,7 +191,7 @@ export function SimulationPage() {
               <label htmlFor="sim-cs">{t('sim.spControls')}</label>
               <select id="sim-cs" value={csId} onChange={(e) => setCsId(e.target.value)}>
                 <option value="">{t('sim.spNoControlsOpt')}</option>
-                {csOptions.map((c) => <option key={c.id} value={c.id}>{t('sim.spWithControlsOpt', { name: c.name, version: c.version_no })}</option>)}
+                {csOptions.map((c) => <option key={c.id} value={c.id}>{t('sim.spWithControlsOpt', { name: localizeData(c.name), version: c.version_no })}</option>)}
               </select>
             </div>
             <div className="param-row">

@@ -39,6 +39,7 @@ import {
 } from '../lib/simulationLaunch';
 import { ROUTES, workspaceUrl } from '../routes';
 import { deterministicNote, deterministicTitle, monteCarloNote } from '../lib/executionSemantics';
+import { localizeData } from '../i18n/demoData';
 
 type StepId = 'model' | 'scenario' | 'parameters' | 'measures' | 'confirm';
 
@@ -104,7 +105,7 @@ function ControlSetMeasures({ controlSet, names }: { controlSet: ControlSetRead;
   const effects = useControlSetEffects(controlSet.id);
   const controls = useProtectiveControls();
   if (!effects.data) return <>{t('sim.nsEffects', { n: controlSet.effect_count })}</>;
-  const controlName = new Map((controls.data?.items ?? []).map((c) => [c.id, c.name] as const));
+  const controlName = new Map((controls.data?.items ?? []).map((c) => [c.id, localizeData(c.name)] as const));
   const byControl = new Map<string, string[]>();
   for (const e of effects.data.items) {
     const key = controlName.get(e.protective_control_id) ?? t('sim.nsMeasure');
@@ -187,7 +188,7 @@ function LaunchWizard() {
   const hiddenModels = catalog.models.length - launchable.length;
   // названия активов выбранной модели — для начала атаки и целей мер
   const modelComponents = useAllComponents(draft.modelId || null, !!draft.modelId);
-  const componentNames = useMemo(() => new Map((modelComponents.data?.items ?? []).map((c) => [c.id, c.name] as const)), [modelComponents.data]);
+  const componentNames = useMemo(() => new Map((modelComponents.data?.items ?? []).map((c) => [c.id, localizeData(c.name)] as const)), [modelComponents.data]);
 
   // Предзаполнение (повтор или сопоставимый запуск): сразу к первому шагу с проблемой или к проверке
   useEffect(() => {
@@ -341,8 +342,8 @@ function LaunchWizard() {
                       pressed={m.id === draft.modelId}
                       disabled={!!blocker}
                       onClick={() => chooseModel(m)}
-                      title={`${m.name} · v${m.version_no}`}
-                      meta={m.description ?? undefined}
+                      title={`${localizeData(m.name)} · v${m.version_no}`}
+                      meta={localizeData(m.description) ?? undefined}
                       note={blocker ?? t('sim.nsScenCount', { n: scenariosFor(m.id, catalog.scenarios, catalog.models).length })}
                     />
                   );
@@ -357,11 +358,11 @@ function LaunchWizard() {
           </section>
         ) : step === 'scenario' ? (
           <section aria-label={t('sim.nsScenAria')}>
-            <p className="wizard__lead">{t('sim.nsScenLead', { name: model?.name ?? '' })}</p>
+            <p className="wizard__lead">{t('sim.nsScenLead', { name: localizeData(model?.name) ?? '' })}</p>
             {scenarioOptions.length ? (
               <div className="choices">
                 {scenarioOptions.map((s) => (
-                  <Choice key={s.version_id} pressed={s.version_id === draft.scenarioVersionId} onClick={() => chooseScenario(s)} title={`${s.name} · v${s.version_no}`} meta={s.description ?? undefined} note={<ScenarioStart scenario={s} names={componentNames} />} />
+                  <Choice key={s.version_id} pressed={s.version_id === draft.scenarioVersionId} onClick={() => chooseScenario(s)} title={`${localizeData(s.name)} · v${s.version_no}`} meta={localizeData(s.description) ?? undefined} note={<ScenarioStart scenario={s} names={componentNames} />} />
                 ))}
               </div>
             ) : (
@@ -381,7 +382,7 @@ function LaunchWizard() {
                       key={p.id}
                       pressed={p.id === draft.parameterSetId}
                       onClick={() => chooseParameterSet(p)}
-                      title={`${p.name} · v${p.version_no}`}
+                      title={`${localizeData(p.name)} · v${p.version_no}`}
                       meta={`${mt?.title ?? p.mode} · ${t('sim.nsMetaSteps', { n: p.max_steps })} · ${t('sim.nsMetaStep', { n: p.step_duration_minutes })}${p.mode === 'monte_carlo' && p.monte_carlo_iterations ? ` · ${t('sim.nsMetaIter', { n: p.monte_carlo_iterations })}` : ''}`}
                       note={mt?.text}
                     />
@@ -453,7 +454,7 @@ function LaunchWizard() {
                 <h3 className="wizard__sub">{t('sim.nsCsTitle')}</h3>
                 <div className="choices">
                   {csOptions.map((c) => (
-                    <Choice key={c.id} pressed={c.id === draft.controlSetId} onClick={() => chooseControlSet(c)} title={`${c.name} · v${c.version_no}`} meta={<ControlSetMeasures controlSet={c} names={componentNames} />} />
+                    <Choice key={c.id} pressed={c.id === draft.controlSetId} onClick={() => chooseControlSet(c)} title={`${localizeData(c.name)} · v${c.version_no}`} meta={<ControlSetMeasures controlSet={c} names={componentNames} />} />
                   ))}
                 </div>
               </>
@@ -465,10 +466,10 @@ function LaunchWizard() {
             <p className="wizard__lead">{t('sim.nsConfirmLead')}</p>
             <KeyValue
               items={[
-                [t('sim.nsStepModel'), model ? `${model.name} · v${model.version_no}` : '—'],
-                [t('sim.nsStepScenario'), scenario ? `${scenario.name} · v${scenario.version_no}` : '—'],
-                [t('sim.rdParamSet'), parameterSet ? `${parameterSet.name} · v${parameterSet.version_no} · ${MODE_TEXT[parameterSet.mode]?.title ?? parameterSet.mode}` : '—'],
-                [t('sim.nsStepMeasures'), draft.kind === 'treated' ? (controlSet ? t('sim.nsWithCs', { name: controlSet.name, version: controlSet.version_no }) : '—') : t('sim.nsKindBase')],
+                [t('sim.nsStepModel'), model ? `${localizeData(model.name)} · v${model.version_no}` : '—'],
+                [t('sim.nsStepScenario'), scenario ? `${localizeData(scenario.name)} · v${scenario.version_no}` : '—'],
+                [t('sim.rdParamSet'), parameterSet ? `${localizeData(parameterSet.name)} · v${parameterSet.version_no} · ${MODE_TEXT[parameterSet.mode]?.title ?? parameterSet.mode}` : '—'],
+                [t('sim.nsStepMeasures'), draft.kind === 'treated' ? (controlSet ? t('sim.nsWithCs', { name: localizeData(controlSet.name), version: controlSet.version_no }) : '—') : t('sim.nsKindBase')],
                 [t('sim.rdSeed'), <span className="mono">{draft.seed.trim()}</span>],
                 ...(parameterSet?.mode === 'monte_carlo'
                   ? [[t('sim.nsIterLabel'), draft.iterations.trim() || t('sim.nsAsInSet', { n: parameterSet.monte_carlo_iterations ?? '—' })] as [ReactNode, ReactNode]]

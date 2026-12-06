@@ -21,6 +21,7 @@ import { assetTypeLabel, pickAsset } from '../lib/infrastructureView';
 import { CRITICALITY_LABEL, labelCap, MODEL_STATUS_LABEL } from '../lib/labels';
 import { ComponentEditor } from './ModelDetailPage';
 import { t } from '../i18n/core';
+import { localizeData } from '../i18n/demoData';
 
 export { typeIcon };
 
@@ -63,7 +64,7 @@ export function InfrastructurePage() {
   };
 
   const critCols: Column<ComponentRead>[] = [
-    { key: 'n', header: t('infra.pgColAsset'), render: (c) => <span className="id"><Icon name={typeIcon(c.component_type)} size={18} />&nbsp;{c.name}</span> },
+    { key: 'n', header: t('infra.pgColAsset'), render: (c) => <span className="id"><Icon name={typeIcon(c.component_type)} size={18} />&nbsp;{localizeData(c.name)}</span> },
     { key: 't', header: t('infra.pgColType'), render: (c) => assetTypeLabel(c.component_type) },
     { key: 'k', header: t('infra.pgColImportKey'), render: (c) => <span className="mono">{c.external_key}</span> },
     { key: 'c', header: t('infra.ivCriticality'), render: (c) => <StatusBadge status={c.criticality} label={labelCap(CRITICALITY_LABEL, c.criticality)} /> },
@@ -88,7 +89,7 @@ export function InfrastructurePage() {
         <label htmlFor="infra-model">{t('infra.pgModelLabel')}</label>
         <select id="infra-model" value={modelId} onChange={(e) => set('model', e.target.value)} disabled={!list.length}>
           {models.isLoading && <option>{t('infra.pgLoading')}</option>}
-          {list.map((x) => <option key={x.id} value={x.id}>{x.name} · v{x.version_no} · {MODEL_STATUS_LABEL[x.status] ?? x.status}</option>)}
+          {list.map((x) => <option key={x.id} value={x.id}>{localizeData(x.name)} · v{x.version_no} · {MODEL_STATUS_LABEL[x.status] ?? x.status}</option>)}
         </select>
         {m && <StatusBadge status={m.status} label={labelCap(MODEL_STATUS_LABEL, m.status)} />}
         {m && <Link to={`/console/infrastructure/models/${m.id}`} className="btn btn--sm btn--ghost">{t('infra.pgManageModel')} <Icon name="chevronRight" size={16} /></Link>}

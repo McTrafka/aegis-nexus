@@ -13,6 +13,7 @@ import { compareText, getLang, t } from '../i18n/core';
 import { formatMinutes } from './format';
 import { isComparablePair } from './overview';
 import type { NormalizedResult } from './result';
+import { localizeData } from '../i18n/demoData';
 
 /** Русский текст-заглушка; в интерфейсе (и при сравнении названий) используйте assetNameUnavailable(). */
 export const ASSET_NAME_UNAVAILABLE = 'Название актива недоступно';
@@ -22,7 +23,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function readableAssetName(name: string | undefined, id: string): string | undefined {
   const value = name?.trim();
-  return value && value !== id.trim() && !UUID.test(value) ? value : undefined;
+  return value && value !== id.trim() && !UUID.test(value) ? localizeData(value) : undefined;
 }
 
 /**
@@ -234,7 +235,7 @@ export function servicesWithData(r: NormalizedResult, names?: ReadonlyMap<string
   return r.services
     .filter((s) => s.availability !== null || s.impact !== null)
     .map((s) => {
-      const known = names?.get(s.id) ?? readableAssetName(s.name, s.id);
+      const known = localizeData(names?.get(s.id)) ?? readableAssetName(s.name, s.id);
       const name = known ?? (s.rto !== null ? t('sim.roServiceRto', { rto: formatMinutes(s.rto) }) : t('sim.roService'));
       return { id: s.id, name, availability: s.availability, impact: s.impact, rto: s.rto, rpo: s.rpo, recoveryMinutes: s.recoveryMinutes, dataLossMinutes: s.dataLossMinutes, hadImpact: s.hadImpact };
     })
