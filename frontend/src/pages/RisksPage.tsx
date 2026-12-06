@@ -9,10 +9,11 @@ import { MlSection } from './MlPage';
 import { label, RISK_CATEGORY_LABEL } from '../lib/labels';
 import { bandBreakdown } from '../lib/overview';
 import { t } from '../i18n/core';
+import { localizeData } from '../i18n/demoData';
 
-const columns = (): Column<RiskRead>[] => [
+export const columns = (): Column<RiskRead>[] => [
   { key: 'code', header: t('infra.rgColCode'), render: (r) => <span className="mono nowrap" data-testid="risk-code">{r.code}</span> },
-  { key: 'title', header: t('infra.rgColRisk'), render: (r) => r.title },
+  { key: 'title', header: t('infra.rgColRisk'), render: (r) => localizeData(r.title) },
   { key: 'category', header: t('infra.rgColCategory'), render: (r) => label(RISK_CATEGORY_LABEL, r.category) },
   { key: 'inherent', header: t('infra.rpBefore'), render: (r) => r.latest_inherent_score === null ? '—' : <><strong>{r.latest_inherent_score}</strong> <StatusBadge status={r.latest_inherent_band} /></> },
   { key: 'residual', header: t('infra.rpAfter'), render: (r) => r.latest_residual_score === null ? '—' : <><strong>{r.latest_residual_score}</strong> <StatusBadge status={r.latest_residual_band} /></> },

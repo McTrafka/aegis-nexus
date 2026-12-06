@@ -54,6 +54,7 @@ import {
 import { consoleAvailable } from '../navigation';
 import { ROUTES, workspaceUrl } from '../routes';
 import { t } from '../i18n/core';
+import { localizeData } from '../i18n/demoData';
 
 function BackLink() {
   return (
@@ -156,8 +157,8 @@ function RiskView({ riskId }: { riskId: string }) {
   return (
     <>
       <PageHeader
-        title={`${r.code} · ${r.title}`}
-        subtitle={r.description ?? t('infra.rpNoDescription')}
+        title={`${r.code} · ${localizeData(r.title)}`}
+        subtitle={localizeData(r.description) ?? t('infra.rpNoDescription')}
         actions={
           <>
             <BackLink />
@@ -281,7 +282,7 @@ function Assessment({ risk, q, sorted }: { risk: RiskRead; q: ReturnType<typeof 
                     </>
                   )}
                 </span>
-                <span className="assess-list__why">{a.rationale?.trim() ? t('infra.rpRationale', { text: a.rationale }) : t('infra.rpNoRationale')}</span>
+                <span className="assess-list__why">{a.rationale?.trim() ? t('infra.rpRationale', { text: localizeData(a.rationale) }) : t('infra.rpNoRationale')}</span>
               </li>
             ))}
           </ul>
@@ -326,13 +327,13 @@ function Actions({ risk, q, sorted, today, currentUserId }: {
               return (
                 <li key={a.id} className={`action-item action-item--${group}`} data-testid="action-item" data-group={group}>
                   <div className="action-item__head">
-                    <span className="action-item__title">{a.title}</span>
+                    <span className="action-item__title">{localizeData(a.title)}</span>
                     <span className="action-item__badges">
                       {isOverdue(a, today) && <span className="badge badge--warn">{t('infra.rpOverdueBadge')}</span>}
                       <span className="badge badge--neutral" title={a.status}>{labelCap(ACTION_STATUS_LABEL, a.status)}</span>
                     </span>
                   </div>
-                  {a.description && <p className="action-item__desc">{a.description}</p>}
+                  {a.description && <p className="action-item__desc">{localizeData(a.description)}</p>}
                   <dl className="action-item__facts">
                     <div><dt>{t('infra.rpFactResponse')}</dt><dd title={a.action_type}>{labelCap(ACTION_TYPE_LABEL, a.action_type)}</dd></div>
                     <div><dt>{t('infra.rpFactDue')}</dt><dd>{formatDueDate(a.due_date)}</dd></div>
@@ -379,7 +380,7 @@ function Assets({ state, onRetry, modelId }: { state: AssetsState; onRetry: () =
             <ul className="asset-list" aria-label={t('infra.rpAssetsTitle')}>
               {state.known.map((c) => (
                 <li key={c.id}>
-                  <span className="asset-list__name">{modelId ? <Link to={workspaceUrl.asset(modelId, c.id)} title={t('infra.rpOpenOnMap')}>{c.name}</Link> : c.name}</span>
+                  <span className="asset-list__name">{modelId ? <Link to={workspaceUrl.asset(modelId, c.id)} title={t('infra.rpOpenOnMap')}>{localizeData(c.name)}</Link> : localizeData(c.name)}</span>
                   <span className="asset-list__meta">
                     {c.component_type && <span>{assetTypeLabel(c.component_type)}</span>}
                     <span title={c.criticality}>{t('infra.rpCriticalityOf', { v: label(CRITICALITY_LABEL, c.criticality) })}</span>
@@ -415,9 +416,9 @@ function Origin({ risk, model, modelAllowed, modelForbidden, canRun }: {
       modelText = (
         <>
           {model.data.status === 'published' ? (
-            <Link to={workspaceUrl.infrastructure(model.data.id)}>{model.data.name} · v{model.data.version_no}</Link>
+            <Link to={workspaceUrl.infrastructure(model.data.id)}>{localizeData(model.data.name)} · v{model.data.version_no}</Link>
           ) : (
-            <>{model.data.name} · v{model.data.version_no}</>
+            <>{localizeData(model.data.name)} · v{model.data.version_no}</>
           )}{' '}
           <span className="muted small" title={model.data.status}>({label(MODEL_STATUS_LABEL, model.data.status)})</span>
         </>

@@ -15,6 +15,7 @@ import { impactedBy, layoutTopology, NODE_H, NODE_W } from '../lib/topology';
 import { Kpi } from './blocks';
 import { Icon, type IconName } from './Icon';
 import { DateTime, EmptyState, KeyValue, Notice, Spinner, StatusBadge } from './ui';
+import { localizeData } from '../i18n/demoData';
 
 /** Порог отображения: до 500 активов (ТЗ 12) — дальше нужна фильтрация. */
 const MAX_NODES = 500;
@@ -87,7 +88,7 @@ function TopologySvg({
   const layout = useMemo(
     () =>
       layoutTopology(
-        components.map((c) => ({ id: c.id, label: c.name, sub: typeOf(c), critical: c.criticality === 'critical' })),
+        components.map((c) => ({ id: c.id, label: localizeData(c.name), sub: typeOf(c), critical: c.criticality === 'critical' })),
         deps.map((d) => ({ id: d.id, from: d.provider_id, to: d.dependent_id })),
       ),
     [components, deps],
@@ -175,7 +176,7 @@ export function Topology({
   }, [components, deps, onlyCritical]);
 
   const layoutWidth = useMemo(
-    () => layoutTopology(visible.map((c) => ({ id: c.id, label: c.name, sub: '', critical: false })), deps.map((d) => ({ id: d.id, from: d.provider_id, to: d.dependent_id }))),
+    () => layoutTopology(visible.map((c) => ({ id: c.id, label: localizeData(c.name), sub: '', critical: false })), deps.map((d) => ({ id: d.id, from: d.provider_id, to: d.dependent_id }))),
     [visible, deps],
   );
 
@@ -256,7 +257,7 @@ export function Topology({
               {legend}
               {selectedAsset && (
                 <span className="small" data-testid="topology-expanded-selected">
-                  {t('infra.ivSelected')} <strong>{selectedAsset.name}</strong> · {typeOf(selectedAsset)} · {t('infra.ivImpactedCount', { n: impacted })}
+                  {t('infra.ivSelected')} <strong>{localizeData(selectedAsset.name)}</strong> · {typeOf(selectedAsset)} · {t('infra.ivImpactedCount', { n: impacted })}
                 </span>
               )}
             </div>
@@ -277,9 +278,9 @@ function LinkedList({ items, empty, onSelect }: { items: LinkedAsset[]; empty: s
       {items.map((a, i) => (
         <li key={`${a.id ?? 'x'}-${i}`}>
           {a.id ? (
-            <button type="button" className="linklike" onClick={() => onSelect(a.id!)}>{a.name}</button>
+            <button type="button" className="linklike" onClick={() => onSelect(a.id!)}>{localizeData(a.name)}</button>
           ) : (
-            <span className="muted">{a.name}</span>
+            <span className="muted">{localizeData(a.name)}</span>
           )}
           <span className="muted small"> — {a.relation}</span>
         </li>
@@ -390,7 +391,7 @@ function AssetServices({ assetId, services }: { assetId: string; services: reado
         <ul className="linked-assets">
           {own.map(({ s, link }) => (
             <li key={s.id}>
-              {s.name}
+              {localizeData(s.name)}
               <span className="muted small"> — {t(link.mandatory ? 'infra.ivSvcMandatory' : 'infra.ivSvcAuxiliary', { crit: label(CRITICALITY_LABEL, s.criticality) })}</span>
             </li>
           ))}
@@ -413,9 +414,9 @@ function AssetScenarios({ asset, scenarios, canLaunch }: { asset: ComponentRead;
           {own.map((s) => (
             <li key={s.version_id}>
               {canLaunch ? (
-                <Link to={workspaceUrl.newRun(new URLSearchParams({ model: asset.model_id, scenario: s.version_id }))} title={t('infra.ivScenarioOpen')}>{s.name}</Link>
+                <Link to={workspaceUrl.newRun(new URLSearchParams({ model: asset.model_id, scenario: s.version_id }))} title={t('infra.ivScenarioOpen')}>{localizeData(s.name)}</Link>
               ) : (
-                s.name
+                localizeData(s.name)
               )}
               <span className="muted small"> — {s.seeds.some((x) => x.component_id === asset.id) ? t('infra.ivScenarioSeed') : t('infra.ivScenarioCommon')}</span>
             </li>
@@ -440,7 +441,7 @@ function AssetRisks({ assetId, risks }: { assetId: string; risks: readonly RiskR
             const band = r.latest_residual_band ?? r.latest_inherent_band;
             return (
               <li key={r.id}>
-                <Link to={workspaceUrl.risk(r.id)}>{r.title}</Link>
+                <Link to={workspaceUrl.risk(r.id)}>{localizeData(r.title)}</Link>
                 <span className="muted small"> — {band ? t('infra.ivRiskLevel', { band: label(BAND_LABEL, band) }) : t('infra.ivRiskUnassessed')}</span>
               </li>
             );

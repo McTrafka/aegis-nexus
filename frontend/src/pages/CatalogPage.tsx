@@ -10,6 +10,7 @@ import { DataTable, type Column } from '../components/DataTable';
 import { Card, Checksum, DateTime, Id, Modal, PageHeader, StatusBadge } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { t } from '../i18n/core';
+import { localizeData } from '../i18n/demoData';
 
 function useDrafts() {
   const [drafts, setDrafts] = useState<Draft[]>([]);
@@ -24,7 +25,7 @@ export function ScenariosPage() {
   const [open, setOpen] = useState(false);
   const { drafts, upsert } = useDrafts();
   const cols: Column<ScenarioVersionRead>[] = [
-    { key: 'name', header: t('sim.gScenario'), render: (x) => x.name },
+    { key: 'name', header: t('sim.gScenario'), render: (x) => localizeData(x.name) },
     { key: 'v', header: t('sim.gVersion'), render: (x) => `v${x.version_no}` },
     { key: 'status', header: t('sim.gStatus'), render: (x) => <StatusBadge status={x.status} /> },
     { key: 'val', header: t('sim.ctData'), render: (x) => <StatusBadge status={x.validation_status} /> },
@@ -64,7 +65,7 @@ export function ParameterSetsPage() {
   const [open, setOpen] = useState(false);
   const { drafts, upsert } = useDrafts();
   const cols: Column<ParameterSetRead>[] = [
-    { key: 'name', header: t('sim.ctParamSet'), render: (x) => x.name },
+    { key: 'name', header: t('sim.ctParamSet'), render: (x) => localizeData(x.name) },
     { key: 'v', header: t('sim.gVersion'), render: (x) => `v${x.version_no}` },
     { key: 'status', header: t('sim.gStatus'), render: (x) => <StatusBadge status={x.status} /> },
     { key: 'mode', header: t('sim.gMode'), render: (x) => x.mode },

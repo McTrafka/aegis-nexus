@@ -9,6 +9,7 @@ import type { ActionRead, AssessmentRead, ComponentRead, RiskRead } from '../api
 import { BAND_LABEL, label, labelCap } from './labels';
 import { ACTIVE_RISK_STATUSES, currentBand } from './overview';
 import { compareText, t } from '../i18n/core';
+import { localizeData } from '../i18n/demoData';
 
 export { currentBand };
 
@@ -196,8 +197,8 @@ export function sortActions(items: readonly ActionRead[], today: string): Action
     const ga = actionGroup(a, today);
     const gb = actionGroup(b, today);
     if (ga !== gb) return GROUP_ORDER[ga] - GROUP_ORDER[gb];
-    if (ga === 'overdue' || ga === 'open') return due(a).localeCompare(due(b)) || compareText(a.title, b.title);
-    return (b.completed_at ?? b.updated_at).localeCompare(a.completed_at ?? a.updated_at) || compareText(a.title, b.title);
+    if (ga === 'overdue' || ga === 'open') return due(a).localeCompare(due(b)) || compareText(localizeData(a.title), localizeData(b.title));
+    return (b.completed_at ?? b.updated_at).localeCompare(a.completed_at ?? a.updated_at) || compareText(localizeData(a.title), localizeData(b.title));
   });
 }
 

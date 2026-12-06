@@ -5,6 +5,7 @@
 // для экранов. При известной схеме OpenAPI правьте только этот файл.
 
 import { t } from '../i18n/core';
+import { localizeData } from '../i18n/demoData';
 
 export interface ComponentState {
   id: string;
@@ -308,7 +309,7 @@ export function normalizeResult(raw: unknown): NormalizedResult {
 
   const components: ComponentState[] = asArray(pick(r, 'components', 'component_states', 'component_results')).map((c) => ({
     id: str(c.id ?? c.component_id) ?? '?',
-    name: str(c.name ?? c.label) ?? str(c.id ?? c.component_id) ?? '?',
+    name: localizeData(str(c.name ?? c.label) ?? str(c.id ?? c.component_id) ?? '?'),
     state: str(c.state ?? c.status ?? c.final_state) ?? '—',
     contribution: num(c.risk_contribution ?? c.contribution ?? c.impact_contribution ?? c.share),
     failureProbability: num(c.failure_probability ?? c.failure_frequency ?? c.p_failure ?? c.failure_rate),
@@ -317,7 +318,7 @@ export function normalizeResult(raw: unknown): NormalizedResult {
 
   const services: ServiceImpact[] = asArray(pick(r, 'service_results', 'business_services', 'services', 'service_impacts', 'business_impact')).map((s) => ({
     id: str(s.id ?? s.service_id) ?? '?',
-    name: str(s.name ?? s.label) ?? str(s.id ?? s.service_id) ?? '?',
+    name: localizeData(str(s.name ?? s.label) ?? str(s.id ?? s.service_id) ?? '?'),
     availability: fraction(s.availability ?? s.availability_percent ?? s.uptime),
     impact: num(s.service_impact ?? s.impact ?? s.impact_score ?? s.loss),
     rto: serviceMinutes(s, 'rto_target_minutes', 'rto', 'rto_hours'),

@@ -44,6 +44,7 @@ import { draftParamsFromRun } from '../lib/simulationLaunch';
 import { consoleUrl, ROUTES, workspaceUrl } from '../routes';
 import { deterministicNote, deterministicTitle, isDeterministic, isMonteCarlo, modeLabel, monteCarloShape } from '../lib/executionSemantics';
 import { ExplanationPanel } from '../components/ExplanationPanel';
+import { localizeData } from '../i18n/demoData';
 
 const ToConsole = () => <span className="to-console">{t('sim.ovToConsole')}</span>;
 const fmt = (v: number) => formatNumber(v);
@@ -122,8 +123,8 @@ function RunView({ runId }: { runId: string }) {
   const scenario = scenarios.data?.items.find((s) => s.version_id === r.scenario_version_id);
   const ps = parameterSets.data?.items.find((p) => p.id === r.parameter_set_version_id);
   const cs = r.control_set_id ? controlSets.data?.items.find((c) => c.id === r.control_set_id) : undefined;
-  const scenarioName = scenario ? `${scenario.name} · v${scenario.version_no}` : t('sim.srScenarioId', { id: r.scenario_version_id.slice(0, 8) });
-  const csName = r.control_set_id ? (cs ? `${cs.name} · v${cs.version_no}` : t('sim.srSetId', { id: r.control_set_id.slice(0, 8) })) : null;
+  const scenarioName = scenario ? `${localizeData(scenario.name)} · v${scenario.version_no}` : t('sim.srScenarioId', { id: r.scenario_version_id.slice(0, 8) });
+  const csName = r.control_set_id ? (cs ? `${localizeData(cs.name)} · v${cs.version_no}` : t('sim.srSetId', { id: r.control_set_id.slice(0, 8) })) : null;
   const treated = r.control_set_id !== null;
   const check = completed ? pairCheck(r, { allowed: canList, isLoading: runs.isLoading, error: runs.error, data: runs.data }) : null;
   const errorText = stage === 'failed' ? runErrorText(r) : null;
@@ -211,7 +212,7 @@ function RunView({ runId }: { runId: string }) {
         <KeyValue
           items={[
             [t('sim.nsStepScenario'), scenarioName],
-            [t('sim.rdParamSet'), ps ? `${ps.name} · v${ps.version_no}` : r.parameter_set_version_id.slice(0, 8)],
+            [t('sim.rdParamSet'), ps ? `${localizeData(ps.name)} · v${ps.version_no}` : r.parameter_set_version_id.slice(0, 8)],
             [t('sim.srCalcMode'), modeLabel(r.mode)],
             [t('sim.nsStepMeasures'), treated ? t('sim.srApplied', { name: csName ?? '' }) : t('sim.srNotApplied')],
             [t('sim.rdSeed'), <span className="mono">{r.master_seed}</span>],

@@ -4,6 +4,7 @@
 
 import { compareText, t } from '../i18n/core';
 import type { BusinessServiceRead, ComponentRead, DependencyRead } from '../api/types';
+import { localizeData } from '../i18n/demoData';
 
 type Edge = Pick<DependencyRead, 'provider_id' | 'dependent_id'>;
 
@@ -164,9 +165,9 @@ export function listAssets(
   const counts = assetCounts(components, deps);
   return components
     .filter((c) => matchesFilter(c.criticality, opts.filter ?? DEFAULT_FILTER))
-    .filter((c) => !q || c.name.toLowerCase().includes(q) || c.external_key.toLowerCase().includes(q))
+    .filter((c) => !q || localizeData(c.name).toLowerCase().includes(q) || c.external_key.toLowerCase().includes(q))
     .map((asset) => ({ asset, counts: counts.get(asset.id)! }))
-    .sort((a, b) => rank(a.asset.criticality) - rank(b.asset.criticality) || b.counts.downstream - a.counts.downstream || compareText(a.asset.name, b.asset.name));
+    .sort((a, b) => rank(a.asset.criticality) - rank(b.asset.criticality) || b.counts.downstream - a.counts.downstream || compareText(localizeData(a.asset.name), localizeData(b.asset.name)));
 }
 
 // --- бизнес-сервисы ----------------------------------------------------------------------
@@ -200,6 +201,6 @@ export function servicesForAsset(
     if (assetIds.length) indirect.push({ service, assetIds });
   }
   const byName = (a: { service: BusinessServiceRead }, b: { service: BusinessServiceRead }) =>
-    rank(a.service.criticality) - rank(b.service.criticality) || compareText(a.service.name, b.service.name);
+    rank(a.service.criticality) - rank(b.service.criticality) || compareText(localizeData(a.service.name), localizeData(b.service.name));
   return { direct: direct.sort(byName), indirect: indirect.sort(byName) };
 }

@@ -11,6 +11,7 @@ import { ErrorPanel } from '../components/ErrorPanel';
 import { Card, Checksum, DateTime, Field, Id, Modal, PageHeader, Pager, Spinner, StatusBadge, statusText } from '../components/ui';
 import { useToast } from '../components/Toast';
 import { t } from '../i18n/core';
+import { localizeData } from '../i18n/demoData';
 
 // Значения enum ModelRead.status из OpenAPI 0.17.0-working
 const STATUSES: ModelStatus[] = ['draft', 'validating', 'published', 'archived'];
@@ -73,7 +74,7 @@ export function ModelsPage() {
   };
 
   const cols: Column<ModelRead>[] = [
-    { key: 'name', header: t('infra.mpName'), render: (m) => <Link to={`/console/infrastructure/models/${m.id}`}>{m.name}</Link> },
+    { key: 'name', header: t('infra.mpName'), render: (m) => <Link to={`/console/infrastructure/models/${m.id}`}>{localizeData(m.name)}</Link> },
     { key: 'status', header: t('infra.mpStatus'), render: (m) => <StatusBadge status={m.status} /> },
     { key: 'v', header: t('infra.mpVersion'), align: 'right', render: (m) => `v${m.version_no}` },
     { key: 'checksum', header: t('infra.mpChecksum'), render: (m) => <Checksum value={m.checksum} /> },

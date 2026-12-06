@@ -9,6 +9,7 @@ import { serviceLabel } from '../lib/names';
 import { translateAssumption } from '../lib/assumptions';
 import { deterministicNote, deterministicTitle, isDeterministic, isMonteCarlo, monteCarloShape } from '../lib/executionSemantics';
 import { t } from '../i18n/core';
+import { localizeData } from '../i18n/demoData';
 
 const compCols = (): Column<ComponentState>[] => [
   { key: 'name', header: t('sim.rvColComponent'), render: (c) => <>{c.name} {c.id !== c.name && <span className="muted mono small" title={c.id}>{shortId(c.id)}</span>}</> },
@@ -23,8 +24,8 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 /** Название сервиса: из каталога модели, иначе из результата; UUID остаётся только в подсказке. */
 export function serviceDisplayName(s: Pick<ServiceImpact, 'id' | 'name'>, names?: ReadonlyMap<string, string>): string {
   const known = names?.get(s.id);
-  if (known) return known;
-  return s.name && s.name !== s.id && !UUID_RE.test(s.name) ? s.name : t('sim.rvService');
+  if (known) return localizeData(known);
+  return s.name && s.name !== s.id && !UUID_RE.test(s.name) ? localizeData(s.name) : t('sim.rvService');
 }
 
 const svcCols = (names?: ReadonlyMap<string, string>): Column<ServiceImpact>[] => [

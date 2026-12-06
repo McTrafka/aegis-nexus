@@ -30,6 +30,7 @@ import {
 import { consoleAvailable } from '../navigation';
 import { ROUTES, workspaceUrl } from '../routes';
 import { lazyRecord, t } from '../i18n/core';
+import { localizeData } from '../i18n/demoData';
 
 const ToConsole = () => <span className="to-console">{t('sim.ovToConsole')}</span>;
 
@@ -63,7 +64,7 @@ function RiskRow({ r }: { r: RiskRead }) {
       <Link className={`risk-row ${attention ? 'risk-row--attention' : ''}`} to={workspaceUrl.risk(r.id)} data-testid="risk-row">
         <span className="risk-row__main">
           <span className="risk-row__title">
-            <span className="mono risk-row__code">{r.code}</span> {r.title}
+            <span className="mono risk-row__code">{r.code}</span> {localizeData(r.title)}
           </span>
           <span className="risk-row__meta">
             <span title={r.category}>{labelCap(RISK_CATEGORY_LABEL, r.category)}</span>

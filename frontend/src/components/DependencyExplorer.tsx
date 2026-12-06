@@ -13,6 +13,7 @@ import { workspaceUrl } from '../routes';
 import { t } from '../i18n/core';
 import { Icon } from './Icon';
 import { Card, EmptyState, Notice, StatusBadge } from './ui';
+import { localizeData } from '../i18n/demoData';
 
 const unknownAsset = () => t('infra.viewAssetOutside');
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -61,7 +62,7 @@ export function DependencyExplorer({ components, deps, services, selectedId, onS
               <li key={a.id}>
                 <button type="button" className={`dep-row ${a.id === selectedId ? 'dep-row--active' : ''}`} aria-pressed={a.id === selectedId} onClick={() => onSelect(a.id)} data-testid="dep-row">
                   <span className="dep-row__top">
-                    <span className="dep-row__name">{a.name}</span>
+                    <span className="dep-row__name">{localizeData(a.name)}</span>
                     {critBadge(a.criticality)}
                   </span>
                   <span className="dep-row__type muted small">{assetTypeLabel(a.component_type)}</span>
@@ -111,14 +112,14 @@ function AssetDependencies({
   const down = useMemo(() => reach(asset.id, 'downstream', deps), [asset.id, deps]);
   const downIds = useMemo(() => new Set(down.items.map((i) => i.id)), [down]);
   const svc = useMemo(() => (services ? servicesForAsset(services, asset.id, downIds) : null), [services, asset.id, downIds]);
-  const nameOf = (id: string) => byId.get(id)?.name ?? unknownAsset();
+  const nameOf = (id: string) => localizeData(byId.get(id)?.name) ?? unknownAsset();
 
   return (
     <>
       <Card className="dep-headcard">
         <div className="dep-header" data-testid="dep-header">
           <div className="dep-header__main">
-            <h2 className="dep-header__name" data-testid="dep-asset-name">{asset.name}</h2>
+            <h2 className="dep-header__name" data-testid="dep-asset-name">{localizeData(asset.name)}</h2>
             <div className="dep-header__meta small">
               <span className="muted">{assetTypeLabel(asset.component_type)}</span>
               {critBadge(asset.criticality)}
@@ -136,8 +137,8 @@ function AssetDependencies({
       </Card>
 
       <div className="dep-columns">
-        <ReachColumn title={t('infra.ivDependsOnH')} empty={t('infra.ivDependsOnEmpty')} reach={up.levels} nameOf={nameOf} byId={byId} rootName={asset.name} onSelect={onSelect} testid="dep-upstream" />
-        <ReachColumn title={t('infra.deDependentsH')} empty={t('infra.ivDependentsEmpty')} reach={down.levels} nameOf={nameOf} byId={byId} rootName={asset.name} onSelect={onSelect} testid="dep-downstream" />
+        <ReachColumn title={t('infra.ivDependsOnH')} empty={t('infra.ivDependsOnEmpty')} reach={up.levels} nameOf={nameOf} byId={byId} rootName={localizeData(asset.name)} onSelect={onSelect} testid="dep-upstream" />
+        <ReachColumn title={t('infra.deDependentsH')} empty={t('infra.ivDependentsEmpty')} reach={down.levels} nameOf={nameOf} byId={byId} rootName={localizeData(asset.name)} onSelect={onSelect} testid="dep-downstream" />
       </div>
 
       {svc ? (
@@ -149,7 +150,7 @@ function AssetDependencies({
             <ul className="dep-svc" data-testid="dep-services-direct">
               {svc.direct.map(({ service, mandatory }) => (
                 <li key={service.id}>
-                  <span className="dep-svc__name">{service.name}</span> {critBadge(service.criticality)}
+                  <span className="dep-svc__name">{localizeData(service.name)}</span> {critBadge(service.criticality)}
                   <span className="small muted"> {t(mandatory ? 'infra.deSvcMandatory' : 'infra.deSvcOptional', { rto: formatMinutes(service.rto_target_minutes), rpo: formatMinutes(service.rpo_target_minutes) })}</span>
                 </li>
               ))}
@@ -162,7 +163,7 @@ function AssetDependencies({
             <ul className="dep-svc" data-testid="dep-services-indirect">
               {svc.indirect.map(({ service, assetIds }) => (
                 <li key={service.id}>
-                  <span className="dep-svc__name">{service.name}</span> {critBadge(service.criticality)}
+                  <span className="dep-svc__name">{localizeData(service.name)}</span> {critBadge(service.criticality)}
                   <span className="small muted"> {t('infra.deSvcVia', { names: assetIds.map(nameOf).join(', '), rto: formatMinutes(service.rto_target_minutes), rpo: formatMinutes(service.rpo_target_minutes) })}</span>
                 </li>
               ))}
@@ -232,7 +233,7 @@ function ReachRow({ item, byId, nameOf, rootName, onSelect }: { item: ReachItem;
   return (
     <li className="dep-item" data-testid="dep-item">
       <div className="dep-item__top">
-        {c ? <button type="button" className="linklike dep-item__name" onClick={() => onSelect(c.id)}>{c.name}</button> : <span className="muted">{unknownAsset()}</span>}
+        {c ? <button type="button" className="linklike dep-item__name" onClick={() => onSelect(c.id)}>{localizeData(c.name)}</button> : <span className="muted">{unknownAsset()}</span>}
         {c && critBadge(c.criticality)}
       </div>
       <div className="small muted">{c ? assetTypeLabel(c.component_type) : ''}</div>
