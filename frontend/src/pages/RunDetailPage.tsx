@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { isRunActive, useApproveRun, useComponents, useBusinessServices, useCancelRun, useCascadeTrace, useExportRun, useRun, useRunResult } from '../api/queries';
+import { localizeErrorText } from '../api/problem';
 import { useLabels } from '../api/useLabels';
 import { useAuth } from '../auth/AuthProvider';
 import { ErrorPanel } from '../components/ErrorPanel';
@@ -40,7 +41,7 @@ export function RunDetailPage() {
   const r = run.data;
   const active = isRunActive(r.status);
   const canCancel = can('POST /api/v1/simulation-runs/{run_id}/cancel') && (r.status === 'queued' || r.status === 'running');
-  const errorText = r.error ? String(r.error.detail ?? r.error.message ?? r.error.title ?? JSON.stringify(r.error)) : null;
+  const errorText = r.error ? localizeErrorText(r.error) ?? JSON.stringify(r.error) : null;
 
   return (
     <>
