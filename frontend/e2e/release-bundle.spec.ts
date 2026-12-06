@@ -8,10 +8,11 @@ import { expect, test } from '@playwright/test';
 // Маркеры JS-бандла, которые установщики frontend проверяют на сервере после установки, сверяются
 // здесь с настоящей production-сборкой (vite preview): из каждого установщика извлекаются функция
 // bundle_has (нормализация \uXXXX и кавычек — та же, что на сервере) и списки BUNDLE_MARKERS /
-// HOTFIX_MARKERS / STAGE2_MARKERS / STAGE3_MARKERS / STAGE4_MARKERS / STAGE5_MARKERS / STAGE6_MARKERS / STALE_MARKERS.
+// HOTFIX_MARKERS / STAGE2_MARKERS / STAGE3_MARKERS / STAGE4_MARKERS / STAGE5_MARKERS / STAGE6_MARKERS / STAGE7_MARKERS / STALE_MARKERS.
 // Проверки прошлых релизов не ослабляются: текущая сборка должна проходить проверки 0.6.1, 0.7.0, 0.8.0,
-// 0.9.0, 0.10.0 и 0.11.0 (маркеры 0.11.0 — переключатель языка RU / EN / KK: ключ 'aegis.lang', названия
-// языков и подписи переключателя из трёх словарей). Единственное исключение — маркер 0.9.0 «При отказе пострадают »: аудит 2026-12-01
+// 0.9.0, 0.10.0, 0.11.0 и 0.11.1 (маркеры 0.11.0 — переключатель языка RU / EN / KK: ключ 'aegis.lang', названия
+// языков и подписи переключателя из трёх словарей; маркеры 0.11.1 — переведённые сообщения сервера: подпись
+// «Текст сервера» и заголовок/ошибка поля на русском и казахском). Единственное исключение — маркер 0.9.0 «При отказе пострадают »: аудит 2026-12-01
 // переформулировал этот текст на карте («Потенциально затрагиваемых активов: N»), в 0.10.0 он входит в
 // STALE_MARKERS. Поэтому проверка 0.9.0 на текущей сборке пропускает ровно этот маркер (аргумент $6), а
 // отдельный тест фиксирует, что без пропуска она падает именно на нём.
@@ -25,16 +26,18 @@ STAGE3_MARKERS=()
 STAGE4_MARKERS=()
 STAGE5_MARKERS=()
 STAGE6_MARKERS=()
+STAGE7_MARKERS=()
 eval "$(grep -E '^(BUNDLE|HOTFIX|STALE)_MARKERS=' "$1")"
 eval "$(sed -n '/^STAGE2_MARKERS=(/,/)$/p' "$1")"
 eval "$(sed -n '/^STAGE3_MARKERS=(/,/)$/p' "$1")"
 eval "$(sed -n '/^STAGE4_MARKERS=(/,/)$/p' "$1")"
 eval "$(sed -n '/^STAGE5_MARKERS=(/,/)$/p' "$1")"
 eval "$(sed -n '/^STAGE6_MARKERS=(/,/)$/p' "$1")"
+eval "$(sed -n '/^STAGE7_MARKERS=(/,/)$/p' "$1")"
 eval "$(sed -n '/^bundle_has() {/,/^}/p' "$1")"
 BUNDLE="$(cat "$2")"
-(( \${#HOTFIX_MARKERS[@]} >= 5 && \${#STALE_MARKERS[@]} >= 1 && \${#STAGE2_MARKERS[@]} >= $3 && \${#STAGE3_MARKERS[@]} >= $4 && \${#STAGE4_MARKERS[@]} >= $5 && \${#STAGE5_MARKERS[@]} >= $6 && \${#STAGE6_MARKERS[@]} >= $7 ))
-SKIP_0_9_0="\${8:-}"
+(( \${#HOTFIX_MARKERS[@]} >= 5 && \${#STALE_MARKERS[@]} >= 1 && \${#STAGE2_MARKERS[@]} >= $3 && \${#STAGE3_MARKERS[@]} >= $4 && \${#STAGE4_MARKERS[@]} >= $5 && \${#STAGE5_MARKERS[@]} >= $6 && \${#STAGE6_MARKERS[@]} >= $7 && \${#STAGE7_MARKERS[@]} >= $8 ))
+SKIP_0_9_0="\${9:-}"
 for m in "\${BUNDLE_MARKERS[@]}"; do [[ "$BUNDLE" == *"$m"* ]] || { echo "missing ascii marker: $m" >&2; exit 1; }; done
 for m in "\${HOTFIX_MARKERS[@]}"; do bundle_has "$m" || { echo "missing 0.6.1 marker: $m" >&2; exit 1; }; done
 for m in "\${STAGE2_MARKERS[@]}"; do bundle_has "$m" || { echo "missing 0.7.0 marker: $m" >&2; exit 1; }; done
@@ -45,8 +48,9 @@ for m in "\${STAGE4_MARKERS[@]}"; do
 done
 for m in "\${STAGE5_MARKERS[@]}"; do bundle_has "$m" || { echo "missing 0.10.0 marker: $m" >&2; exit 1; }; done
 for m in "\${STAGE6_MARKERS[@]}"; do bundle_has "$m" || { echo "missing 0.11.0 marker: $m" >&2; exit 1; }; done
+for m in "\${STAGE7_MARKERS[@]}"; do bundle_has "$m" || { echo "missing 0.11.1 marker: $m" >&2; exit 1; }; done
 for m in "\${STALE_MARKERS[@]}"; do if bundle_has "$m"; then echo "stale marker present: $m" >&2; exit 1; fi; done
-echo "bundle markers OK: \${#BUNDLE_MARKERS[@]}+\${#HOTFIX_MARKERS[@]}+\${#STAGE2_MARKERS[@]}+\${#STAGE3_MARKERS[@]}+\${#STAGE4_MARKERS[@]}+\${#STAGE5_MARKERS[@]}+\${#STAGE6_MARKERS[@]} present, \${#STALE_MARKERS[@]} absent"
+echo "bundle markers OK: \${#BUNDLE_MARKERS[@]}+\${#HOTFIX_MARKERS[@]}+\${#STAGE2_MARKERS[@]}+\${#STAGE3_MARKERS[@]}+\${#STAGE4_MARKERS[@]}+\${#STAGE5_MARKERS[@]}+\${#STAGE6_MARKERS[@]}+\${#STAGE7_MARKERS[@]} present, \${#STALE_MARKERS[@]} absent"
 `;
 
 async function productionBundle(request: import('@playwright/test').APIRequestContext): Promise<string> {
@@ -66,23 +70,24 @@ async function productionBundle(request: import('@playwright/test').APIRequestCo
   return file;
 }
 
-const run = (name: string, file: string, minStage2: number, minStage3 = 0, minStage4 = 0, minStage5 = 0, minStage6 = 0, skip090 = '') =>
-  execFileSync('bash', ['-c', CHECK, 'check', installer(name), file, String(minStage2), String(minStage3), String(minStage4), String(minStage5), String(minStage6), skip090], { encoding: 'utf8' });
+const run = (name: string, file: string, minStage2: number, minStage3 = 0, minStage4 = 0, minStage5 = 0, minStage6 = 0, minStage7 = 0, skip090 = '') =>
+  execFileSync('bash', ['-c', CHECK, 'check', installer(name), file, String(minStage2), String(minStage3), String(minStage4), String(minStage5), String(minStage6), String(minStage7), skip090], { encoding: 'utf8' });
 
 // Маркер 0.9.0, переформулированный аудитом 2026-12-01 (в 0.10.0 это устаревшая строка).
 const REWORDED_0_9_0 = 'При отказе пострадают ';
 
-for (const [name, minStage2, minStage3, minStage4, minStage5, minStage6, skip090] of [
-  ['install_frontend_0_6_1.sh', 0, 0, 0, 0, 0, ''],
-  ['install_frontend_0_7_0.sh', 6, 0, 0, 0, 0, ''],
-  ['install_frontend_0_8_0.sh', 6, 13, 0, 0, 0, ''],
-  ['install_frontend_0_9_0.sh', 6, 13, 9, 0, 0, REWORDED_0_9_0],
-  ['install_frontend_0_10_0.sh', 6, 13, 8, 3, 0, ''],
-  ['install_frontend_0_11_0.sh', 6, 13, 8, 3, 6, ''],
+for (const [name, minStage2, minStage3, minStage4, minStage5, minStage6, minStage7, skip090] of [
+  ['install_frontend_0_6_1.sh', 0, 0, 0, 0, 0, 0, ''],
+  ['install_frontend_0_7_0.sh', 6, 0, 0, 0, 0, 0, ''],
+  ['install_frontend_0_8_0.sh', 6, 13, 0, 0, 0, 0, ''],
+  ['install_frontend_0_9_0.sh', 6, 13, 9, 0, 0, 0, REWORDED_0_9_0],
+  ['install_frontend_0_10_0.sh', 6, 13, 8, 3, 0, 0, ''],
+  ['install_frontend_0_11_0.sh', 6, 13, 8, 3, 6, 0, ''],
+  ['install_frontend_0_11_1.sh', 6, 13, 8, 3, 6, 6, ''],
 ] as const) {
   test(`production-бандл проходит проверку маркеров ${name}`, async ({ request }) => {
     const file = await productionBundle(request);
-    expect(run(name, file, minStage2, minStage3, minStage4, minStage5, minStage6, skip090)).toContain('bundle markers OK');
+    expect(run(name, file, minStage2, minStage3, minStage4, minStage5, minStage6, minStage7, skip090)).toContain('bundle markers OK');
   });
 }
 
@@ -107,11 +112,11 @@ test('проверка 0.9.0 падает без маркера Workspace Infras
   ] as const) {
     const missing = join(dir, `missing-${replacement.replace(/\W/g, '_')}.js`);
     writeFileSync(missing, without(real, marker, replacement), 'utf8');
-    expect(() => run('install_frontend_0_9_0.sh', missing, 6, 13, 9, 0, 0, REWORDED_0_9_0)).toThrow(new RegExp(`missing 0\\.9\\.0 marker: ${marker.replace(/[/.*+?^${}()|[\]\\]/g, '\\$&')}`));
+    expect(() => run('install_frontend_0_9_0.sh', missing, 6, 13, 9, 0, 0, 0, REWORDED_0_9_0)).toThrow(new RegExp(`missing 0\\.9\\.0 marker: ${marker.replace(/[/.*+?^${}()|[\]\\]/g, '\\$&')}`));
   }
   const stale = join(dir, 'stale.js');
   writeFileSync(stale, `${real}\n"Обновите frontend"`, 'utf8');
-  expect(() => run('install_frontend_0_9_0.sh', stale, 6, 13, 9, 0, 0, REWORDED_0_9_0)).toThrow(/stale marker present: Обновите frontend/);
+  expect(() => run('install_frontend_0_9_0.sh', stale, 6, 13, 9, 0, 0, 0, REWORDED_0_9_0)).toThrow(/stale marker present: Обновите frontend/);
 });
 
 test('проверка 0.10.0 падает без маркеров 0.10.0, на старом тексте карты и при устаревшей строке', async ({ request }) => {
@@ -170,6 +175,41 @@ test('проверка 0.11.0 падает без маркеров 0.11.0 (пе�
   const stale = join(dir, 'stale.js');
   writeFileSync(stale, `${real}\n"Обновите frontend"`, 'utf8');
   expect(() => run('install_frontend_0_11_0.sh', stale, 6, 13, 8, 3, 6)).toThrow(/stale marker present: Обновите frontend/);
+});
+
+test('проверка 0.11.1 падает без маркеров 0.11.1 (переведённые сообщения сервера), без маркера 0.11.0 и при устаревшей строке', async ({ request }) => {
+  const file = await productionBundle(request);
+  const real = readFileSync(file, 'utf8');
+  const dir = mkdtempSync(join(tmpdir(), 'aegis-bundle-bad-0-11-1-'));
+  for (const [marker, replacement] of [
+    ['Текст сервера', 'Сообщение сервера'],
+    ['Сервер мәтіні', 'Мәтін'],
+    ['Не удалось войти', 'Вход не удался'],
+    ['Кіру мүмкін болмады', 'Кіру қатесі'],
+    ['Обязательное поле', 'Нужно поле'],
+    ['Міндетті өріс', 'Өріс керек'],
+  ] as const) {
+    const missing = join(dir, `missing-${replacement.replace(/\W/g, '_')}.js`);
+    writeFileSync(missing, without(real, marker, replacement), 'utf8');
+    expect(() => run('install_frontend_0_11_1.sh', missing, 6, 13, 8, 3, 6, 6)).toThrow(new RegExp(`missing 0\.11\.1 marker: ${marker.replace(/[/.*+?^${}()|[\]\\]/g, '\\$&')}`));
+  }
+  // Маркеры 0.11.0, 0.10.0 и 0.9.0 по-прежнему обязательны.
+  const noLang = join(dir, 'no-lang.js');
+  writeFileSync(noLang, without(real, 'aegis.lang', 'aegis.locale'), 'utf8');
+  expect(() => run('install_frontend_0_11_1.sh', noLang, 6, 13, 8, 3, 6, 6)).toThrow(/missing 0\.11\.0 marker: aegis\.lang/);
+  const noRto = join(dir, 'no-rto.js');
+  writeFileSync(noRto, without(real, 'Целевое RTO', 'RTO'), 'utf8');
+  expect(() => run('install_frontend_0_11_1.sh', noRto, 6, 13, 8, 3, 6, 6)).toThrow(/missing 0\.10\.0 marker: Целевое RTO/);
+  const noInfra = join(dir, 'no-infrastructure.js');
+  writeFileSync(noInfra, without(real, '/workspace/infrastructure', '/workspace/infra'), 'utf8');
+  expect(() => run('install_frontend_0_11_1.sh', noInfra, 6, 13, 8, 3, 6, 6)).toThrow(/missing 0\.9\.0 marker: \/workspace\/infrastructure/);
+  // Старый текст карты 0.9.0 и строка 0.6.0 — устаревшие строки.
+  const oldText = join(dir, 'old-impact-text.js');
+  writeFileSync(oldText, `${real}\n\`При отказе пострадают \${n}\``, 'utf8');
+  expect(() => run('install_frontend_0_11_1.sh', oldText, 6, 13, 8, 3, 6, 6)).toThrow(/stale marker present: При отказе пострадают /);
+  const stale = join(dir, 'stale.js');
+  writeFileSync(stale, `${real}\n"Обновите frontend"`, 'utf8');
+  expect(() => run('install_frontend_0_11_1.sh', stale, 6, 13, 8, 3, 6, 6)).toThrow(/stale marker present: Обновите frontend/);
 });
 
 test('проверка 0.8.0 падает без маркера Workspace Stage 3, при старой формулировке и при устаревшей строке', async ({ request }) => {
